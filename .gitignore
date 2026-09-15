@@ -1,0 +1,42 @@
+# ---- IDE ----
+/.idea/
+*.iml
+.vscode/
+
+# ---- Claude Code (personal overrides only; .claude/settings.json is shared) ----
+.claude/settings.local.json
+
+# ---- Java / Maven / Gradle ----
+target/
+*.class
+*.jar
+*.war
+.gradle/
+
+# ---- Node / Angular ----
+node_modules/
+.angular/
+npm-debug.log*
+yarn-error.log*
+# NOTE: no blanket `dist/` rule on purpose. The vendored dashboard template ships its own
+# built dist/. When the Angular apps are scaffolded in Phase 12/13, scope the rule to them,
+# e.g. /frontend/client/dist/ and /frontend/dashboard/dist/ .
+
+# ---- Secrets / local config ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+application-local.yml
+application-local.yaml
+application-local.properties
+
+# ---- Logs ----
+*.log
+logs/
+
+# ---- OS ----
+.DS_Store
+Thumbs.db

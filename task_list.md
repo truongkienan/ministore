@@ -1,0 +1,1451 @@
+# MiniStore — Task List
+
+> **Source of truth for task tracking.** Derived from `implementation_plan.md`.
+> **APPEND-ONLY FILE** (per `RULE.md`): never overwrite, never delete, never rewrite an existing task.
+> To change a task, append a `CLARIFICATION` / `UPDATE` entry in the "Change Log" section at the
+> bottom and reference the original Task ID. New tasks continue from the highest existing ID.
+
+| Field | Value |
+|---|---|
+| Version | v1.0 |
+| Created | 2026-09-15 |
+| Tasks in this version | TASK-001 to TASK-195 |
+| Phases covered | Phase 0 to Phase 20 |
+
+## Status Legend
+
+| Marker | Meaning |
+|---|---|
+| Not started | Not yet begun |
+| In progress | Currently being implemented |
+| Done | Completed and verified |
+| Blocked | Waiting on a decision or an answer (see Open Questions) |
+| Deferred | Consciously postponed; reason recorded in the Change Log |
+
+**Task ID format:** `TASK-NNN` — stable forever. IDs are never reused or renumbered.
+
+## Phase Index
+
+| Phase | Name | Task range | Depends on |
+|---|---|---|---|
+| 0 | Requirements and Architecture | TASK-001 - TASK-011 | - |
+| 1 | Development Environment | TASK-012 - TASK-018 | - |
+| 2 | Project Structure and Repository | TASK-019 - TASK-025 | Phase 0, 1 |
+| 3 | Infrastructure (local) | TASK-026 - TASK-035 | Phase 2 |
+| 4 | Authentication and Authorization | TASK-036 - TASK-050 | Phase 3 |
+| 5 | Address Management | TASK-051 - TASK-057 | Phase 3 |
+| 6 | Catalog | TASK-058 - TASK-070 | Phase 3, 4 |
+| 7 | Inventory | TASK-071 - TASK-078 | Phase 6 |
+| 8 | Customer and Cart | TASK-079 - TASK-088 | Phase 4, 5, 6 |
+| 9 | Order | TASK-089 - TASK-100 | Phase 7, 8 |
+| 10 | Payment | TASK-101 - TASK-109 | Phase 9 |
+| 11 | Notification | TASK-110 - TASK-116 | Phase 9, 10 |
+| 12 | Angular Client | TASK-117 - TASK-133 | Phase 4, 6, 8, 9, 10 |
+| 13 | Angular Dashboard | TASK-134 - TASK-146 | Phase 4, 6, 7, 9 |
+| 14 | Kafka / Event-Driven Hardening | TASK-147 - TASK-154 | Phase 6 - 11 |
+| 15 | Testing | TASK-155 - TASK-163 | Phase 4 - 11 |
+| 16 | Docker | TASK-164 - TASK-169 | Phase 12, 13 |
+| 17 | Kubernetes | TASK-170 - TASK-177 | Phase 16 |
+| 18 | NGINX | TASK-178 - TASK-181 | Phase 16 |
+| 19 | End-to-End / System Testing | TASK-182 - TASK-188 | Phase 17, 18 |
+| 20 | Final Review and Documentation | TASK-189 - TASK-195 | Phase 19 |
+
+**Why this ordering:** infrastructure and identity come before any business service, because every
+service needs a running datastore and token validation. Address data precedes Customer because
+customer addresses reference the administrative hierarchy. Catalog precedes Inventory (inventory
+rows are created from product events), Inventory precedes Order (stock reservation happens during
+checkout), and Order precedes Payment (a payment always belongs to an order). Frontend work follows
+the APIs it consumes. Docker / Kubernetes / NGINX come last because they package software that must
+already run correctly on the local machine.
+
+---
+
+## Phase 0 — Requirements and Architecture
+
+**Objective:** produce every architectural decision in writing before any code is written.
+**Expected outcome:** a `docs/` folder that fully answers what services exist, what data each owns,
+how they communicate, and how they are secured.
+
+- **TASK-001 — Inspect templates and existing planning files**
+  - Description: read `implementation_plan.md`, `task_list.md`, `RULE.md`; inspect `template/client/vegefoods_template` (static Bootstrap 4 + jQuery theme; pages: index, shop, product-single, cart, checkout, wishlist, about, blog, blog-single, contact) and `template/dashboard/startbootstrap-sb-admin-gh-pages` (SB Admin 6.0.2, Bootstrap 4.5.3, Pug/SCSS sources in `src/`, built pages in `dist/`: index, login, register, password, tables, charts, 401, 404, 500).
+  - Dependencies: none
+  - Expected result: written inventory of template pages/assets plus a gap list of missing requirements.
+  - Status: Done (2026-09-15)
+
+- **TASK-002 — Finalize microservice decomposition**
+  - Description: define the definitive service list with a one-paragraph responsibility statement each. Baseline: `api-gateway`, `customer-auth-service`, `internal-identity-service`, `customer-service`, `catalog-service`, `inventory-service`, `cart-service`, `order-service`, `payment-service`, `notification-service`.
+  - Dependencies: TASK-001
+  - Expected result: `docs/architecture.md` section "Services" with a responsibility table.
+  - Status: Not started
+
+- **TASK-003 — Decide on optional services**
+  - Description: explicitly accept, defer, or reject `review-service`, `shipping-service`, `promotion-service`, `search-service`, `configuration-service`, recording the reason for each. Product reviews/ratings are a stated functional requirement, so decide whether they get their own service or live inside catalog.
+  - Dependencies: TASK-002
+  - Expected result: one decision record per optional service with accepted / deferred status.
+  - Status: Blocked — see Q-001
+
+- **TASK-004 — Define the service communication matrix**
+  - Description: for each service pair specify REST vs gRPC vs Kafka and justify it. Document the rule: REST for client-facing APIs, gRPC for internal synchronous request/response on hot paths (cart to catalog price lookup, order to inventory stock check), Kafka for state-change notification and anything tolerant of eventual consistency.
+  - Dependencies: TASK-002
+  - Expected result: `docs/service-communication.md` with a matrix table and a justification per edge.
+  - Status: Not started
+
+- **TASK-005 — Define database ownership map**
+  - Description: assign every table/collection to exactly one owning service and choose PostgreSQL or MongoDB per store with reasoning. Enforce the rule that no service reads another service's database.
+  - Dependencies: TASK-002
+  - Expected result: `docs/database-design.md` section "Ownership" with a service / database / engine table.
+  - Status: Not started
+
+- **TASK-006 — Design the full data model**
+  - Description: for every table required (customers, customer_addresses, internal_users, roles, permissions, internal_user_roles, role_permissions, categories, products, product_categories, units, product_images, product_variants, inventories, inventory_transactions, warehouses, carts, cart_items, wishlists, wishlist_items, orders, order_items, order_status_history, payments, payment_transactions, payment_methods, countries, provinces, districts, wards, notifications, audit_logs, outbox_events) specify purpose, important columns, primary key, foreign keys, indexes, unique constraints, relationships, owning service, and engine choice. Do not create tables no requirement needs.
+  - Dependencies: TASK-005
+  - Expected result: `docs/database-design.md` complete, with an ERD per service.
+  - Status: Not started
+
+- **TASK-007 — Design authentication and authorization architecture**
+  - Description: specify the two fully separate account domains (customer vs internal), JWT claim structure, distinct issuer/audience per domain so a customer token can never open a dashboard API, access and refresh token lifetimes, refresh rotation, password hashing with BCrypt, where tokens are validated (gateway vs service), and how service-to-service calls authenticate.
+  - Dependencies: TASK-002
+  - Expected result: `docs/authentication.md` with sequence diagrams for register, login, refresh, logout, and a permission-protected dashboard call.
+  - Status: Not started
+
+- **TASK-008 — Define the Kafka event catalog**
+  - Description: list topics, producers, consumers, consumer groups, payload schemas, partition keys and ordering guarantees, retry policy, dead-letter topics, and the idempotency mechanism. Baseline events: CustomerRegistered, ProductCreated, ProductUpdated, InventoryUpdated, InventoryReserved, InventoryReservationFailed, OrderCreated, OrderConfirmed, OrderCancelled, PaymentSucceeded, PaymentFailed, OrderShipped, OrderDelivered.
+  - Dependencies: TASK-004
+  - Expected result: `docs/kafka-events.md` with a topic table and a JSON payload example per event.
+  - Status: Not started
+
+- **TASK-009 — Define the caching strategy**
+  - Description: decide what Redis caches (product detail, category tree, address hierarchy, refresh/session tokens), the key naming convention, TTL per key class, invalidation triggers (normally Kafka events), and explicitly what must never be cached (prices used at checkout, stock counts used for reservation, payment state, authorization decisions).
+  - Dependencies: TASK-005
+  - Expected result: `docs/caching.md` with a key / TTL / invalidation table.
+  - Status: Not started
+
+- **TASK-010 — Define the distributed transaction strategy**
+  - Description: identify every operation spanning services (checkout = order + inventory + payment; cancellation = order + inventory + refund). Choose saga orchestration vs choreography per flow with justification, define where the Outbox pattern is used, and specify the compensating action for each failure point.
+  - Dependencies: TASK-008
+  - Expected result: `docs/distributed-transactions.md` with a step / compensation table per flow.
+  - Status: Not started
+
+- **TASK-011 — Publish the Phase 0 documentation set**
+  - Description: consolidate TASK-002 to TASK-010 into `docs/` and review for contradictions before coding starts.
+  - Dependencies: TASK-002, TASK-003, TASK-004, TASK-005, TASK-006, TASK-007, TASK-008, TASK-009, TASK-010
+  - Expected result: complete, self-consistent `docs/` folder; the plan is clear enough for implementation to begin.
+  - Status: Not started
+
+---
+
+## Phase 1 — Development Environment
+
+**Objective:** a workstation able to build, run, and debug every part of the stack.
+**Expected outcome:** every tool installed and proven by a version command.
+
+- **TASK-012 — Install and verify JDK 17**
+  - Description: install a JDK 17 distribution (Temurin recommended), set `JAVA_HOME`, add it to `PATH`.
+  - Dependencies: none
+  - Expected result: `java -version` and `javac -version` both report 17.
+  - Status: Not started
+
+- **TASK-013 — Install and configure IntelliJ IDEA**
+  - Description: install IntelliJ IDEA, register JDK 17 as the project SDK, add the Spring Boot, Docker, and Database plugins, enable annotation processing if Lombok is adopted.
+  - Dependencies: TASK-012
+  - Expected result: the IDE opens a Spring Boot project and runs a main class.
+  - Status: Not started
+
+- **TASK-014 — Install and verify Docker Desktop**
+  - Description: install Docker Desktop with the WSL2 backend on Windows 11 and allocate enough memory (8 GB or more, since Kafka + PostgreSQL + MongoDB + Redis run together).
+  - Dependencies: none
+  - Expected result: `docker run hello-world` succeeds and `docker compose version` works.
+  - Status: Not started
+
+- **TASK-015 — Install Node.js LTS and Angular CLI**
+  - Description: install Node.js LTS and the Angular CLI globally.
+  - Dependencies: none
+  - Expected result: `node -v`, `npm -v`, and `ng version` all succeed.
+  - Status: Not started
+
+- **TASK-016 — Install client and inspection tools**
+  - Description: install Postman or an IDE HTTP client, DBeaver or pgAdmin for PostgreSQL, MongoDB Compass, and RedisInsight.
+  - Dependencies: TASK-014
+  - Expected result: each tool connects to its datastore once Phase 3 is running.
+  - Status: Not started
+
+- **TASK-017 — Install and configure Git**
+  - Description: install Git, set `user.name` and `user.email`, configure `core.autocrlf` for Windows.
+  - Dependencies: none
+  - Expected result: `git --version` works and the identity is set.
+  - Status: Not started
+
+- **TASK-018 — Verify the complete toolchain**
+  - Description: run one checklist confirming Java, the Maven wrapper, Docker, Node, Angular CLI, and Git all work from a fresh terminal.
+  - Dependencies: TASK-012, TASK-013, TASK-014, TASK-015, TASK-016, TASK-017
+  - Expected result: a signed-off environment checklist in `docs/local-development.md`.
+  - Status: Not started
+
+---
+
+## Phase 2 — Project Structure and Repository
+
+**Objective:** one consistent repository layout and build setup that every later phase drops into.
+**Expected outcome:** an empty but buildable skeleton with conventions locked in.
+
+- **TASK-019 — Decide mono-repo vs multi-repo**
+  - Description: compare one repository holding all services against one repository per service. For a solo/learning project a mono-repo is recommended (atomic cross-service changes, a single docker-compose, simpler onboarding); record the trade-off either way.
+  - Dependencies: TASK-002
+  - Expected result: decision recorded in `docs/architecture.md`.
+  - Status: Not started
+
+- **TASK-020 — Initialize the Git repository**
+  - Description: run `git init` at `F:\Projects\ministore`, add a `.gitignore` covering `target/`, `node_modules/`, `dist/`, `.idea/`, `.env`, and local secrets; define the branch strategy (`main` plus `feature/*`) and the commit message convention.
+  - Dependencies: TASK-017, TASK-019
+  - Expected result: repository initialized; the first commit contains only planning files and `.gitignore`.
+  - Status: Not started
+
+- **TASK-021 — Create the root folder structure**
+  - Description: create `services/` (one folder per microservice), `frontend/client`, `frontend/dashboard`, `infra/` (docker-compose and init scripts), `deploy/k8s`, `deploy/nginx`, and `docs/`. Leave `template/` untouched as the reference source.
+  - Dependencies: TASK-020
+  - Expected result: folder skeleton committed; `template/` unmodified.
+  - Status: Not started
+
+- **TASK-022 — Set up the Maven build**
+  - Description: create a parent aggregator POM pinning Java 17, the Spring Boot BOM, and the Spring Cloud BOM so every service inherits consistent versions; add the Maven wrapper.
+  - Dependencies: TASK-021
+  - Expected result: `mvnw -v` works and `mvnw clean install` succeeds on the empty aggregator.
+  - Status: Not started
+
+- **TASK-023 — Create the shared common library**
+  - Description: create a `common` module holding the standard error-response DTO, base exception types, the `@RestControllerAdvice` handler, a correlation-ID filter, and JWT parsing helpers. Deliberately keep business entities out of it so services are not coupled through a shared domain model.
+  - Dependencies: TASK-022
+  - Expected result: `common` builds and is importable; a documented rule on what may and may not live in it.
+  - Status: Not started
+
+- **TASK-024 — Establish code style and naming conventions**
+  - Description: add `.editorconfig` and a formatter config; fix naming conventions for packages (`com.ministore.<service>`), REST paths, database tables, and Kafka topics.
+  - Dependencies: TASK-022
+  - Expected result: `docs/coding-conventions.md`; the IDE formats consistently.
+  - Status: Not started
+
+- **TASK-025 — Create README and documentation skeleton**
+  - Description: write the root `README.md` (what the project is, how to run it) plus titled-but-empty docs files: architecture, database-design, api-design, kafka-events, service-communication, authentication, caching, distributed-transactions, local-development, docker, kubernetes, testing, deployment.
+  - Dependencies: TASK-021
+  - Expected result: documentation skeleton committed and linked from the README.
+  - Status: Not started
+
+---
+
+## Phase 3 — Infrastructure (local)
+
+**Objective:** every backing service runs locally via Docker Compose, and the gateway skeleton exists.
+**Expected outcome:** `docker compose up` brings up PostgreSQL, MongoDB, Redis, and Kafka, and the
+api-gateway starts and answers a health check.
+**Why here:** no business service can be built or tested before its datastore and broker exist.
+
+- **TASK-026 — Compose service: PostgreSQL**
+  - Description: add PostgreSQL to `infra/docker-compose.yml` with a named volume and an init script that creates one separate database per owning service (a shared instance for local development, separate logical databases to preserve data ownership).
+  - Dependencies: TASK-021, TASK-014
+  - Expected result: container healthy; each service database exists and is reachable from DBeaver.
+  - Status: Not started
+
+- **TASK-027 — Compose service: MongoDB**
+  - Description: add MongoDB with a named volume and root credentials supplied through environment variables.
+  - Dependencies: TASK-026
+  - Expected result: container healthy; MongoDB Compass connects.
+  - Status: Not started
+
+- **TASK-028 — Compose service: Redis**
+  - Description: add Redis with persistence configured and a password from the environment.
+  - Dependencies: TASK-026
+  - Expected result: container healthy; `redis-cli PING` returns PONG; RedisInsight connects.
+  - Status: Not started
+
+- **TASK-029 — Compose service: Kafka**
+  - Description: add Kafka in KRaft mode (no ZooKeeper) with correct internal/external listeners so both containers and host-run services can connect.
+  - Dependencies: TASK-026
+  - Expected result: broker healthy; a test topic can be created, produced to, and consumed from.
+  - Status: Not started
+
+- **TASK-030 — Compose service: Kafka UI and database admin tools**
+  - Description: add Kafka UI (and optionally pgAdmin / mongo-express) as development-only containers for inspecting topics, consumer groups, and lag.
+  - Dependencies: TASK-029
+  - Expected result: Kafka UI shows the broker, topics, and consumer groups in a browser.
+  - Status: Not started
+
+- **TASK-031 — Externalize configuration and secrets**
+  - Description: create `.env` (git-ignored) plus a committed `.env.example`; establish that every credential, URL, and key reaches the application through environment variables or Spring config, never hard-coded.
+  - Dependencies: TASK-026
+  - Expected result: no secret appears in any committed file; `.env.example` documents every required variable.
+  - Status: Not started
+
+- **TASK-032 — Create the api-gateway skeleton**
+  - Description: generate the Spring Cloud Gateway application with routes, timeouts, and CORS configured for the two Angular origins.
+  - Dependencies: TASK-022, TASK-031
+  - Expected result: gateway starts; an unmatched route returns a clean 404 from the standard error handler.
+  - Status: Not started
+
+- **TASK-033 — Decide service discovery and configuration approach**
+  - Description: evaluate whether Eureka and Spring Cloud Config are actually needed. Recommendation to justify: skip both initially, using static Compose hostnames locally and Kubernetes DNS + ConfigMaps/Secrets in production; adopt Eureka only if dynamic scaling and client-side load balancing become a real requirement.
+  - Dependencies: TASK-032
+  - Expected result: decision recorded in `docs/architecture.md`, with the trigger that would reverse it.
+  - Status: Blocked — see Q-002
+
+- **TASK-034 — Set up observability baseline**
+  - Description: standardize structured logging, a correlation ID propagated across REST, gRPC, and Kafka calls, and Spring Boot Actuator health and info endpoints on every service template.
+  - Dependencies: TASK-023, TASK-032
+  - Expected result: a request can be traced across services by correlation ID in the logs.
+  - Status: Not started
+
+- **TASK-035 — Verify the infrastructure end to end**
+  - Description: write and run a smoke checklist proving connectivity to PostgreSQL, MongoDB, Redis, and Kafka from both a host-run service and a containerized one.
+  - Dependencies: TASK-026, TASK-027, TASK-028, TASK-029, TASK-032
+  - Expected result: `docs/local-development.md` contains a verified startup and smoke-test procedure.
+  - Status: Not started
+
+---
+
+## Phase 4 — Authentication and Authorization
+
+**Objective:** two completely separate account domains, JWT issuance and validation, and RBAC for
+internal users.
+**Expected outcome:** a customer can register and log in; an internal user logs into the dashboard
+with roles and permissions; a customer token is rejected by every dashboard API.
+**Why here:** every later service depends on an authenticated principal, so identity must exist first.
+
+- **TASK-036 — Create the customer-auth-service skeleton**
+  - Description: generate the Spring Boot service owning customer credentials and tokens only (not profile data), with its own PostgreSQL database.
+  - Dependencies: TASK-034
+  - Expected result: service starts, connects to its database, and reports healthy.
+  - Status: Not started
+
+- **TASK-037 — Customer authentication schema and migrations**
+  - Description: add Flyway and create the credential tables (customer account id, email unique, password hash, status, email-verified flag, timestamps) plus refresh-token storage; add the unique index on email.
+  - Dependencies: TASK-036, TASK-006
+  - Expected result: migrations run on startup; the schema matches the design document.
+  - Status: Not started
+
+- **TASK-038 — Customer registration API**
+  - Description: implement `POST /auth/customers/register` with bean validation on the request DTO, duplicate-email handling, BCrypt password hashing, and a `CustomerRegistered` event for customer-service to build the profile.
+  - Dependencies: TASK-037
+  - Expected result: valid input creates an account; a duplicate email returns 409 with the standard error body.
+  - Status: Not started
+
+- **TASK-039 — Customer login and JWT issuance**
+  - Description: implement `POST /auth/customers/login` returning an access token and a refresh token, with claims carrying subject, issuer, audience `customer`, and expiry.
+  - Dependencies: TASK-038, TASK-007
+  - Expected result: correct credentials return both tokens; wrong credentials return 401 without revealing which field was wrong.
+  - Status: Not started
+
+- **TASK-040 — Refresh token rotation and logout**
+  - Description: implement refresh and logout, storing refresh tokens in Redis with TTL, rotating on each use, and revoking on logout so a stolen token cannot be replayed.
+  - Dependencies: TASK-039, TASK-028
+  - Expected result: refresh returns a new token pair and invalidates the old one; logout makes the refresh token unusable.
+  - Status: Not started
+
+- **TASK-041 — Create the internal-identity-service skeleton**
+  - Description: generate the separate service for employee accounts, roles, and permissions, with its own PostgreSQL database — physically separate from customer credentials.
+  - Dependencies: TASK-034
+  - Expected result: service starts and reports healthy.
+  - Status: Not started
+
+- **TASK-042 — Internal RBAC schema and migrations**
+  - Description: create `internal_users`, `roles`, `permissions`, `internal_user_roles`, and `role_permissions`, with unique constraints on role name and permission code and indexes on the join tables; seed a bootstrap administrator and a base permission set.
+  - Dependencies: TASK-041, TASK-006
+  - Expected result: migrations run; the seeded administrator can be queried.
+  - Status: Not started
+
+- **TASK-043 — Internal login and token issuance**
+  - Description: implement internal login issuing a JWT with audience `internal` and the user's permission codes (or a reference used to resolve them), keeping the issuer and signing configuration separate from the customer domain.
+  - Dependencies: TASK-042, TASK-007
+  - Expected result: an internal user logs in; the token's audience and claims differ from a customer token.
+  - Status: Not started
+
+- **TASK-044 — Role management APIs**
+  - Description: implement create, read, update, delete, and list for roles, guarded by the corresponding permissions, using DTOs rather than entities.
+  - Dependencies: TASK-043
+  - Expected result: roles can be managed through the API; validation errors return 400 with field details.
+  - Status: Not started
+
+- **TASK-045 — Permission management and role assignment APIs**
+  - Description: implement permission listing/creation, assigning permissions to roles, and assigning roles to internal accounts.
+  - Dependencies: TASK-044
+  - Expected result: an account's effective permissions change correctly after a role or permission change.
+  - Status: Not started
+
+- **TASK-046 — Permission-based authorization enforcement**
+  - Description: implement method- or route-level permission checks (for example `@PreAuthorize` against permission codes) so every dashboard API declares the permission it requires.
+  - Dependencies: TASK-045
+  - Expected result: an account lacking the permission receives 403; the same call succeeds once the permission is granted.
+  - Status: Not started
+
+- **TASK-047 — Gateway token validation and route protection**
+  - Description: configure the api-gateway to validate JWTs, route `/api/customer/**` and `/api/internal/**` to the correct services, and reject a token whose audience does not match the route family.
+  - Dependencies: TASK-039, TASK-043, TASK-032
+  - Expected result: a customer token on an internal route returns 401/403 at the gateway and never reaches the service.
+  - Status: Not started
+
+- **TASK-048 — Service-to-service authentication**
+  - Description: decide and implement how internal calls authenticate (propagated user token vs a service token vs network-level trust), and document the trade-offs.
+  - Dependencies: TASK-047
+  - Expected result: an internal endpoint rejects an unauthenticated direct call that bypasses the gateway.
+  - Status: Blocked — see Q-003
+
+- **TASK-049 — Audit logging for administrative operations**
+  - Description: record actor, action, target, timestamp, IP, and outcome for sensitive internal operations (login, role/permission changes, product and price changes, order status overrides); decide the owning service and store.
+  - Dependencies: TASK-046, TASK-006
+  - Expected result: every sensitive action produces exactly one audit record that is queryable.
+  - Status: Not started
+
+- **TASK-050 — Phase 4 test suite**
+  - Description: unit tests for token and password logic; integration tests for register, login, refresh, and logout; security tests for expired, tampered, wrong-audience, and missing tokens, and for permission denial.
+  - Dependencies: TASK-036 to TASK-049
+  - Expected result: all Phase 4 tests pass and run in CI.
+  - Status: Not started
+
+---
+
+## Phase 5 — Address Management
+
+**Objective:** the country / province / district / ward hierarchy and customer addresses that
+reference it.
+**Why here:** customer addresses, checkout, and shipping all depend on this reference data.
+
+- **TASK-051 — Decide the owner of administrative reference data**
+  - Description: choose between a dedicated `address-service` and putting the hierarchy inside `customer-service`. Recommendation to justify: keep it inside customer-service initially (small, read-mostly reference data with one consumer) and split it out only if order or shipping need it independently.
+  - Dependencies: TASK-005
+  - Expected result: ownership decision recorded in `docs/architecture.md`.
+  - Status: Blocked — see Q-004
+
+- **TASK-052 — Administrative hierarchy schema and migrations**
+  - Description: create `countries`, `provinces`, `districts`, and `wards` with parent foreign keys country to province to district to ward, a unique code per level, and an index on each parent id for fast child lookups.
+  - Dependencies: TASK-051, TASK-006
+  - Expected result: migrations run; the four-level hierarchy can be traversed by query.
+  - Status: Not started
+
+- **TASK-053 — Seed administrative data**
+  - Description: import a real dataset (Vietnam provinces, districts, wards) through a repeatable migration or a seed job rather than inserting rows by hand.
+  - Dependencies: TASK-052
+  - Expected result: the hierarchy is populated and row counts per level are verified.
+  - Status: Not started
+
+- **TASK-054 — Hierarchy lookup APIs**
+  - Description: implement cascading read endpoints: list countries, provinces by country, districts by province, wards by district, with pagination where the result set is large.
+  - Dependencies: TASK-053
+  - Expected result: endpoints return correct children and can drive a cascading dropdown.
+  - Status: Not started
+
+- **TASK-055 — Cache the hierarchy in Redis**
+  - Description: cache lookup responses with a long TTL since the data almost never changes; document the key scheme and the manual invalidation path.
+  - Dependencies: TASK-054, TASK-009
+  - Expected result: repeat lookups are served from cache; the latency improvement is recorded.
+  - Status: Not started
+
+- **TASK-056 — Customer address book APIs**
+  - Description: implement `customer_addresses` with foreign keys into the hierarchy plus free-text street detail, a default-address flag where exactly one address may be default, and create/update/delete/list endpoints that validate the ward truly belongs to the stated district, province, and country.
+  - Dependencies: TASK-054, TASK-007
+  - Expected result: an inconsistent hierarchy is rejected with 400; setting a new default clears the previous one.
+  - Status: Not started
+
+- **TASK-057 — Phase 5 test suite**
+  - Description: integration tests for hierarchy traversal, hierarchy-consistency validation, the default-address invariant, and cache hit behaviour.
+  - Dependencies: TASK-052, TASK-053, TASK-054, TASK-055, TASK-056
+  - Expected result: all Phase 5 tests pass.
+  - Status: Not started
+
+---
+
+## Phase 6 — Catalog
+
+**Objective:** categories, products, variants, images, and the public browsing and search APIs.
+**Why here:** catalog is the source of truth that inventory, cart, and order all read from.
+
+- **TASK-058 — Create the catalog-service skeleton**
+  - Description: generate the service with its own database plus the standard exception handler, logging, and actuator setup.
+  - Dependencies: TASK-034
+  - Expected result: service starts and reports healthy.
+  - Status: Not started
+
+- **TASK-059 — Choose the catalog datastore**
+  - Description: decide PostgreSQL vs MongoDB for catalog and justify it. Points to weigh: products have a stable relational structure and need joins to categories and units, while variant attributes are naturally schemaless. A hybrid (relational core with JSONB attributes) is a legitimate third option.
+  - Dependencies: TASK-005
+  - Expected result: decision with reasoning in `docs/database-design.md`.
+  - Status: Blocked — see Q-005
+
+- **TASK-060 — Category schema and migrations**
+  - Description: create `categories` supporting a tree through a self-referencing parent id, with unique slug, display order, active flag, and an index on parent id.
+  - Dependencies: TASK-059
+  - Expected result: a multi-level category tree can be stored and queried.
+  - Status: Not started
+
+- **TASK-061 — Product, image, variant, and unit schema**
+  - Description: create `units`, `products` (unique sku, name, slug, description, base price, unit id, status, timestamps), `product_images` (product id, url, sort order, primary flag), and `product_variants` where needed, with indexes on sku, slug, and status.
+  - Dependencies: TASK-060
+  - Expected result: migrations run; a product with images and variants persists correctly.
+  - Status: Not started
+
+- **TASK-062 — Product-to-category association**
+  - Description: create `product_categories` as a many-to-many join with a composite primary key and indexes in both directions.
+  - Dependencies: TASK-061
+  - Expected result: a product can belong to several categories and be listed from either side.
+  - Status: Not started
+
+- **TASK-063 — Category management APIs (internal)**
+  - Description: implement create, update, delete, and tree listing, each guarded by a catalog permission, with validation preventing cycles in the tree.
+  - Dependencies: TASK-062, TASK-046
+  - Expected result: categories are manageable from the dashboard; a cycle attempt returns 400.
+  - Status: Not started
+
+- **TASK-064 — Product management APIs and image handling (internal)**
+  - Description: implement product create, update, publish/unpublish, and delete, plus the image upload strategy (decide local volume vs object storage) with URLs stored in `product_images`.
+  - Dependencies: TASK-063
+  - Expected result: a product with images can be created and edited from the dashboard.
+  - Status: Not started
+
+- **TASK-065 — Public browsing APIs**
+  - Description: implement product listing with pagination, sorting, category filter, and price filter, plus a product detail endpoint returning images, variants, and category information.
+  - Dependencies: TASK-064
+  - Expected result: the client shop and product-detail pages can be driven entirely by these endpoints.
+  - Status: Not started
+
+- **TASK-066 — Product search**
+  - Description: choose and implement search. Recommendation to justify: start with PostgreSQL full-text search (no extra infrastructure, adequate at this catalogue size) and introduce a dedicated search-service with Elasticsearch only if relevance, typo tolerance, or faceting demand it.
+  - Dependencies: TASK-065
+  - Expected result: keyword search returns relevant products at acceptable latency; the decision and its reversal trigger are documented.
+  - Status: Blocked — see Q-001
+
+- **TASK-067 — Redis caching for catalog reads**
+  - Description: cache product detail and the category tree per the caching document, with invalidation driven by product and category change events.
+  - Dependencies: TASK-065, TASK-009
+  - Expected result: an edited product is served fresh immediately; unchanged products are served from cache.
+  - Status: Not started
+
+- **TASK-068 — Publish catalog events**
+  - Description: publish ProductCreated, ProductUpdated, ProductDeleted, and price-change events through an outbox table so the event and the database change commit atomically.
+  - Dependencies: TASK-064, TASK-008
+  - Expected result: events appear on the topic in Kafka UI; no event is lost if the service crashes after commit.
+  - Status: Not started
+
+- **TASK-069 — gRPC product lookup endpoint**
+  - Description: define the proto and implement the server used by cart and order for product and price lookups, documenting why gRPC beats REST here (typed contract, lower overhead, hot internal path).
+  - Dependencies: TASK-065, TASK-004
+  - Expected result: a gRPC client retrieves product and price data; the contract is committed.
+  - Status: Not started
+
+- **TASK-070 — Phase 6 test suite**
+  - Description: unit tests for catalog business rules, integration tests over a Testcontainers database, controller tests for browsing endpoints, and a test asserting the outbox publishes the expected events.
+  - Dependencies: TASK-058, TASK-060, TASK-061, TASK-063, TASK-064, TASK-065, TASK-068, TASK-069
+  - Expected result: all Phase 6 tests pass.
+  - Status: Not started
+
+---
+
+## Phase 7 — Inventory
+
+**Objective:** stock levels, stock movement history, and reservation semantics for checkout.
+**Why here:** inventory records are created from catalog events, and order checkout reserves stock.
+
+- **TASK-071 — Create the inventory-service skeleton**
+  - Description: generate the service with its own PostgreSQL database (stock needs transactional guarantees, which is the reason for choosing a relational store here).
+  - Dependencies: TASK-034
+  - Expected result: service starts and reports healthy.
+  - Status: Not started
+
+- **TASK-072 — Inventory schema and migrations**
+  - Description: create `warehouses` (if multi-warehouse is in scope), `inventories` (product/variant reference, warehouse, quantity on hand, reserved quantity, version column for optimistic locking, unique constraint per product and warehouse), and `inventory_transactions` (append-only movement log with type, quantity delta, reference order, actor, timestamp).
+  - Dependencies: TASK-071, TASK-006
+  - Expected result: migrations run; available quantity is derivable as on-hand minus reserved.
+  - Status: Not started
+
+- **TASK-073 — Stock query APIs and gRPC stock check**
+  - Description: implement a REST endpoint for dashboard stock views and a gRPC method for fast availability checks used by cart and order.
+  - Dependencies: TASK-072, TASK-069
+  - Expected result: both interfaces return consistent availability for the same product.
+  - Status: Not started
+
+- **TASK-074 — Stock reservation and release APIs**
+  - Description: implement reserve, confirm, and release operations that are idempotent by reservation key, wrapped in a transaction, and protected against oversell by optimistic locking, writing one `inventory_transactions` row per movement.
+  - Dependencies: TASK-073
+  - Expected result: replaying the same reservation request does not double-reserve; concurrent reservations never drive available stock below zero.
+  - Status: Not started
+
+- **TASK-075 — Consume product events**
+  - Description: consume ProductCreated to create the initial inventory row and ProductDeleted to deactivate it, idempotently.
+  - Dependencies: TASK-074, TASK-068
+  - Expected result: creating a product in catalog produces an inventory row automatically.
+  - Status: Not started
+
+- **TASK-076 — Consume OrderCreated and reserve stock**
+  - Description: consume OrderCreated, attempt reservation for every line, and publish InventoryReserved or InventoryReservationFailed with the reason.
+  - Dependencies: TASK-074, TASK-008
+  - Expected result: an order for available stock yields InventoryReserved; an order exceeding stock yields a failure event naming the offending line.
+  - Status: Not started
+
+- **TASK-077 — Consume cancellation and payment failure events**
+  - Description: consume OrderCancelled and PaymentFailed to release reservations, and consume order completion to convert a reservation into an outbound movement.
+  - Dependencies: TASK-076
+  - Expected result: cancelling an order returns the reserved quantity to available stock exactly once.
+  - Status: Not started
+
+- **TASK-078 — Phase 7 test suite**
+  - Description: unit tests for reservation arithmetic, a concurrency test proving no oversell under parallel reservations, an idempotency test for repeated events, and Kafka integration tests with Testcontainers.
+  - Dependencies: TASK-071, TASK-072, TASK-073, TASK-074, TASK-075, TASK-076, TASK-077
+  - Expected result: all Phase 7 tests pass, including the concurrency case.
+  - Status: Not started
+
+---
+
+## Phase 8 — Customer and Cart
+
+**Objective:** the customer profile domain plus cart and wishlist.
+**Why here:** requires identity (Phase 4), addresses (Phase 5), and catalog (Phase 6).
+
+- **TASK-079 — Create the customer-service skeleton**
+  - Description: generate the service owning profile data, addresses, and the address hierarchy if TASK-051 placed it here, with its own database.
+  - Dependencies: TASK-034
+  - Expected result: service starts and reports healthy.
+  - Status: Not started
+
+- **TASK-080 — Customer profile schema and APIs**
+  - Description: create the `customers` table (auth account reference, full name, phone, gender, date of birth, avatar, status, timestamps) and implement get-my-profile and update-my-profile endpoints scoped strictly to the authenticated customer.
+  - Dependencies: TASK-079, TASK-039
+  - Expected result: a customer can read and edit only their own profile; accessing another id returns 403.
+  - Status: Not started
+
+- **TASK-081 — Link registration to profile creation**
+  - Description: consume CustomerRegistered from customer-auth-service to create the profile row idempotently, giving one clear example of eventual consistency and why it is acceptable here.
+  - Dependencies: TASK-080, TASK-038
+  - Expected result: registering creates the profile automatically; replaying the event creates no duplicate.
+  - Status: Not started
+
+- **TASK-082 — Create the cart-service skeleton**
+  - Description: generate the service that owns carts and wishlists.
+  - Dependencies: TASK-034
+  - Expected result: service starts and reports healthy.
+  - Status: Not started
+
+- **TASK-083 — Choose the cart datastore**
+  - Description: decide among Redis (fast, natural TTL, volatile), MongoDB (flexible document, durable), and PostgreSQL (transactional, relational). Recommendation to justify: Redis for guest carts with TTL plus a durable store for logged-in carts, or a single durable store for simplicity.
+  - Dependencies: TASK-005
+  - Expected result: decision with reasoning in `docs/database-design.md`.
+  - Status: Blocked — see Q-006
+
+- **TASK-084 — Cart model and APIs**
+  - Description: implement `carts` and `cart_items` and the endpoints for get cart, add item, update quantity, remove item, and clear cart, storing product id, quantity, and a price snapshot with the rule that the authoritative price is re-checked at checkout.
+  - Dependencies: TASK-083
+  - Expected result: cart operations behave correctly and totals recompute after each change.
+  - Status: Not started
+
+- **TASK-085 — Cart enrichment and stock validation**
+  - Description: enrich cart responses with product name, image, and current price via gRPC to catalog, and flag lines whose stock is insufficient via gRPC to inventory.
+  - Dependencies: TASK-084, TASK-069, TASK-073
+  - Expected result: the cart page shows live product data and an out-of-stock warning per line.
+  - Status: Not started
+
+- **TASK-086 — Guest cart and merge on login**
+  - Description: support an anonymous cart keyed by a client token and merge it into the customer cart at login, defining the quantity conflict rule (sum vs take maximum).
+  - Dependencies: TASK-085, TASK-039
+  - Expected result: items added before login survive login and merge per the documented rule.
+  - Status: Not started
+
+- **TASK-087 — Wishlist schema and APIs**
+  - Description: implement `wishlists` and `wishlist_items` with add, remove, list, and move-to-cart, with a unique constraint preventing duplicate products in one wishlist.
+  - Dependencies: TASK-084
+  - Expected result: the client wishlist page is fully functional; adding a duplicate is a no-op or 409 per the documented choice.
+  - Status: Not started
+
+- **TASK-088 — Phase 8 test suite**
+  - Description: unit tests for cart arithmetic and merge rules, integration tests for cart and wishlist endpoints, and contract tests for the gRPC calls to catalog and inventory.
+  - Dependencies: TASK-079, TASK-080, TASK-081, TASK-082, TASK-084, TASK-085, TASK-086, TASK-087
+  - Expected result: all Phase 8 tests pass.
+  - Status: Not started
+
+---
+
+## Phase 9 — Order
+
+**Objective:** checkout, order creation, the order lifecycle, and the saga coordinating inventory
+and payment.
+**Why here:** orders consume cart, catalog, inventory, and addresses, so all of those must exist.
+
+- **TASK-089 — Create the order-service skeleton**
+  - Description: generate the service with its own PostgreSQL database (orders are money-adjacent and require strong transactional guarantees).
+  - Dependencies: TASK-034
+  - Expected result: service starts and reports healthy.
+  - Status: Not started
+
+- **TASK-090 — Order schema and migrations**
+  - Description: create `orders` (unique order number, customer id, status, shipping address snapshot, payment method, subtotal, shipping fee, discount, total, currency, timestamps), `order_items` (product id, name and price snapshot, quantity, line total), `order_status_history` (from status, to status, actor, reason, timestamp), and `outbox_events`; index customer id, status, and created date.
+  - Dependencies: TASK-089, TASK-006
+  - Expected result: migrations run; an order with items and history persists correctly.
+  - Status: Not started
+
+- **TASK-091 — Checkout validation**
+  - Description: implement checkout preparation: load the cart, re-fetch authoritative prices from catalog, verify availability with inventory, validate that the chosen address belongs to the customer, and compute all totals server-side so a tampered client cannot change the price.
+  - Dependencies: TASK-090, TASK-085, TASK-056
+  - Expected result: checkout rejects stale prices, unavailable stock, and foreign addresses with clear error codes.
+  - Status: Not started
+
+- **TASK-092 — Order creation and OrderCreated event**
+  - Description: create the order in status PENDING, write the OrderCreated event to the outbox in the same transaction, and clear the cart only after the order commits.
+  - Dependencies: TASK-091, TASK-008
+  - Expected result: one committed order produces exactly one OrderCreated event.
+  - Status: Not started
+
+- **TASK-093 — Order state machine**
+  - Description: define and enforce allowed transitions (PENDING, CONFIRMED, PAID, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED), reject illegal transitions, and write one `order_status_history` row per change.
+  - Dependencies: TASK-092
+  - Expected result: an illegal transition returns 409 and writes no history row.
+  - Status: Not started
+
+- **TASK-094 — Customer order history APIs**
+  - Description: implement list-my-orders with pagination and status filtering, plus order detail scoped to the owning customer.
+  - Dependencies: TASK-093
+  - Expected result: a customer sees only their own orders; another customer's order id returns 403 or 404 per the documented choice.
+  - Status: Not started
+
+- **TASK-095 — Order tracking API**
+  - Description: expose the status timeline built from `order_status_history` for the tracking page.
+  - Dependencies: TASK-094
+  - Expected result: the tracking endpoint returns an ordered timeline with timestamps.
+  - Status: Not started
+
+- **TASK-096 — Internal order management APIs**
+  - Description: implement dashboard endpoints to search orders across customers, view details, and change status, each guarded by a permission and writing an audit record.
+  - Dependencies: TASK-093, TASK-046, TASK-049
+  - Expected result: an internal user with the permission can advance an order; one without it receives 403.
+  - Status: Not started
+
+- **TASK-097 — Checkout saga implementation**
+  - Description: implement the saga coordinating order, inventory, and payment. Recommendation to justify: orchestration inside order-service, because the order owns the outcome and orchestration keeps failure and compensation logic in one readable place, whereas choreography would scatter it across services.
+  - Dependencies: TASK-092, TASK-076, TASK-010
+  - Expected result: the happy path moves PENDING to CONFIRMED to PAID; every step is recorded and replayable.
+  - Status: Not started
+
+- **TASK-098 — Compensating actions and cancellation**
+  - Description: implement cancellation by the customer (only while permitted) and by the system on failure, publishing OrderCancelled so inventory releases stock and payment refunds where money was captured.
+  - Dependencies: TASK-097, TASK-077
+  - Expected result: a failure at any saga step leaves no reserved stock and no orphaned captured payment.
+  - Status: Not started
+
+- **TASK-099 — Consume inventory and payment events**
+  - Description: consume InventoryReserved, InventoryReservationFailed, PaymentSucceeded, and PaymentFailed idempotently and advance or fail the order accordingly.
+  - Dependencies: TASK-097
+  - Expected result: duplicate event delivery never double-advances an order.
+  - Status: Not started
+
+- **TASK-100 — Phase 9 test suite**
+  - Description: unit tests for the state machine and total calculation, integration tests for checkout and order creation, and saga tests covering success, stock failure, and payment failure.
+  - Dependencies: TASK-089, TASK-090, TASK-091, TASK-092, TASK-093, TASK-094, TASK-095, TASK-096, TASK-097, TASK-098, TASK-099
+  - Expected result: all Phase 9 tests pass, including both compensation paths.
+  - Status: Not started
+
+---
+
+## Phase 10 — Payment
+
+**Objective:** Cash on Delivery and PayPal, recorded transactionally and reported through events.
+**Why here:** a payment always belongs to an order, so orders must exist first.
+
+- **TASK-101 — Create the payment-service skeleton**
+  - Description: generate the service with its own PostgreSQL database.
+  - Dependencies: TASK-034
+  - Expected result: service starts and reports healthy.
+  - Status: Not started
+
+- **TASK-102 — Payment schema and migrations**
+  - Description: create `payment_methods` (code, display name, enabled flag), `payments` (order id, method, amount, currency, status, provider reference, timestamps), and `payment_transactions` (append-only attempt log with provider payload, result code, message, timestamp); index order id, unique on provider reference.
+  - Dependencies: TASK-101, TASK-006
+  - Expected result: migrations run; a payment with its attempt history persists correctly.
+  - Status: Not started
+
+- **TASK-103 — Cash on Delivery flow**
+  - Description: implement COD, where the payment is recorded PENDING at order time and marked PAID when delivery is confirmed, publishing the matching events.
+  - Dependencies: TASK-102, TASK-099
+  - Expected result: a COD order reaches CONFIRMED without an online payment and reaches PAID on delivery confirmation.
+  - Status: Not started
+
+- **TASK-104 — PayPal sandbox setup**
+  - Description: create the PayPal developer sandbox application, obtain the client id and secret, and wire them in through environment variables only, never committed.
+  - Dependencies: TASK-031
+  - Expected result: credentials load from configuration and a sandbox token call succeeds.
+  - Status: Blocked — see Q-007
+
+- **TASK-105 — PayPal order creation and capture**
+  - Description: implement create-payment (returning the PayPal approval link) and capture-payment, recording every provider call in `payment_transactions`.
+  - Dependencies: TASK-104, TASK-102
+  - Expected result: a sandbox payment can be created, approved in the browser, and captured, with the provider reference stored.
+  - Status: Not started
+
+- **TASK-106 — PayPal webhook handling**
+  - Description: implement the webhook endpoint with signature verification, handling asynchronous completion and failure notifications, treating the webhook as the authoritative confirmation rather than the browser redirect.
+  - Dependencies: TASK-105
+  - Expected result: an unsigned or tampered webhook is rejected; a valid one updates payment status exactly once.
+  - Status: Not started
+
+- **TASK-107 — Publish payment events**
+  - Description: publish PaymentSucceeded, PaymentFailed, and refund events through the outbox so order-service can advance or compensate.
+  - Dependencies: TASK-106, TASK-008
+  - Expected result: capturing a sandbox payment drives the order to PAID purely through the event path.
+  - Status: Not started
+
+- **TASK-108 — Payment idempotency and retries**
+  - Description: enforce an idempotency key per payment attempt, guard against double capture, and define the retry and timeout policy for provider calls.
+  - Dependencies: TASK-107
+  - Expected result: a repeated capture request never charges twice and returns the original result.
+  - Status: Not started
+
+- **TASK-109 — Phase 10 test suite**
+  - Description: unit tests for payment state transitions, integration tests against a stubbed provider, a webhook signature verification test, and a manual sandbox end-to-end checklist.
+  - Dependencies: TASK-101, TASK-102, TASK-103, TASK-105, TASK-106, TASK-107, TASK-108
+  - Expected result: all Phase 10 tests pass and the sandbox checklist is signed off.
+  - Status: Not started
+
+---
+
+## Phase 11 — Notification
+
+**Objective:** customer notifications driven by order and payment events.
+**Why here:** it consumes events produced by Phases 9 and 10.
+
+- **TASK-110 — Create the notification-service skeleton**
+  - Description: generate the service as a Kafka consumer with a small read API.
+  - Dependencies: TASK-034
+  - Expected result: service starts and reports healthy.
+  - Status: Not started
+
+- **TASK-111 — Choose the notification datastore**
+  - Description: decide the store and justify it. Recommendation: MongoDB, because notification payloads vary in shape per type, the data is append-mostly with no cross-entity joins, and volume grows quickly.
+  - Dependencies: TASK-005
+  - Expected result: decision with reasoning in `docs/database-design.md`.
+  - Status: Not started
+
+- **TASK-112 — Notification model**
+  - Description: define the document with recipient customer id, type, title, body, payload, read flag, channel, and created timestamp, indexed by recipient and creation time.
+  - Dependencies: TASK-111
+  - Expected result: notifications persist and are queryable per customer, newest first.
+  - Status: Not started
+
+- **TASK-113 — Consume domain events into notifications**
+  - Description: consume OrderCreated, OrderConfirmed, OrderCancelled, PaymentSucceeded, PaymentFailed, OrderShipped, and OrderDelivered idempotently and render each into a notification.
+  - Dependencies: TASK-112, TASK-107
+  - Expected result: placing an order produces exactly one notification, even if the event is redelivered.
+  - Status: Not started
+
+- **TASK-114 — Email channel**
+  - Description: implement email delivery with templates, using MailHog or an equivalent locally, with failures retried and never blocking the consumer.
+  - Dependencies: TASK-113
+  - Expected result: an order confirmation email appears in the local mail catcher.
+  - Status: Not started
+
+- **TASK-115 — Customer notification APIs**
+  - Description: implement list my notifications with pagination, unread count, mark one as read, and mark all as read.
+  - Dependencies: TASK-113
+  - Expected result: the client notification UI can be driven entirely by these endpoints.
+  - Status: Not started
+
+- **TASK-116 — Phase 11 test suite**
+  - Description: consumer tests for each event type, an idempotency test for redelivery, and integration tests for the read APIs.
+  - Dependencies: TASK-110, TASK-112, TASK-113, TASK-114, TASK-115
+  - Expected result: all Phase 11 tests pass.
+  - Status: Not started
+
+---
+
+## Phase 12 — Angular Client Application
+
+**Objective:** the customer-facing Angular app built on the existing vegefoods template.
+**Why here:** it consumes the APIs from Phases 4, 5, 6, 8, 9, and 10.
+**Template note:** `template/client/vegefoods_template` is a static Bootstrap 4 + jQuery theme, not an
+Angular project. It must be ported into Angular, not replaced, and the original folder stays untouched.
+
+- **TASK-117 — Inspect and inventory the client template**
+  - Description: catalogue the template pages (index, shop, product-single, cart, checkout, wishlist, about, blog, blog-single, contact), the CSS bundle (style.css plus animate, aos, owl-carousel, magnific-popup, ionicons, flaticon, icomoon), the JS bundle (jQuery 3.2.1, popper, bootstrap, owl.carousel, aos, waypoints, stellar, magnific-popup, main.js), and note which jQuery plugins must be kept, replaced with Angular equivalents, or dropped.
+  - Dependencies: TASK-001
+  - Expected result: a page-to-component mapping table and a decision per third-party script.
+  - Status: Not started
+
+- **TASK-118 — Create the Angular client application**
+  - Description: run `ng new` into `frontend/client` with routing and SCSS, keeping the template folder as a read-only source of markup and styles.
+  - Dependencies: TASK-015, TASK-021, TASK-117
+  - Expected result: `ng serve` shows the default app; `template/` is unchanged.
+  - Status: Not started
+
+- **TASK-119 — Integrate template assets**
+  - Description: copy fonts, images, CSS, and SCSS into `src/assets`, import the theme styles through `styles.scss`, and register the required scripts in `angular.json`, explaining why jQuery-based widgets are registered globally and what the risks are.
+  - Dependencies: TASK-118
+  - Expected result: a page rendered with template markup looks identical to the original static page.
+  - Status: Not started
+
+- **TASK-120 — Build the layout shell**
+  - Description: convert the repeated header, navigation, footer, and loader markup into reusable Angular components with a router outlet in between.
+  - Dependencies: TASK-119
+  - Expected result: every route renders inside the shared shell with no duplicated markup.
+  - Status: Not started
+
+- **TASK-121 — Routing and lazy-loaded feature modules**
+  - Description: define routes for home, shop, product detail, cart, checkout, wishlist, account, orders, and static pages, splitting features into lazy-loaded modules.
+  - Dependencies: TASK-120
+  - Expected result: navigation works without full page reloads and feature bundles load on demand.
+  - Status: Not started
+
+- **TASK-122 — Core HTTP layer and interceptors**
+  - Description: implement the environment-based API base URL, an auth interceptor attaching the access token, a refresh interceptor retrying once on 401 and redirecting to login on failure, and a global error interceptor mapping the standard backend error body to user-facing messages.
+  - Dependencies: TASK-121, TASK-040
+  - Expected result: an expired access token is refreshed transparently; a hard auth failure lands on the login page.
+  - Status: Not started
+
+- **TASK-123 — Authentication pages and guards**
+  - Description: build register, login, and logout with reactive forms and validation, store tokens per the documented strategy, and add a guard protecting account, checkout, orders, and wishlist routes.
+  - Dependencies: TASK-122, TASK-038, TASK-039
+  - Expected result: an anonymous visitor is redirected away from protected routes and returned after login.
+  - Status: Not started
+
+- **TASK-124 — Shop, category, and search pages**
+  - Description: wire the shop page to the catalog listing API with pagination, category filter, price filter, and sorting, and implement the search box against the search endpoint.
+  - Dependencies: TASK-123, TASK-065, TASK-066
+  - Expected result: browsing, filtering, and searching return live data with loading and empty states handled.
+  - Status: Not started
+
+- **TASK-125 — Product detail page**
+  - Description: wire product-single to the detail API, including the image gallery, variant selection, quantity control, add-to-cart, and add-to-wishlist actions.
+  - Dependencies: TASK-124
+  - Expected result: the page renders live product data and both actions work.
+  - Status: Not started
+
+- **TASK-126 — Cart page**
+  - Description: wire the cart page to the cart API with quantity update, line removal, totals, and out-of-stock warnings, with a shared cart state service driving the header badge.
+  - Dependencies: TASK-125, TASK-084, TASK-085
+  - Expected result: cart changes update instantly and survive a page reload.
+  - Status: Not started
+
+- **TASK-127 — Wishlist page**
+  - Description: wire the wishlist page to the wishlist API including move-to-cart and removal.
+  - Dependencies: TASK-126, TASK-087
+  - Expected result: wishlist operations work end to end.
+  - Status: Not started
+
+- **TASK-128 — Checkout page**
+  - Description: build checkout with a saved-address selector plus a new-address form using cascading country, province, district, and ward dropdowns, a payment method choice of COD or PayPal, an order summary, and server-side total confirmation before submission.
+  - Dependencies: TASK-127, TASK-054, TASK-091
+  - Expected result: a checkout completes and creates a real order; validation errors surface per field.
+  - Status: Not started
+
+- **TASK-129 — PayPal payment flow in the client**
+  - Description: implement the redirect to the PayPal approval link and the return handling for success and cancellation, showing a pending state while the webhook confirms.
+  - Dependencies: TASK-128, TASK-105
+  - Expected result: a sandbox payment completes and the order page reflects the paid state.
+  - Status: Not started
+
+- **TASK-130 — Order history and tracking pages**
+  - Description: build the order list with status filters, the order detail page, and the tracking timeline.
+  - Dependencies: TASK-129, TASK-094, TASK-095
+  - Expected result: a customer can review past orders and follow the current one.
+  - Status: Not started
+
+- **TASK-131 — Profile and address book pages**
+  - Description: build profile view and edit plus address book management with add, edit, delete, and set-default.
+  - Dependencies: TASK-130, TASK-080, TASK-056
+  - Expected result: profile and address changes persist and are reflected at checkout.
+  - Status: Not started
+
+- **TASK-132 — Notifications UI**
+  - Description: add the notification list, unread badge, and mark-as-read actions.
+  - Dependencies: TASK-131, TASK-115
+  - Expected result: placing an order produces a visible notification for the customer.
+  - Status: Not started
+
+- **TASK-133 — Client state management and build configuration**
+  - Description: decide between plain services with RxJS subjects and NgRx (recommendation to justify: services with subjects, since this app's shared state is small and NgRx adds significant ceremony), and configure the development and production environment files and production build.
+  - Dependencies: TASK-132
+  - Expected result: a production build succeeds and points at the configured API URL; the decision is documented.
+  - Status: Not started
+
+---
+
+## Phase 13 — Angular Dashboard Application
+
+**Objective:** the internal dashboard built on the existing SB Admin template, with permission-driven UI.
+**Why here:** it consumes internal identity, catalog, inventory, and order management APIs.
+**Template note:** `template/dashboard/startbootstrap-sb-admin-gh-pages` is SB Admin 6.0.2 on Bootstrap
+4.5.3, with Pug and SCSS sources under `src/` and compiled pages under `dist/` (index, login, register,
+password, tables, charts, 401, 404, 500). Port it into Angular; leave the original folder untouched.
+
+- **TASK-134 — Inspect and inventory the dashboard template**
+  - Description: catalogue the SB Admin layout (side navigation, top navigation, content card patterns, data tables, chart pages, error pages), decide whether to consume the prebuilt `dist/` CSS or compile the `src/scss` sources inside Angular, and map each page to a planned Angular route.
+  - Dependencies: TASK-001
+  - Expected result: a page-to-route mapping table and the SCSS vs prebuilt-CSS decision.
+  - Status: Not started
+
+- **TASK-135 — Create the Angular dashboard application**
+  - Description: run `ng new` into `frontend/dashboard` with routing and SCSS, as a second application fully separate from the client app.
+  - Dependencies: TASK-015, TASK-021, TASK-134
+  - Expected result: `ng serve` runs the dashboard on its own port; `template/` is unchanged.
+  - Status: Not started
+
+- **TASK-136 — Integrate dashboard template assets**
+  - Description: bring in the SB Admin styles, Bootstrap, and icon set, and port the layout markup into the Angular application.
+  - Dependencies: TASK-135
+  - Expected result: the shell visually matches the original SB Admin layout.
+  - Status: Not started
+
+- **TASK-137 — Build the dashboard layout shell**
+  - Description: convert the side navigation, top navigation, breadcrumb, and footer into components, rendering navigation from a configuration that declares the permission each item requires.
+  - Dependencies: TASK-136
+  - Expected result: navigation renders from configuration and hides items the user may not use.
+  - Status: Not started
+
+- **TASK-138 — Internal login and session handling**
+  - Description: port the template login page, wire it to internal authentication, and store the internal token under a distinct key so client and dashboard sessions can never be confused in the same browser.
+  - Dependencies: TASK-137, TASK-043
+  - Expected result: an internal user logs in; a customer account is rejected at the dashboard login.
+  - Status: Not started
+
+- **TASK-139 — Permission-based guards and directives**
+  - Description: implement a route guard checking the permission a route declares plus a structural directive hiding UI elements the user lacks permission for, restating that the UI check is convenience only and the server remains the real authority.
+  - Dependencies: TASK-138, TASK-046
+  - Expected result: an unauthorized route redirects to the 403 page and the matching menu entry disappears.
+  - Status: Not started
+
+- **TASK-140 — Internal user management pages**
+  - Description: build listing, creation, editing, activation and deactivation of internal accounts, plus role assignment.
+  - Dependencies: TASK-139, TASK-045
+  - Expected result: internal accounts are fully manageable from the dashboard.
+  - Status: Not started
+
+- **TASK-141 — Role and permission management pages**
+  - Description: build role listing and editing, the permission catalogue, and the role-to-permission assignment screen.
+  - Dependencies: TASK-140, TASK-044, TASK-045
+  - Expected result: changing a role's permissions immediately changes what its members can do.
+  - Status: Not started
+
+- **TASK-142 — Catalog management pages**
+  - Description: build category tree management and product management with image upload, variants, and publish state, using the template's table and form patterns.
+  - Dependencies: TASK-141, TASK-063, TASK-064
+  - Expected result: a product created in the dashboard appears in the client shop.
+  - Status: Not started
+
+- **TASK-143 — Inventory management pages**
+  - Description: build stock listing with low-stock highlighting, manual stock adjustment requiring a reason, and the movement history view.
+  - Dependencies: TASK-142, TASK-073, TASK-074
+  - Expected result: a stock adjustment changes availability and is recorded in the movement log.
+  - Status: Not started
+
+- **TASK-144 — Order management pages**
+  - Description: build order search and filtering, order detail, and status advancement with confirmation, respecting the state machine's allowed transitions.
+  - Dependencies: TASK-143, TASK-096
+  - Expected result: an internal user can process an order from confirmed to delivered; disallowed transitions are not offered.
+  - Status: Not started
+
+- **TASK-145 — Audit log viewer**
+  - Description: build the audit log screen with filters by actor, action, target, and date range.
+  - Dependencies: TASK-144, TASK-049
+  - Expected result: administrative actions performed during testing appear in the viewer.
+  - Status: Not started
+
+- **TASK-146 — Dashboard build configuration**
+  - Description: configure environment files, the production build, and the separate deployment path or host for the dashboard.
+  - Dependencies: TASK-145
+  - Expected result: a production build succeeds and targets the configured API URL.
+  - Status: Not started
+
+---
+
+## Phase 14 — Kafka and Event-Driven Hardening
+
+**Objective:** turn working event flows into reliable ones.
+**Why here:** these patterns can only be hardened once real producers and consumers exist.
+
+- **TASK-147 — Standardize the event envelope**
+  - Description: define the common envelope (event id, type, version, occurred-at, correlation id, aggregate id, payload) and the schema evolution rule for adding fields without breaking consumers.
+  - Dependencies: TASK-008, TASK-107
+  - Expected result: every published event conforms to the envelope; the rule is documented.
+  - Status: Not started
+
+- **TASK-148 — Outbox pattern and relay**
+  - Description: implement the outbox table and publisher in every producing service so the database change and the event publication cannot diverge, and document why dual writes are unsafe.
+  - Dependencies: TASK-147, TASK-068, TASK-092
+  - Expected result: killing a service mid-publish loses no event; the relay resends on restart.
+  - Status: Not started
+
+- **TASK-149 — Idempotent consumers**
+  - Description: implement processed-event tracking in every consumer so redelivery is harmless, since Kafka guarantees at-least-once delivery.
+  - Dependencies: TASK-148
+  - Expected result: manually replaying a topic produces no duplicate side effects.
+  - Status: Not started
+
+- **TASK-150 — Consumer groups, partitioning, and ordering**
+  - Description: set partition keys where ordering matters (order id for order events, product id for inventory events), size partitions deliberately, and name consumer groups consistently.
+  - Dependencies: TASK-149
+  - Expected result: events for one aggregate are processed in order even under parallel consumption.
+  - Status: Not started
+
+- **TASK-151 — Retry, backoff, and dead-letter topics**
+  - Description: configure retry with backoff, distinguish retryable from non-retryable failures, and route exhausted messages to per-topic dead-letter topics with the failure reason attached.
+  - Dependencies: TASK-150
+  - Expected result: a deliberately poisoned message lands in the dead-letter topic without blocking its partition.
+  - Status: Not started
+
+- **TASK-152 — Consumer lag and error monitoring**
+  - Description: expose consumer lag and dead-letter depth through actuator metrics and Kafka UI, and define what counts as an alertable condition.
+  - Dependencies: TASK-151
+  - Expected result: lag and dead-letter growth are observable during load testing.
+  - Status: Not started
+
+- **TASK-153 — Finalize event documentation**
+  - Description: bring `docs/kafka-events.md` in line with implemented reality: topics, producers, consumers, consumer groups, payload examples, ordering keys, retry policy, and dead-letter behaviour.
+  - Dependencies: TASK-152
+  - Expected result: the document matches the running system exactly.
+  - Status: Not started
+
+- **TASK-154 — Event flow integration tests**
+  - Description: write Testcontainers-based tests covering outbox publication, idempotent consumption, ordering, and dead-letter routing.
+  - Dependencies: TASK-148, TASK-149, TASK-150, TASK-151
+  - Expected result: all event-reliability tests pass.
+  - Status: Not started
+
+---
+
+## Phase 15 — Testing
+
+**Objective:** a deliberate, layered test suite rather than scattered ad-hoc tests.
+**Why here:** tests are written alongside each phase; this phase consolidates the strategy, fills gaps,
+and puts everything in CI.
+
+- **TASK-155 — Define the testing strategy**
+  - Description: document the test pyramid for this system, the coverage expectation per layer, naming conventions, and which layer each kind of behaviour belongs in.
+  - Dependencies: TASK-011
+  - Expected result: `docs/testing.md` with the strategy and conventions.
+  - Status: Not started
+
+- **TASK-156 — Service-layer unit tests**
+  - Description: cover business logic with JUnit 5 and Mockito across every service, concentrating on pricing, order state transitions, stock arithmetic, and permission resolution.
+  - Dependencies: TASK-155
+  - Expected result: business rules are covered by fast tests with no infrastructure dependency.
+  - Status: Not started
+
+- **TASK-157 — Controller and validation tests**
+  - Description: use sliced web tests to verify request validation, HTTP status codes, and the standard error body for each endpoint family.
+  - Dependencies: TASK-156
+  - Expected result: invalid requests are proven to return 400 with field-level detail.
+  - Status: Not started
+
+- **TASK-158 — Database integration tests**
+  - Description: use Testcontainers for PostgreSQL and MongoDB to verify migrations, repository queries, constraints, and transaction behaviour against real engines.
+  - Dependencies: TASK-157
+  - Expected result: schema and query behaviour is verified against the real database, not an in-memory substitute.
+  - Status: Not started
+
+- **TASK-159 — Kafka integration tests**
+  - Description: test producers and consumers against a Testcontainers broker, including the outbox relay and dead-letter routing.
+  - Dependencies: TASK-158, TASK-154
+  - Expected result: event flows are verified end to end within a single service boundary.
+  - Status: Not started
+
+- **TASK-160 — Redis integration tests**
+  - Description: test cache population, TTL expiry, invalidation on events, and refresh-token storage and revocation.
+  - Dependencies: TASK-159
+  - Expected result: caching and token behaviour is verified against a real Redis.
+  - Status: Not started
+
+- **TASK-161 — Security tests**
+  - Description: test authentication and authorization failure modes: missing, expired, tampered, and wrong-audience tokens; permission denial; horizontal access attempts across customers; and direct service calls bypassing the gateway.
+  - Dependencies: TASK-160, TASK-048
+  - Expected result: every negative security case returns the correct status and leaks no data.
+  - Status: Not started
+
+- **TASK-162 — API contract tests**
+  - Description: verify the gRPC contracts between catalog, inventory, cart, and order, and pin the REST contracts the Angular apps depend on so a breaking change fails a build rather than a page.
+  - Dependencies: TASK-161
+  - Expected result: a breaking contract change is caught by a failing test.
+  - Status: Not started
+
+- **TASK-163 — Continuous integration pipeline**
+  - Description: set up CI to build every service, run unit and integration tests, and build both Angular applications on each push.
+  - Dependencies: TASK-162
+  - Expected result: the pipeline runs green on a clean checkout and fails on an intentionally broken test.
+  - Status: Not started
+
+---
+
+## Phase 16 — Docker
+
+**Objective:** every service and both frontends run as containers, orchestrated by one Compose file.
+**Why here:** containerization comes after the code is proven to work locally.
+
+- **TASK-164 — Dockerfile per backend service**
+  - Description: write a multi-stage Dockerfile per service (Maven build stage, slim JRE 17 runtime stage), running as a non-root user with JVM memory settings suited to containers.
+  - Dependencies: TASK-163
+  - Expected result: each image builds and the service starts inside its container.
+  - Status: Not started
+
+- **TASK-165 — Dockerfiles for the Angular applications**
+  - Description: write multi-stage Dockerfiles that build each Angular app and serve the static output from NGINX, including SPA fallback routing so deep links work.
+  - Dependencies: TASK-164, TASK-133, TASK-146
+  - Expected result: both frontends are served from containers and deep links resolve correctly.
+  - Status: Not started
+
+- **TASK-166 — Full-system Compose file**
+  - Description: extend Compose to run infrastructure, every microservice, the gateway, and both frontends on one network, with configuration supplied by environment variables.
+  - Dependencies: TASK-165
+  - Expected result: `docker compose up` brings the entire system up from a clean machine.
+  - Status: Not started
+
+- **TASK-167 — Health checks and startup ordering**
+  - Description: add container health checks and dependency conditions so services wait for their datastores, plus application-level retry for the cases ordering alone cannot solve.
+  - Dependencies: TASK-166
+  - Expected result: a cold start succeeds without manual restarts.
+  - Status: Not started
+
+- **TASK-168 — Image tagging and registry strategy**
+  - Description: define the image naming and version tagging scheme and push to a registry for Kubernetes to consume.
+  - Dependencies: TASK-167
+  - Expected result: tagged images exist in the registry and are pullable.
+  - Status: Not started
+
+- **TASK-169 — Verify the containerized system**
+  - Description: run the complete purchase flow against the fully containerized stack.
+  - Dependencies: TASK-168
+  - Expected result: `docs/docker.md` contains a verified run and troubleshooting notes.
+  - Status: Not started
+
+---
+
+## Phase 17 — Kubernetes
+
+**Objective:** deploy the containerized system to a cluster.
+**Why here:** Kubernetes manifests reference images that Phase 16 produces.
+
+- **TASK-170 — Namespace and manifest conventions**
+  - Description: create the namespace and fix the labelling, naming, and manifest folder conventions under `deploy/k8s`.
+  - Dependencies: TASK-169
+  - Expected result: conventions documented and the namespace created.
+  - Status: Not started
+
+- **TASK-171 — ConfigMaps and Secrets**
+  - Description: move all non-secret configuration into ConfigMaps and all credentials into Secrets, keeping real secret values out of the repository.
+  - Dependencies: TASK-170
+  - Expected result: no plaintext credential is committed; pods read configuration from cluster objects.
+  - Status: Not started
+
+- **TASK-172 — Deployments and Services**
+  - Description: write a Deployment and a ClusterIP Service per microservice, plus the gateway and both frontends.
+  - Dependencies: TASK-171
+  - Expected result: all pods reach Running and resolve each other by service DNS name.
+  - Status: Not started
+
+- **TASK-173 — Stateful infrastructure**
+  - Description: decide how PostgreSQL, MongoDB, Redis, and Kafka run in the cluster (StatefulSets with persistent volumes, operators, or managed services) and justify the choice, noting that self-managing stateful systems is the harder path.
+  - Dependencies: TASK-172
+  - Expected result: datastores run with persistent storage and survive a pod restart.
+  - Status: Blocked — see Q-008
+
+- **TASK-174 — Probes and resource limits**
+  - Description: add liveness and readiness probes backed by actuator endpoints, plus resource requests and limits per workload.
+  - Dependencies: TASK-173
+  - Expected result: a failing pod is restarted and traffic is withheld until readiness passes.
+  - Status: Not started
+
+- **TASK-175 — Ingress and TLS**
+  - Description: configure the Ingress routing the client app, the dashboard app, and the API paths, with TLS termination.
+  - Dependencies: TASK-174
+  - Expected result: all three are reachable over HTTPS through the Ingress host.
+  - Status: Not started
+
+- **TASK-176 — Horizontal scaling**
+  - Description: add HorizontalPodAutoscalers where scaling is meaningful (gateway, catalog, order) and explain why stateful and singleton workloads are excluded.
+  - Dependencies: TASK-175
+  - Expected result: replica count responds to load during a test run.
+  - Status: Not started
+
+- **TASK-177 — Deploy and verify on a local cluster**
+  - Description: deploy the full system to minikube or kind and run the purchase flow against it.
+  - Dependencies: TASK-176
+  - Expected result: `docs/kubernetes.md` contains a verified deployment procedure.
+  - Status: Not started
+
+---
+
+## Phase 18 — NGINX
+
+**Objective:** define NGINX's role explicitly and configure it.
+**Why here:** it fronts the system that Phases 16 and 17 deploy.
+
+- **TASK-178 — Decide NGINX's role in the architecture**
+  - Description: distinguish the three possible roles and choose deliberately: serving the built Angular static files, acting as the edge reverse proxy in front of the API gateway, and acting as the Kubernetes ingress controller. Document how NGINX and Spring Cloud Gateway divide responsibility, so the two do not duplicate each other (NGINX handles transport concerns such as TLS, compression, static assets, and rate limiting; the gateway handles application concerns such as routing, token validation, and per-route policy).
+  - Dependencies: TASK-032, TASK-169
+  - Expected result: the role split documented in `docs/architecture.md`.
+  - Status: Not started
+
+- **TASK-179 — NGINX configuration for the frontends**
+  - Description: write the configuration serving each Angular application with SPA history fallback, correct cache headers for hashed assets, and proxying of API paths.
+  - Dependencies: TASK-178
+  - Expected result: both applications load, deep links work, and API calls proxy correctly.
+  - Status: Not started
+
+- **TASK-180 — Edge concerns**
+  - Description: configure TLS termination, gzip or brotli compression, security headers, request size limits, and rate limiting on authentication endpoints.
+  - Dependencies: TASK-179
+  - Expected result: security headers are present and repeated login attempts are throttled.
+  - Status: Not started
+
+- **TASK-181 — Verify NGINX in both environments**
+  - Description: verify the configuration under Docker Compose and its Ingress equivalent in Kubernetes.
+  - Dependencies: TASK-180, TASK-177
+  - Expected result: behaviour matches in both environments; differences are documented.
+  - Status: Not started
+
+---
+
+## Phase 19 — End-to-End and System Testing
+
+**Objective:** prove the complete business flows work across the whole deployed system.
+**Why here:** it requires everything deployed and integrated.
+
+- **TASK-182 — Define the end-to-end scenario catalogue**
+  - Description: write the scenarios to be executed, each with preconditions, steps, and expected observable results across every affected service.
+  - Dependencies: TASK-181
+  - Expected result: `docs/testing.md` section "System scenarios" with a numbered scenario list.
+  - Status: Not started
+
+- **TASK-183 — Full purchase flow with Cash on Delivery**
+  - Description: execute register, login, browse, search, view product, add to cart, checkout with a hierarchical address, choose COD, create the order, and confirm delivery.
+  - Dependencies: TASK-182
+  - Expected result: the order reaches DELIVERED, stock is decremented once, and the customer received notifications at each step.
+  - Status: Not started
+
+- **TASK-184 — Full purchase flow with PayPal**
+  - Description: execute the same flow paying through the PayPal sandbox, including approval, capture, and webhook confirmation.
+  - Dependencies: TASK-183
+  - Expected result: the order reaches PAID through the webhook path with the payment and its transactions recorded.
+  - Status: Not started
+
+- **TASK-185 — Verify cross-service side effects**
+  - Description: after each flow, verify inventory movements, order status history, payment transactions, notifications, and audit records are consistent with each other.
+  - Dependencies: TASK-184
+  - Expected result: no orphaned reservation, no missing history row, no duplicated notification.
+  - Status: Not started
+
+- **TASK-186 — Dashboard administrative flows**
+  - Description: execute internal login, role and permission changes, product and category management, stock adjustment, and order processing, verifying permission enforcement throughout.
+  - Dependencies: TASK-185
+  - Expected result: administrative flows work and every sensitive action is audited.
+  - Status: Not started
+
+- **TASK-187 — Failure and compensation scenarios**
+  - Description: deliberately trigger out-of-stock checkout, payment failure, payment timeout, customer cancellation, and a service being down mid-saga.
+  - Dependencies: TASK-186
+  - Expected result: every failure ends in a consistent state with compensations applied and the customer informed.
+  - Status: Not started
+
+- **TASK-188 — Performance smoke test**
+  - Description: run a modest load test on browsing, search, and checkout to find obvious bottlenecks and confirm caching actually helps.
+  - Dependencies: TASK-187
+  - Expected result: baseline latency and throughput numbers recorded, with any bottleneck noted for follow-up.
+  - Status: Not started
+
+---
+
+## Phase 20 — Final Review and Documentation
+
+**Objective:** leave the project understandable and reproducible by someone else.
+**Why here:** documentation is finalized once the system's behaviour is settled.
+
+- **TASK-189 — Finalize architecture documentation**
+  - Description: update `docs/architecture.md` to match the built system: services, responsibilities, communication, dependencies, and every architectural decision with its reasoning.
+  - Dependencies: TASK-188
+  - Expected result: a newcomer can understand the system from this document alone.
+  - Status: Not started
+
+- **TASK-190 — Finalize database documentation**
+  - Description: update `docs/database-design.md` with the final schemas, ownership, engine choices, indexes, and constraints as actually implemented.
+  - Dependencies: TASK-189
+  - Expected result: the document matches the migrations exactly.
+  - Status: Not started
+
+- **TASK-191 — API documentation**
+  - Description: publish OpenAPI documentation per service, aggregate it at the gateway, and document the gRPC contracts alongside it.
+  - Dependencies: TASK-190
+  - Expected result: browsable API documentation covering every public and internal endpoint.
+  - Status: Not started
+
+- **TASK-192 — Authentication and authorization documentation**
+  - Description: finalize `docs/authentication.md`, including the domain separation, token strategy, permission model, and service-to-service authentication as implemented.
+  - Dependencies: TASK-191
+  - Expected result: the security model is fully described and matches the code.
+  - Status: Not started
+
+- **TASK-193 — Operational documentation**
+  - Description: finalize the local development, Docker, Kubernetes, and deployment guides so a clean machine can reach a running system by following them.
+  - Dependencies: TASK-192
+  - Expected result: the guides are validated by following them on a clean environment.
+  - Status: Not started
+
+- **TASK-194 — Final code review against the coding rules**
+  - Description: review every service against the stated rules: DTOs at API boundaries, input validation, centralized exception handling, no hard-coded secrets, meaningful naming, SOLID and clean-code adherence, and no unnecessary frameworks.
+  - Dependencies: TASK-193
+  - Expected result: a review checklist with findings, and the fixes applied.
+  - Status: Not started
+
+- **TASK-195 — Project retrospective and backlog**
+  - Description: record what was deferred (optional services, features consciously left out), known limitations, and the recommended next steps.
+  - Dependencies: TASK-194
+  - Expected result: a retrospective section with a prioritized follow-up backlog.
+  - Status: Not started
+
+---
+
+## Open Questions (blocking decisions)
+
+These block the tasks noted above. Each needs an answer before that task can be implemented, because
+guessing would mean building a structure that later has to be torn out.
+
+- **Q-001 — Scope of optional services (blocks TASK-003, TASK-066)**
+  - Question: are product reviews/ratings in scope for the first build, and should search stay inside catalog (PostgreSQL full-text) or become a separate search-service with Elasticsearch?
+  - Why it matters: reviews are listed as a functional requirement but no service is assigned to them, and a separate search service adds a whole extra datastore, sync pipeline, and failure mode.
+  - Recommendation: implement reviews inside catalog-service first; use PostgreSQL full-text search and extract a search-service only if relevance or faceting demands it.
+
+- **Q-002 — Service discovery and configuration (blocks TASK-033)**
+  - Question: should Eureka and Spring Cloud Config be used, or is Docker Compose DNS plus Kubernetes DNS with ConfigMaps sufficient?
+  - Why it matters: the plan says to propose discovery only where genuinely needed; adding Eureka means an extra service to run, secure, and deploy.
+  - Recommendation: skip both initially; revisit if dynamic scaling with client-side load balancing becomes a requirement.
+
+- **Q-003 — Service-to-service authentication (blocks TASK-048)**
+  - Question: propagate the end-user JWT between services, issue dedicated service tokens, or rely on network isolation inside the cluster?
+  - Why it matters: it changes every internal client, the gRPC interceptors, and the security test suite.
+  - Recommendation: propagate the user token for user-initiated calls and use a service token for event-driven and background work.
+
+- **Q-004 — Owner of administrative address data (blocks TASK-051)**
+  - Question: does the country/province/district/ward hierarchy live in customer-service or in its own address-service?
+  - Why it matters: order and shipping may need the hierarchy too, and moving owned data between services later is expensive.
+  - Recommendation: keep it in customer-service and snapshot the resolved address text into each order, so order-service never needs to query it.
+
+- **Q-005 — Catalog datastore (blocks TASK-059)**
+  - Question: PostgreSQL, MongoDB, or a hybrid for catalog?
+  - Why it matters: it determines the entire catalog persistence layer and how variants are modelled.
+  - Recommendation: PostgreSQL for the relational core with JSONB for variable variant attributes; this still exercises MongoDB elsewhere (notifications, and optionally reviews).
+
+- **Q-006 — Cart datastore (blocks TASK-083)**
+  - Question: Redis, MongoDB, or PostgreSQL for carts, and how long must a guest cart survive?
+  - Why it matters: it decides durability guarantees and whether an abandoned cart can be recovered.
+  - Recommendation: Redis with TTL for guest carts, a durable store for logged-in carts, merged at login.
+
+- **Q-007 — PayPal sandbox credentials (blocks TASK-104)**
+  - Question: do you already have a PayPal developer account and sandbox application, and which currency should the store use?
+  - Why it matters: the payment integration cannot be tested without sandbox credentials, and currency affects amount formatting and order totals throughout.
+  - Recommendation: create a sandbox app early, before Phase 10 begins.
+
+- **Q-008 — Stateful workloads in Kubernetes (blocks TASK-173)**
+  - Question: run PostgreSQL, MongoDB, Redis, and Kafka inside the cluster, or point at managed/external instances?
+  - Why it matters: self-managing stateful systems in Kubernetes is substantially harder than running the stateless services.
+  - Recommendation: in-cluster StatefulSets for a learning deployment; managed services for anything production-facing.
+
+Additional non-blocking inputs worth confirming early: target currency and locale, whether the store
+ships internationally or only within one country, and whether email delivery must work for real or a
+local mail catcher is sufficient.
+
+---
+
+## Change Log
+
+Append every change here. Never edit or delete an entry above; supersede it with a new entry.
+
+| Date | Version | Change | Affected IDs |
+|---|---|---|---|
+| 2026-09-15 | v1.0 | Initial task list created from `implementation_plan.md`; 195 tasks across Phases 0-20; 8 blocking questions raised (Q-001 to Q-008). | TASK-001 - TASK-195 |
