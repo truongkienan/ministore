@@ -1,7 +1,8 @@
 # MiniStore — Task List
 
 > **Source of truth for task tracking.** Derived from `implementation_plan.md`.
-> **APPEND-ONLY FILE** (per `RULE.md`): never overwrite, never delete, never rewrite an existing task.
+> **APPEND-ONLY FILE** (per `CLAUDE.md`): never overwrite, never delete, never rewrite an existing task.
+> Check `CLAUDE.md` before starting any task to confirm the working agreement is being followed.
 > To change a task, append a `CLARIFICATION` / `UPDATE` entry in the "Change Log" section at the
 > bottom and reference the original Task ID. New tasks continue from the highest existing ID.
 

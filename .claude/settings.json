@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(mvn *)",
+      "Bash(docker ps *)"
+    ],
+    "deny": [
+      "Edit(implementation_plan.md)",
+      "Edit(task_list.md)"
+    ]
+  }
+}
