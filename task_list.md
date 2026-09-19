@@ -77,7 +77,7 @@ how they communicate, and how they are secured.
   - Description: define the definitive service list with a one-paragraph responsibility statement each. Baseline: `api-gateway`, `customer-auth-service`, `internal-identity-service`, `customer-service`, `catalog-service`, `inventory-service`, `cart-service`, `order-service`, `payment-service`, `notification-service`.
   - Dependencies: TASK-001
   - Expected result: `docs/architecture.md` section "Services" with a responsibility table.
-  - Status: Not started
+    - Status: Done (2026-09-19)
 
 - **TASK-003 — Decide on optional services**
   - Description: explicitly accept, defer, or reject `review-service`, `shipping-service`, `promotion-service`, `search-service`, `configuration-service`, recording the reason for each. Product reviews/ratings are a stated functional requirement, so decide whether they get their own service or live inside catalog.
