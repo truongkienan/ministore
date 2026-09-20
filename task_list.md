@@ -95,7 +95,7 @@ how they communicate, and how they are secured.
   - Description: assign every table/collection to exactly one owning service and choose PostgreSQL or MongoDB per store with reasoning. Enforce the rule that no service reads another service's database.
   - Dependencies: TASK-002
   - Expected result: `docs/database-design.md` section "Ownership" with a service / database / engine table.
-  - Status: Not started
+  - Status: Done (2026-09-20)
 
 - **TASK-006 — Design the full data model**
   - Description: for every table required (customers, customer_addresses, internal_users, roles, permissions, internal_user_roles, role_permissions, categories, products, product_categories, units, product_images, product_variants, inventories, inventory_transactions, warehouses, carts, cart_items, wishlists, wishlist_items, orders, order_items, order_status_history, payments, payment_transactions, payment_methods, countries, provinces, districts, wards, notifications, audit_logs, outbox_events) specify purpose, important columns, primary key, foreign keys, indexes, unique constraints, relationships, owning service, and engine choice. Do not create tables no requirement needs.
@@ -412,7 +412,7 @@ reference it.
   - Description: choose between a dedicated `address-service` and putting the hierarchy inside `customer-service`. Recommendation to justify: keep it inside customer-service initially (small, read-mostly reference data with one consumer) and split it out only if order or shipping need it independently.
   - Dependencies: TASK-005
   - Expected result: ownership decision recorded in `docs/architecture.md`.
-  - Status: Blocked — see Q-004
+  - Status: Not started
 
 - **TASK-052 — Administrative hierarchy schema and migrations**
   - Description: create `countries`, `provinces`, `districts`, and `wards` with parent foreign keys country to province to district to ward, a unique code per level, and an index on each parent id for fast child lookups.
@@ -467,7 +467,7 @@ reference it.
   - Description: decide PostgreSQL vs MongoDB for catalog and justify it. Points to weigh: products have a stable relational structure and need joins to categories and units, while variant attributes are naturally schemaless. A hybrid (relational core with JSONB attributes) is a legitimate third option.
   - Dependencies: TASK-005
   - Expected result: decision with reasoning in `docs/database-design.md`.
-  - Status: Blocked — see Q-005
+  - Status: Not started
 
 - **TASK-060 — Category schema and migrations**
   - Description: create `categories` supporting a tree through a self-referencing parent id, with unique slug, display order, active flag, and an index on parent id.
@@ -625,7 +625,7 @@ reference it.
   - Description: decide among Redis (fast, natural TTL, volatile), MongoDB (flexible document, durable), and PostgreSQL (transactional, relational). Recommendation to justify: Redis for guest carts with TTL plus a durable store for logged-in carts, or a single durable store for simplicity.
   - Dependencies: TASK-005
   - Expected result: decision with reasoning in `docs/database-design.md`.
-  - Status: Blocked — see Q-006
+  - Status: Not started
 
 - **TASK-084 — Cart model and APIs**
   - Description: implement `carts` and `cart_items` and the endpoints for get cart, add item, update quantity, remove item, and clear cart, storing product id, quantity, and a price snapshot with the rule that the authoritative price is re-checked at checkout.

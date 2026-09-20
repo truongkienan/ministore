@@ -1,20 +1,22 @@
 # MiniStore — Architecture
 | Field | Value |
 |---|---|
-| Version | v1.0 |
+| Version | v1.1 |
 | Created | 2026-09-19 |
-| Covers | TASK-002 — service decomposition |
+| Updated | 2026-09-20 |
+| Covers | TASK-002 — service decomposition; TASK-005 decisions (Q-004, Q-006) |
 
 ## Services
 
-Baseline decomposition, finalized per TASK-002.
+Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-service).
 
 | Service | Responsibility | Explicitly does NOT |
 |---|---|---|
 | `api-gateway` | Single entry point for both Angular apps. Routes requests, validates tokens, applies CORS, rate limiting, and correlation IDs. | Own any business data, hold business logic, or talk to a database. |
 | `customer-auth-service` | Storefront account credentials: registration, login/logout, password hashing, JWT issuance and refresh. | Store profile or address data. Issue any token accepted by the dashboard. |
 | `internal-identity-service` | Employee accounts, roles, permissions, role assignment, RBAC enforcement data. Issues dashboard tokens only. | Share tables, users, or token audience with customer accounts. |
-| `customer-service` | Customer profile and addresses, plus the country/province/district/ward reference hierarchy. | Authenticate anyone or store credentials. |
+| `customer-service` | Customer profile and customer addresses. References the administrative hierarchy by ID but does not own it. | Authenticate anyone, store credentials, or own the address hierarchy. |
+| `address-service` | Administrative reference hierarchy: countries, provinces, districts, wards. Read-mostly, exposed read-only to other services. | Store any customer-specific address. Own `customer_addresses`. |
 | `catalog-service` | Categories, products, variants, images, units. Source of truth for product identity and price. | Track stock levels or reservations. |
 | `inventory-service` | Stock per product and warehouse, reservations, inventory transactions. | Know prices or product descriptions. |
 | `cart-service` | Active carts and wishlists, for both logged-in and guest shoppers. | Create orders or take payment. |
@@ -31,6 +33,17 @@ Baseline decomposition, finalized per TASK-002.
   separate account domains is satisfied independently, by `internal-identity-service`.
   Reversal trigger: if these two never deploy independently in practice, merge them.
 
+- **A dedicated `address-service` owns the administrative hierarchy** (Q-004, TASK-005).
+  Chosen over folding it into `customer-service` so that shipping or order flows can consume
+  it independently later. Accepted cost: `customer_addresses.ward_id` is a cross-service
+  reference with no database-level foreign key; validity is enforced by calling
+  `address-service` on write. Baseline service count is therefore eleven, not ten.
+
+- **Carts and wishlists use different stores** (Q-006, TASK-005). `cart-service` keeps carts
+  in Redis with TTL and wishlists in PostgreSQL. Carts are high-write and disposable;
+  wishlists are long-lived and must never expire. Two connection pools in one service is the
+  accepted cost.
+
 ## Open, not decided here
 
 - **Optional services.** `review-service`, `shipping-service`, `promotion-service`,
@@ -40,6 +53,3 @@ Baseline decomposition, finalized per TASK-002.
 - **Where tokens are validated.** The `api-gateway` row assumes gateway-side validation with
   claims forwarded downstream. The alternative is each service validating independently.
   Confirm or revise in TASK-007 — treat it as provisional until then.
-- **Wishlist durability.** `cart-service` owns carts and wishlists, which have very different
-  lifetimes. Carts may expire; wishlists must not. If TASK-083 / Q-006 selects Redis with TTL
-  for carts, wishlists require a separate durable store within the same service.
