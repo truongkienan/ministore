@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Version | v1.1 |
+| Version | v1.2 |
 | Created | 2026-09-19 |
 | Updated | 2026-09-20 |
-| Covers | TASK-005 — ownership map; TASK-006 Pass 1 — address, customer-auth, customer |
+| Covers | TASK-005 — ownership map; TASK-006 Passes 1–2 — address, customer-auth, customer, internal-identity |
 
 ## Ownership
 
@@ -324,6 +324,190 @@ erDiagram
         boolean is_default
     }
 ```
+
+---
+
+## Schema — internal-identity-service (PostgreSQL)
+
+The internal account domain. Shares no table, no user, and no token audience with the customer
+side. Unlike the customer side, identity and credentials live in one service: employees have no
+self-service registration, so there is no reason to split them.
+
+### internal_users
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `username` | VARCHAR(50) | NOT NULL, UNIQUE — employees log in by username |
+| `email` | CITEXT | NOT NULL, UNIQUE |
+| `password_hash` | VARCHAR(255) | NOT NULL — BCrypt |
+| `full_name` | VARCHAR(150) | NOT NULL |
+| `status` | VARCHAR(20) | NOT NULL — ACTIVE / SUSPENDED / DISABLED |
+| `must_change_password` | BOOLEAN | NOT NULL DEFAULT true — accounts are admin-created |
+| `failed_login_attempts` | SMALLINT | NOT NULL DEFAULT 0 |
+| `locked_until` | TIMESTAMPTZ | NULL |
+| `last_login_at` | TIMESTAMPTZ | NULL |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(status)` — the dashboard user list filters on it
+
+### roles
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `name` | VARCHAR(50) | NOT NULL, UNIQUE — e.g. `ADMIN`, `CATALOG_MANAGER` |
+| `description` | VARCHAR(255) | |
+| `is_system` | BOOLEAN | NOT NULL DEFAULT false — system roles cannot be deleted |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+Roles are flat. A role is a named bundle of permissions and never contains another role.
+
+### permissions
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `resource` | VARCHAR(50) | NOT NULL — e.g. `order`, `product`, `customer` |
+| `action` | VARCHAR(50) | NOT NULL — e.g. `read`, `create`, `update`, `delete` |
+| `description` | VARCHAR(255) | |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- UNIQUE `(resource, action)` — the real identity of a permission
+- INDEX `(resource)` — the dashboard renders a resource × action grid
+
+The authority string checked in code (`order:read`) is *derived* from the two columns, never
+stored. Storing it as well would allow the string and the columns to disagree.
+
+### internal_user_roles
+
+| Column | Type | Notes |
+|---|---|---|
+| `internal_user_id` | UUID | NOT NULL, **FK** → `internal_users.id` ON DELETE CASCADE |
+| `role_id` | UUID | NOT NULL, **FK** → `roles.id` ON DELETE RESTRICT |
+| `granted_by` | UUID | NULL, **FK** → `internal_users.id` — who assigned it |
+| `created_at` | TIMESTAMPTZ | NOT NULL — when it was granted |
+
+- **PK** `(internal_user_id, role_id)` — composite
+- INDEX `(role_id)` — answers "who holds this role?"
+
+### role_permissions
+
+| Column | Type | Notes |
+|---|---|---|
+| `role_id` | UUID | NOT NULL, **FK** → `roles.id` ON DELETE CASCADE |
+| `permission_id` | UUID | NOT NULL, **FK** → `permissions.id` ON DELETE RESTRICT |
+| `granted_by` | UUID | NULL, **FK** → `internal_users.id` |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- **PK** `(role_id, permission_id)` — composite
+- INDEX `(permission_id)` — answers "which roles grant this permission?"
+
+**Two documented exceptions** in the join tables: they use a composite natural primary key
+rather than a UUID, because the pair *is* the identity; and they carry no `updated_at`, because
+a grant is never modified — it is revoked and re-granted.
+
+**The `ON DELETE` asymmetry is deliberate.** Deleting a user or a role cascades to its
+assignments, which is what you want. Deleting a *role* that is still assigned, or a
+*permission* still in use, is RESTRICTed — that should fail loudly rather than silently
+stripping access from everyone who held it.
+
+### audit_logs
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) — time-ordered matters here |
+| `actor_id` | UUID | NULL — NULL means a system action, not a person |
+| `actor_username` | VARCHAR(50) | Denormalized snapshot — survives user deletion |
+| `action` | VARCHAR(100) | NOT NULL — e.g. `role.assign`, `product.delete` |
+| `resource_type` | VARCHAR(50) | NOT NULL |
+| `resource_id` | VARCHAR(100) | NULL — VARCHAR because target ids vary in type |
+| `before_state` | JSONB | NULL |
+| `after_state` | JSONB | NULL |
+| `ip_address` | INET | |
+| `user_agent` | VARCHAR(255) | |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(actor_id, created_at DESC)` — "what did this person do?"
+- INDEX `(resource_type, resource_id)` — "what happened to this order?"
+- INDEX `(created_at DESC)` — the default reverse-chronological view
+
+**Documented exception:** append-only, so no `updated_at`. An audit row that can be edited is
+not an audit row.
+
+**Why `actor_username` is denormalized:** there is no foreign key from `actor_id` to
+`internal_users`. If an employee is deleted, the log must still show who did what. A FK would
+either block the deletion or cascade the history away — both wrong.
+
+**Why `resource_id` is VARCHAR:** audit entries point at orders (UUID), provinces (INT), and
+countries (CHAR(2)). No single typed column can hold all of them.
+
+### Effective permissions
+
+Flat roles mean one join chain and no recursion:
+
+```sql
+SELECT DISTINCT p.resource, p.action
+FROM internal_user_roles iur
+JOIN role_permissions rp ON rp.role_id = iur.role_id
+JOIN permissions      p  ON p.id       = rp.permission_id
+WHERE iur.internal_user_id = ?;
+```
+
+This runs on every permission-protected dashboard call, so it is the query to cache in Redis
+(see TASK-009) keyed by user id, invalidated whenever a role or grant changes.
+
+```mermaid
+erDiagram
+    INTERNAL_USERS ||--o{ INTERNAL_USER_ROLES : holds
+    ROLES ||--o{ INTERNAL_USER_ROLES : assigned_to
+    ROLES ||--o{ ROLE_PERMISSIONS : grants
+    PERMISSIONS ||--o{ ROLE_PERMISSIONS : granted_by
+    INTERNAL_USERS ||--o{ AUDIT_LOGS : performs
+    INTERNAL_USERS {
+        uuid id PK
+        varchar username UK
+        citext email UK
+        varchar password_hash
+        varchar status
+    }
+    ROLES {
+        uuid id PK
+        varchar name UK
+        boolean is_system
+    }
+    PERMISSIONS {
+        uuid id PK
+        varchar resource
+        varchar action
+    }
+    INTERNAL_USER_ROLES {
+        uuid internal_user_id PK
+        uuid role_id PK
+        uuid granted_by FK
+    }
+    ROLE_PERMISSIONS {
+        uuid role_id PK
+        uuid permission_id PK
+        uuid granted_by FK
+    }
+    AUDIT_LOGS {
+        uuid id PK
+        uuid actor_id "no FK - survives deletion"
+        varchar actor_username "denormalized"
+        varchar action
+        jsonb before_state
+        jsonb after_state
+    }
+```
+
+### Open question raised by this pass
+
+The approved 33-table list has no refresh-token table for internal users, while the customer
+side has `refresh_tokens`. If dashboard sessions use the same JWT-plus-refresh strategy, this
+service needs an equivalent store; if the dashboard uses short-lived tokens with re-login, it
+does not. TASK-007 settles the token strategy — no table is added here until it does, because
+adding a 34th table would deviate from the list TASK-006 approved.
 
 ---
 
