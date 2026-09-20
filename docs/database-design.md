@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Version | v1.2 |
+| Version | v1.3 |
 | Created | 2026-09-19 |
 | Updated | 2026-09-20 |
-| Covers | TASK-005 — ownership map; TASK-006 Passes 1–2 — address, customer-auth, customer, internal-identity |
+| Covers | TASK-005 — ownership map; TASK-006 Passes 1–3 — address, customer-auth, customer, internal-identity, catalog, inventory |
 
 ## Ownership
 
@@ -508,6 +508,256 @@ side has `refresh_tokens`. If dashboard sessions use the same JWT-plus-refresh s
 service needs an equivalent store; if the dashboard uses short-lived tokens with re-login, it
 does not. TASK-007 settles the token strategy — no table is added here until it does, because
 adding a 34th table would deviate from the list TASK-006 approved.
+
+---
+
+## Schema — catalog-service (PostgreSQL + JSONB)
+
+Every product has at least one variant. SKU, price, and stock all live on the **variant**,
+never on the product. A simple grocery item gets one default variant. This costs a few extra
+rows and removes every "does this product have variants?" branch from cart, order, and
+inventory code.
+
+### units
+
+| Column | Type | Notes |
+|---|---|---|
+| `code` | VARCHAR(10) | **PK** — `kg`, `g`, `bunch`, `piece` |
+| `name` | VARCHAR(50) | NOT NULL — `Kilogram` |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+Reference data, so it uses its natural code per the Conventions section.
+
+### categories
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `parent_id` | UUID | NULL, **FK** → `categories.id` — self-referencing tree |
+| `name` | VARCHAR(100) | NOT NULL |
+| `slug` | VARCHAR(120) | NOT NULL, UNIQUE — URL segment |
+| `description` | TEXT | |
+| `display_order` | INT | NOT NULL DEFAULT 0 |
+| `is_active` | BOOLEAN | NOT NULL DEFAULT true |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(parent_id)` — render one level of the menu
+
+### products
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `name` | VARCHAR(200) | NOT NULL |
+| `slug` | VARCHAR(220) | NOT NULL, UNIQUE |
+| `description` | TEXT | |
+| `unit_code` | VARCHAR(10) | NOT NULL, **FK** → `units.code` |
+| `status` | VARCHAR(20) | NOT NULL — DRAFT / ACTIVE / ARCHIVED |
+| `search_vector` | TSVECTOR | GENERATED from name + description, STORED |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(status)`
+- GIN INDEX `(search_vector)` — PostgreSQL full-text search, per the Q-001 recommendation.
+  This is what TASK-066 builds on; a separate search-service is only needed if relevance or
+  faceting outgrows it.
+
+**No price column.** Price belongs to the variant.
+
+### product_variants
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `product_id` | UUID | NOT NULL, **FK** → `products.id` ON DELETE CASCADE |
+| `sku` | VARCHAR(64) | NOT NULL, UNIQUE |
+| `name` | VARCHAR(150) | e.g. `1kg bag` |
+| `price` | NUMERIC(19,4) | NOT NULL |
+| `compare_at_price` | NUMERIC(19,4) | NULL — the struck-through price in the template |
+| `attributes` | JSONB | NOT NULL DEFAULT `'{}'` — `{"weight":"1kg"}` |
+| `is_default` | BOOLEAN | NOT NULL DEFAULT false |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(product_id)`
+- GIN INDEX `(attributes)` — the Q-005 decision made concrete: filter by attribute without a
+  schema migration every time a new one appears
+- UNIQUE `(product_id) WHERE is_default` — exactly one default variant per product
+
+### product_categories
+
+| Column | Type | Notes |
+|---|---|---|
+| `product_id` | UUID | NOT NULL, **FK** → `products.id` ON DELETE CASCADE |
+| `category_id` | UUID | NOT NULL, **FK** → `categories.id` ON DELETE RESTRICT |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- **PK** `(product_id, category_id)` — composite, no `updated_at` (documented exception)
+- INDEX `(category_id)` — the shop page query, "products in this category"
+
+### product_images
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `product_id` | UUID | NOT NULL, **FK** → `products.id` ON DELETE CASCADE |
+| `variant_id` | UUID | NULL, **FK** → `product_variants.id` — image for one variant only |
+| `url` | VARCHAR(500) | NOT NULL |
+| `alt_text` | VARCHAR(255) | |
+| `display_order` | INT | NOT NULL DEFAULT 0 |
+| `is_primary` | BOOLEAN | NOT NULL DEFAULT false |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(product_id, display_order)`
+- UNIQUE `(product_id) WHERE is_primary`
+
+```mermaid
+erDiagram
+    UNITS ||--o{ PRODUCTS : measures
+    CATEGORIES ||--o{ CATEGORIES : parent_of
+    PRODUCTS ||--o{ PRODUCT_VARIANTS : has
+    PRODUCTS ||--o{ PRODUCT_CATEGORIES : in
+    CATEGORIES ||--o{ PRODUCT_CATEGORIES : holds
+    PRODUCTS ||--o{ PRODUCT_IMAGES : shows
+    UNITS {
+        varchar code PK
+        varchar name
+    }
+    CATEGORIES {
+        uuid id PK
+        uuid parent_id FK
+        varchar slug UK
+    }
+    PRODUCTS {
+        uuid id PK
+        varchar slug UK
+        varchar unit_code FK
+        tsvector search_vector
+    }
+    PRODUCT_VARIANTS {
+        uuid id PK
+        uuid product_id FK
+        varchar sku UK
+        numeric price
+        jsonb attributes
+        boolean is_default
+    }
+    PRODUCT_CATEGORIES {
+        uuid product_id PK
+        uuid category_id PK
+    }
+    PRODUCT_IMAGES {
+        uuid id PK
+        uuid product_id FK
+        uuid variant_id FK
+        boolean is_primary
+    }
+```
+
+---
+
+## Schema — inventory-service (PostgreSQL)
+
+Stock is tracked per variant per warehouse. One `DEFAULT` warehouse is seeded at setup, so no
+allocation logic is needed today and no primary-key migration is needed if a second location
+is ever added.
+
+### warehouses
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `code` | VARCHAR(20) | NOT NULL, UNIQUE — `DEFAULT` |
+| `name` | VARCHAR(100) | NOT NULL |
+| `address_line` | VARCHAR(255) | |
+| `ward_code` | INT | NULL — **cross-service, no FK** |
+| `is_active` | BOOLEAN | NOT NULL DEFAULT true |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+### inventories
+
+| Column | Type | Notes |
+|---|---|---|
+| `variant_id` | UUID | NOT NULL — **cross-service, no FK** (catalog owns it) |
+| `warehouse_id` | UUID | NOT NULL, **FK** → `warehouses.id` |
+| `quantity_on_hand` | INT | NOT NULL DEFAULT 0, CHECK >= 0 |
+| `quantity_reserved` | INT | NOT NULL DEFAULT 0, CHECK >= 0 |
+| `reorder_level` | INT | NOT NULL DEFAULT 0 |
+| `version` | BIGINT | NOT NULL DEFAULT 0 — optimistic locking |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- **PK** `(variant_id, warehouse_id)`
+- CHECK `(quantity_reserved <= quantity_on_hand)`
+- INDEX `(warehouse_id)`
+
+Available stock is `quantity_on_hand - quantity_reserved`, computed on read and never stored.
+Storing it would give you three numbers that can disagree.
+
+### inventory_transactions
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `variant_id` | UUID | NOT NULL |
+| `warehouse_id` | UUID | NOT NULL, **FK** → `warehouses.id` |
+| `type` | VARCHAR(20) | NOT NULL — RECEIPT / RESERVE / RELEASE / SHIP / ADJUST |
+| `quantity` | INT | NOT NULL — signed: `+50` receipt, `-2` shipment |
+| `reference_type` | VARCHAR(30) | e.g. `ORDER` |
+| `reference_id` | VARCHAR(100) | e.g. the order id |
+| `note` | VARCHAR(255) | |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(variant_id, created_at DESC)`
+- UNIQUE `(reference_type, reference_id, type)` — **idempotency guard**
+- Append-only: no `updated_at` (documented exception)
+
+```mermaid
+erDiagram
+    WAREHOUSES ||--o{ INVENTORIES : stocks
+    WAREHOUSES ||--o{ INVENTORY_TRANSACTIONS : records
+    WAREHOUSES {
+        uuid id PK
+        varchar code UK
+        int ward_code "no FK"
+    }
+    INVENTORIES {
+        uuid variant_id PK "no FK - catalog owns"
+        uuid warehouse_id PK
+        int quantity_on_hand
+        int quantity_reserved
+        bigint version
+    }
+    INVENTORY_TRANSACTIONS {
+        uuid id PK
+        uuid variant_id
+        varchar type
+        int quantity "signed"
+        varchar reference_id
+    }
+```
+
+### Three constraints that carry real weight
+
+**`CHECK (quantity_reserved <= quantity_on_hand)`** is the anti-overselling guarantee.
+Application logic will also check it, and application logic will eventually have a race
+condition. The database constraint is the one that cannot be bypassed.
+
+**`version BIGINT`** is optimistic locking. Two customers reserving the last item at the same
+moment both read `on_hand = 1`. With a version column the second
+`UPDATE ... WHERE version = ?` matches zero rows and fails loudly, instead of both succeeding
+and selling stock that does not exist.
+
+**`UNIQUE (reference_type, reference_id, type)`** makes reservation idempotent. Kafka delivers
+at-least-once, so `OrderCreated` will arrive twice eventually. Without this constraint that
+order reserves stock twice; with it the duplicate insert fails and the consumer ignores it
+safely.
+
+### Crossing the catalog / inventory boundary
+
+`inventories.variant_id` has no foreign key — `catalog-service` owns variants. Inventory learns
+about new variants from a `ProductVariantCreated` event.
+
+The shop page shows price and stock together, so it is assembled by calling both services and
+joining **in the API layer**, never in SQL. This is the TASK-005 ownership rule becoming a
+concrete constraint on how Phase 12 is built.
 
 ---
 
