@@ -1450,3 +1450,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | Date | Version | Change | Affected IDs |
 |---|---|---|---|
 | 2026-09-15 | v1.0 | Initial task list created from `implementation_plan.md`; 195 tasks across Phases 0-20; 8 blocking questions raised (Q-001 to Q-008). | TASK-001 - TASK-195 |
+| 2026-09-19 | v1.1 | UPDATE to TASK-002: Q-004 resolved in favour of a dedicated `address-service`, making eleven baseline services rather than ten. Q-005 resolved as PostgreSQL + JSONB; Q-006 as Redis carts with PostgreSQL wishlists. TASK-051 is resolved by the same decision and is no longer blocked. | TASK-002, TASK-005, TASK-051, Q-004, Q-005, Q-006 |
