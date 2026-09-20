@@ -25,6 +25,8 @@ E-commerce system built with Java 17 + Spring Boot microservices and two Angular
 |---|---|
 | `implementation_plan.md` | Requirements brief + Phases 0-20. Append-only. |
 | `task_list.md` | TASK-001 - TASK-195, Open Questions Q-001 - Q-008, Change Log. Append-only. |
+| `docs/architecture.md` | Service decomposition, recorded decisions, open items. TASK-002 + TASK-005. |
+| `docs/database-design.md` | Ownership map, conventions, per-service schema and ERDs. TASK-005 + TASK-006. |
 | `template/client/vegefoods_template/` | Static HTML/SCSS storefront template -> Angular client app. |
 | `template/dashboard/startbootstrap-sb-admin-gh-pages/` | SB Admin template -> Angular dashboard app. |
 
@@ -47,7 +49,12 @@ Frontend: Angular (separate client app and dashboard app).
 
 ## Current status (update as it changes)
 
-- Phase 0-1. Plan and task list written (v1.0, 2026-09-15). No application code exists yet.
-- Git repo initialized; `main` pushed to the private repo `truongkienan/ministore`.
-- **Blocked:** Q-001 to Q-008 in `task_list.md` are unanswered. Several Phase 2-4 tasks depend
-  on them. Raise the relevant question before starting a task it blocks.
+- Phase 0 in progress. No application code exists yet — the work so far is design documents.
+- Done: TASK-001, TASK-002 (service decomposition), TASK-005 (database ownership map).
+  TASK-006 (full data model) is in progress — 22 of 33 tables specified.
+- **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
+- Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
+  directly to `main`.
+- **Still blocked:** Q-001, Q-002, Q-003, Q-007, Q-008. Resolved: Q-004 (dedicated
+  address-service), Q-005 (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL
+  wishlists). Raise the relevant question before starting a task it blocks.
