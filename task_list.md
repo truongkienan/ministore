@@ -113,7 +113,7 @@ how they communicate, and how they are secured.
   - Description: list topics, producers, consumers, consumer groups, payload schemas, partition keys and ordering guarantees, retry policy, dead-letter topics, and the idempotency mechanism. Baseline events: CustomerRegistered, ProductCreated, ProductUpdated, InventoryUpdated, InventoryReserved, InventoryReservationFailed, OrderCreated, OrderConfirmed, OrderCancelled, PaymentSucceeded, PaymentFailed, OrderShipped, OrderDelivered.
   - Dependencies: TASK-004
   - Expected result: `docs/kafka-events.md` with a topic table and a JSON payload example per event.
-  - Status: Not started
+  - Status: Done (2026-09-21)
 
 - **TASK-009 — Define the caching strategy**
   - Description: decide what Redis caches (product detail, category tree, address hierarchy, refresh/session tokens), the key naming convention, TTL per key class, invalidation triggers (normally Kafka events), and explicitly what must never be cached (prices used at checkout, stock counts used for reservation, payment state, authorization decisions).
