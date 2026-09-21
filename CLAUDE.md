@@ -26,7 +26,10 @@ E-commerce system built with Java 17 + Spring Boot microservices and two Angular
 | `implementation_plan.md` | Requirements brief + Phases 0-20. Append-only. |
 | `task_list.md` | TASK-001 - TASK-195, Open Questions Q-001 - Q-008, Change Log. Append-only. |
 | `docs/architecture.md` | Service decomposition, recorded decisions, open items. TASK-002 + TASK-005. |
-| `docs/database-design.md` | Ownership map, conventions, per-service schema and ERDs. TASK-005 + TASK-006. |
+| `docs/database-design.md` | Ownership map, conventions, per-service schema and ERDs. TASK-005 + TASK-006 + TASK-007. |
+| `docs/service-communication.md` | REST/gRPC/Kafka matrix with a justification per edge. TASK-004. |
+| `docs/authentication.md` | Two account domains, JWT structure, validation, Q-003. TASK-007. |
+| `docs/kafka-events.md` | Topics, payloads, consumer groups, ordering, retry, DLT, idempotency. TASK-008. |
 | `template/client/vegefoods_template/` | Static HTML/SCSS storefront template -> Angular client app. |
 | `template/dashboard/startbootstrap-sb-admin-gh-pages/` | SB Admin template -> Angular dashboard app. |
 

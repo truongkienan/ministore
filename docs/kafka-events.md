@@ -1,0 +1,404 @@
+# MiniStore — Kafka Event Catalog
+
+| Field | Value |
+|---|---|
+| Version | v1.0 |
+| Created | 2026-09-21 |
+| Covers | TASK-008 — topics, payloads, consumer groups, ordering, retry, DLT, idempotency |
+
+## Topics
+
+Five topics, one per aggregate. Not one per event type — Kafka guarantees ordering only
+*within a partition*, so every event about the same order must share a topic and a key.
+
+| Topic | Key | Producer | Consumers | Partitions | Retention |
+|---|---|---|---|---|---|
+| `customer-events` | `customerId` | `customer-auth-service` | `customer-service`, `notification-service` | 3 | 7 days |
+| `product-events` | `productId` | `catalog-service` | `inventory-service` | 3 | 7 days |
+| `inventory-events` | `variantId` | `inventory-service` | `order-service` | 3 | 7 days |
+| `order-events` | `orderId` | `order-service` | `inventory-service`, `payment-service`, `notification-service` | 6 | 30 days |
+| `payment-events` | `orderId` | `payment-service` | `order-service`, `notification-service` | 6 | 30 days |
+
+**Why `payment-events` is keyed by `orderId`, not `paymentId`:** every payment attempt for an
+order then lands in one partition, so a retry after a failure is processed after the failure it
+retries.
+
+**Retention is a replay window, not storage.** Each service's database is the source of truth;
+Kafka only needs to hold events long enough for a consumer to recover from an outage. Order and
+payment get 30 days because reprocessing them has financial consequences and deserves a wider
+window.
+
+**Partition counts are chosen deliberately.** Kafka can increase them later but never decrease,
+and increasing changes the key-to-partition mapping — which silently breaks ordering for keys
+already in flight. Six partitions on the busy topics leaves room to scale consumers without
+that migration.
+
+## Envelope
+
+Every message on every topic has the same outer shape. Only `payload` varies.
+
+```json
+{
+  "eventId": "018f3c9a-7b2e-7c41-9d3f-2a5e8c1b4d60",
+  "eventType": "OrderConfirmed",
+  "schemaVersion": 1,
+  "occurredAt": "2026-09-21T10:15:30.412Z",
+  "aggregateType": "Order",
+  "aggregateId": "9f1c2e7a-4d88-7b10-a3c5-6e2f9d0b1a73",
+  "correlationId": "c1a77f02-3e5b-4a19-8f6d-90b2e4c7d581",
+  "payload": { }
+}
+```
+
+| Field | Purpose |
+|---|---|
+| `eventId` | The producing service's `outbox_events.id`. **This is the idempotency key.** |
+| `eventType` | Which payload shape follows |
+| `schemaVersion` | Starts at 1. Additive changes keep the number; a breaking change increments it and consumers handle both until the old one is retired |
+| `occurredAt` | When the business fact happened, not when it was published |
+| `correlationId` | Constant across every event caused by one user action, so a whole checkout is traceable in logs |
+
+## Payloads
+
+### customer-events
+
+**`CustomerRegistered`** — produced by `customer-auth-service`
+
+```json
+{
+  "customerId": "9f1c2e7a-...",
+  "email": "customer@example.com",
+  "fullName": "An Truong",
+  "registeredAt": "2026-09-21T10:15:30.412Z"
+}
+```
+
+Consumed by `customer-service` to create the profile row with the same id, and by
+`notification-service` to send a welcome email.
+
+### product-events
+
+**`ProductCreated`** — produced by `catalog-service`
+
+```json
+{
+  "productId": "3b8d1f04-...",
+  "name": "Organic Tomatoes",
+  "slug": "organic-tomatoes",
+  "unitCode": "kg",
+  "status": "ACTIVE",
+  "variants": [
+    { "variantId": "7c2a...", "sku": "TOM-1KG", "price": "45000.0000", "isDefault": true },
+    { "variantId": "8d3b...", "sku": "TOM-500G", "price": "25000.0000", "isDefault": false }
+  ]
+}
+```
+
+`inventory-service` creates an `inventories` row per variant at the DEFAULT warehouse with zero
+stock.
+
+**`ProductUpdated`** — same shape plus `changedFields`
+
+```json
+{
+  "productId": "3b8d1f04-...",
+  "changedFields": ["status", "variants"],
+  "name": "Organic Tomatoes",
+  "slug": "organic-tomatoes",
+  "unitCode": "kg",
+  "status": "ARCHIVED",
+  "variants": [
+    { "variantId": "7c2a...", "sku": "TOM-1KG", "price": "48000.0000", "isDefault": true }
+  ]
+}
+```
+
+`changedFields` lets a consumer skip work it does not care about. The full current state is
+still sent, so a consumer that missed earlier events converges without a callback.
+
+### inventory-events
+
+**`InventoryUpdated`**
+
+```json
+{
+  "variantId": "7c2a...",
+  "warehouseId": "1a2b...",
+  "quantityOnHand": 120,
+  "quantityReserved": 8,
+  "available": 112,
+  "reason": "RECEIPT"
+}
+```
+
+**`InventoryReserved`**
+
+```json
+{
+  "orderId": "9f1c2e7a-...",
+  "variantId": "7c2a...",
+  "warehouseId": "1a2b...",
+  "quantity": 3,
+  "reservedAt": "2026-09-21T10:15:31.003Z"
+}
+```
+
+**`InventoryReservationFailed`**
+
+```json
+{
+  "orderId": "9f1c2e7a-...",
+  "variantId": "7c2a...",
+  "requested": 3,
+  "available": 1,
+  "reason": "INSUFFICIENT_STOCK"
+}
+```
+
+`order-service` consumes both to decide whether the order advances to CONFIRMED or is cancelled.
+
+### order-events
+
+**`OrderCreated`**
+
+```json
+{
+  "orderId": "9f1c2e7a-...",
+  "orderNumber": "MS-20260921-0001",
+  "customerId": "3b8d1f04-...",
+  "paymentMethod": "PAYPAL",
+  "currency": "VND",
+  "subtotalAmount": "135000.0000",
+  "shippingAmount": "20000.0000",
+  "discountAmount": "0.0000",
+  "totalAmount": "155000.0000",
+  "items": [
+    { "variantId": "7c2a...", "sku": "TOM-1KG", "productName": "Organic Tomatoes",
+      "unitCode": "kg", "unitPrice": "45000.0000", "quantity": 3, "lineTotal": "135000.0000" }
+  ],
+  "placedAt": "2026-09-21T10:15:30.900Z"
+}
+```
+
+Consumed by `inventory-service` to reserve stock and by `payment-service` to create the payment
+record.
+
+**`OrderConfirmed`**
+
+```json
+{
+  "orderId": "9f1c2e7a-...",
+  "orderNumber": "MS-20260921-0001",
+  "customerId": "3b8d1f04-...",
+  "customerEmail": "customer@example.com",
+  "customerName": "An Truong",
+  "items": [
+    { "sku": "TOM-1KG", "productName": "Organic Tomatoes", "quantity": 3,
+      "unitPrice": "45000.0000", "lineTotal": "135000.0000" }
+  ],
+  "totalAmount": "155000.0000",
+  "currency": "VND",
+  "confirmedAt": "2026-09-21T10:15:32.100Z"
+}
+```
+
+This payload exists so `notification-service` can render the confirmation email with **zero
+callbacks**. That is the whole point of self-contained events.
+
+**`OrderCancelled`**
+
+```json
+{
+  "orderId": "9f1c2e7a-...",
+  "orderNumber": "MS-20260921-0001",
+  "customerId": "3b8d1f04-...",
+  "customerEmail": "customer@example.com",
+  "reason": "PAYMENT_FAILED",
+  "cancelledBy": "SYSTEM",
+  "items": [ { "variantId": "7c2a...", "warehouseId": "1a2b...", "quantity": 3 } ],
+  "cancelledAt": "2026-09-21T10:18:04.220Z"
+}
+```
+
+Carries `variantId` and `warehouseId` so `inventory-service` can release the reservation without
+looking anything up.
+
+**`OrderShipped`**
+
+```json
+{
+  "orderId": "9f1c2e7a-...",
+  "orderNumber": "MS-20260921-0001",
+  "customerId": "3b8d1f04-...",
+  "customerEmail": "customer@example.com",
+  "trackingNumber": "VN123456789",
+  "carrier": "GHN",
+  "shippedAt": "2026-09-22T08:00:00.000Z"
+}
+```
+
+**`OrderDelivered`**
+
+```json
+{
+  "orderId": "9f1c2e7a-...",
+  "orderNumber": "MS-20260921-0001",
+  "customerId": "3b8d1f04-...",
+  "customerEmail": "customer@example.com",
+  "deliveredAt": "2026-09-23T14:32:10.000Z"
+}
+```
+
+### payment-events
+
+**`PaymentSucceeded`**
+
+```json
+{
+  "paymentId": "5e7f...",
+  "orderId": "9f1c2e7a-...",
+  "orderNumber": "MS-20260921-0001",
+  "customerId": "3b8d1f04-...",
+  "method": "PAYPAL",
+  "amount": "155000.0000",
+  "currency": "VND",
+  "providerReference": "PAYID-M7XYZ...",
+  "capturedAt": "2026-09-21T10:16:45.700Z"
+}
+```
+
+**`PaymentFailed`**
+
+```json
+{
+  "paymentId": "5e7f...",
+  "orderId": "9f1c2e7a-...",
+  "orderNumber": "MS-20260921-0001",
+  "customerId": "3b8d1f04-...",
+  "method": "PAYPAL",
+  "amount": "155000.0000",
+  "currency": "VND",
+  "errorCode": "INSTRUMENT_DECLINED",
+  "errorMessage": "The payment method was declined by the issuer.",
+  "failedAt": "2026-09-21T10:16:45.700Z"
+}
+```
+
+`order-service` consumes both and decides what they mean. `payment-service` never writes an
+order status itself — the money boundary stays one-directional.
+
+**Amounts are strings.** JSON numbers are IEEE-754 doubles and cannot represent decimal money
+exactly. Every amount is serialised as a decimal string and parsed into `BigDecimal`.
+
+## Consumer groups
+
+One group per service-and-topic pair, named `{service}.{topic}`.
+
+| Group | Topic | Service |
+|---|---|---|
+| `customer-service.customer-events` | `customer-events` | `customer-service` |
+| `notification-service.customer-events` | `customer-events` | `notification-service` |
+| `inventory-service.product-events` | `product-events` | `inventory-service` |
+| `order-service.inventory-events` | `inventory-events` | `order-service` |
+| `inventory-service.order-events` | `order-events` | `inventory-service` |
+| `payment-service.order-events` | `order-events` | `payment-service` |
+| `notification-service.order-events` | `order-events` | `notification-service` |
+| `order-service.payment-events` | `payment-events` | `order-service` |
+| `notification-service.payment-events` | `payment-events` | `notification-service` |
+
+Separate groups mean each service keeps its own offset and its own copy of the stream. If
+`notification-service` falls an hour behind, `inventory-service` is unaffected — they are not
+competing for the same messages.
+
+## Ordering guarantees
+
+Kafka orders messages **within a partition**, never across a topic. Keying by aggregate id means
+every event for one order hits the same partition and is delivered in the order it was produced.
+
+**What is guaranteed:** `OrderCreated` → `OrderConfirmed` → `OrderShipped` for a given order.
+
+**What is not:** anything across topics. `PaymentSucceeded` on `payment-events` has no ordering
+relationship to `OrderConfirmed` on `order-events`. Consumers must never assume one arrived
+first — they read current state and act, rather than inferring sequence from arrival.
+
+Within a consumer, one partition is processed by one thread. Parallelising across records inside
+a partition would discard the guarantee the key layout exists to provide.
+
+## Retry policy
+
+Failures split in two, and treating them identically is the common mistake.
+
+**Non-retryable — straight to the dead-letter topic, no retries.** Malformed JSON, unknown
+`eventType`, schema mismatch, a business rule that can never pass. Retrying these wastes time and
+blocks the partition behind a message that will never succeed.
+
+**Retryable — transient.** Connection timeouts, a datastore briefly unavailable, deadlocks.
+
+| Stage | Behaviour |
+|---|---|
+| 1. In-process | 3 attempts, exponential backoff 1s → 2s → 4s |
+| 2. `{topic}.retry.5m` | Republished with a 5-minute delay, then retried |
+| 3. `{topic}.retry.30m` | Republished with a 30-minute delay, then retried |
+| 4. `{topic}.dlt` | Parked for human inspection |
+
+Stages 2 and 3 are **non-blocking**: the failing message leaves the main partition so everything
+behind it continues. A blocking retry on a busy partition stalls every unrelated message queued
+behind it.
+
+## Dead-letter topics
+
+One per source topic: `customer-events.dlt`, `product-events.dlt`, `inventory-events.dlt`,
+`order-events.dlt`, `payment-events.dlt`.
+
+Each dead-lettered message keeps the original envelope and adds headers recording the failing
+consumer group, exception class, message, stack trace, and timestamp.
+
+Retention 30 days. **A non-empty DLT is an alert, not a log** — every message in one is a
+business event that never took effect.
+
+Replay is manual and deliberate: fix the defect, then republish the messages to the source topic.
+Consumer idempotency is what makes replay safe.
+
+## Idempotency
+
+Kafka delivers **at least once**. The outbox relay can publish, crash before marking
+`published_at`, and publish again on restart. Every consumer must therefore be safe to run twice
+on the same message.
+
+The rule: **rely on a database constraint, not on remembering.** An in-memory "have I seen this?"
+set does not survive a restart and is not shared across replicas.
+
+| Consumer | What makes it idempotent |
+|---|---|
+| `customer-service` ← `CustomerRegistered` | Profile insert keyed by `customerId`; a duplicate violates the primary key |
+| `inventory-service` ← `ProductCreated` | `inventories` primary key `(variant_id, warehouse_id)` |
+| `inventory-service` ← `OrderCreated` | `UNIQUE (reference_type, reference_id, type)` on `inventory_transactions` — a second reservation for the same order cannot insert |
+| `payment-service` ← `OrderCreated` | `UNIQUE (order_id)` on `payments` |
+| `order-service` ← `PaymentSucceeded` | Status transitions are guarded; PAID → PAID is a no-op |
+| `notification-service` ← any | Unique index on `sourceEventId`, which stores the envelope's `eventId` |
+
+Every one of these constraints was specified in TASK-006 before this catalog existed. They were
+put there for exactly this.
+
+## The outbox relay
+
+Each producing service writes the business row and its `outbox_events` row in **one local
+transaction**, so an event cannot exist without the state change that caused it, or the reverse.
+
+A relay polls unpublished rows using the partial index
+`(created_at) WHERE published_at IS NULL`, publishes to Kafka, and stamps `published_at`. The
+outbox row's id travels as `eventId`.
+
+The crash window between publishing and stamping is precisely why delivery is at-least-once, and
+precisely why the table above exists.
+
+## Open, not decided here
+
+- **Currency** appears in `OrderCreated`, `PaymentSucceeded`, and `PaymentFailed` with `VND` as a
+  placeholder. Q-007 confirms the real value.
+- **Saga orchestration vs choreography.** This catalog fixes which events exist and who consumes
+  them; whether the checkout flow is coordinated by an orchestrator or emerges from choreography
+  is TASK-010.
+- **Topic provisioning.** Partition counts and replication factor are stated here; how topics are
+  actually created — broker auto-create, an init container, or infrastructure-as-code — belongs
+  with Phase 3.
