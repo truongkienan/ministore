@@ -60,10 +60,31 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   dedicated service token for event-driven and background work** (Q-003, TASK-007). The audit
   trail always names either a person or a service, never nothing. Unblocks TASK-048.
 
+## Optional services — decision record (TASK-003)
+
+One record per candidate service, resolving Q-001. **The eleven-service list above is final for
+the first build.** No optional service is accepted.
+
+| Service | Decision | Reason | What would reverse it |
+|---|---|---|---|
+| `review-service` | **Rejected** | Reviews are in scope as a functional requirement, but they are owned by `catalog-service`. A review is never shown apart from the product it describes, and a twelfth service for one table is not justified. | Moderation becoming a workflow with its own operators and SLA, or review writes dominating catalog load. |
+| `search-service` | **Deferred** | PostgreSQL full-text search via `products.search_vector` with a GIN index, already specified in TASK-006. Elasticsearch would add a datastore, a sync pipeline, and a new failure mode for a catalogue measured in hundreds of products. | Relevance tuning, typo tolerance, or faceted filtering becoming real requirements — or the catalogue passing roughly 100k products. |
+| `shipping-service` | **Deferred** | No carrier integration is required. `order-service` records `trackingNumber` and `carrier` directly, and `OrderShipped` already carries both. | Real carrier APIs, rate shopping, or label printing entering scope. |
+| `promotion-service` | **Deferred** | `orders.discount_amount` exists so the column need not be added later, but nothing computes it yet. No promotion mechanism is in the requirements. | Coupon codes, campaigns, or rule-based pricing being required. |
+| `configuration-service` | **Rejected** | Spring profiles with environment variables locally, Kubernetes ConfigMaps and Secrets in production. Spring Cloud Config would be a service to run, secure, and keep available purely to serve values the platform already supplies. | TASK-033 (blocked on Q-002) formally records the discovery and configuration decision and may revisit this. |
+
+**Rejected** means the capability lives elsewhere or is not needed at all. **Deferred** means
+the requirement is real but not yet in scope, and the reversal trigger is written down so the
+decision can be revisited on evidence rather than on instinct.
+
+### Consequence — reviews belong to catalog-service
+
+Accepting reviews without a dedicated service means `catalog-service` gains a `product_reviews`
+table, plus denormalized `average_rating` and `review_count` on `products` so that listing pages
+never join to compute a star rating. Both are specified in `database-design.md` and recorded in
+the Change Log against TASK-006.
+
 ## Open, not decided here
 
-- **Optional services.** `review-service`, `shipping-service`, `promotion-service`,
-  `search-service`, `configuration-service` are deferred to TASK-003, blocked on Q-001.
-  The table above is the baseline, not the final service list. Product reviews are a stated
-  functional requirement and currently have no owning service.
+*(Optional services were decided by TASK-003 — see the decision record below.)*
 *(Token validation placement was resolved by TASK-007 — see the decision below.)*
