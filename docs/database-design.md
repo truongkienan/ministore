@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Version | v1.3 |
+| Version | v1.4 |
 | Created | 2026-09-19 |
-| Updated | 2026-09-20 |
-| Covers | TASK-005 — ownership map; TASK-006 Passes 1–3 — address, customer-auth, customer, internal-identity, catalog, inventory |
+| Updated | 2026-09-21 |
+| Covers | TASK-005 — ownership map; TASK-006 Passes 1–4 — address, customer-auth, customer, internal-identity, catalog, inventory, cart, order |
 
 ## Ownership
 
@@ -758,6 +758,228 @@ about new variants from a `ProductVariantCreated` event.
 The shop page shows price and stock together, so it is assembled by calling both services and
 joining **in the API layer**, never in SQL. This is the TASK-005 ownership rule becoming a
 concrete constraint on how Phase 12 is built.
+
+---
+
+## Schema — cart-service (Redis + PostgreSQL)
+
+This service spans two engines on purpose (Q-006). Carts are high-write and disposable, so they
+live in Redis with a TTL. Wishlists are long-lived and must never expire, so they live in
+PostgreSQL as ordinary tables.
+
+### Redis — carts and cart_items
+
+There are no columns here. Redis needs a key layout, a value shape, and an expiry policy.
+
+**Key layout**
+
+| Key | Owner | TTL |
+|---|---|---|
+| `cart:guest:{guestToken}` | Anonymous shopper, token in an HTTP-only cookie | 30 days |
+| `cart:customer:{customerId}` | Logged-in customer | 90 days |
+
+**Value** — one Redis Hash per cart:
+
+| Field | Value |
+|---|---|
+| `item:{variantId}` | quantity, as an integer string |
+| `created_at` | ISO-8601 UTC |
+| `updated_at` | ISO-8601 UTC |
+
+`carts` and `cart_items` from the approved table list are both represented by this single Hash:
+the key is the cart, each `item:` field is a cart item. Splitting them into two Redis structures
+would buy nothing and cost a round-trip.
+
+**The cart stores `variant_id` and `quantity` only — never price.** Price is read live from
+`catalog-service` when the cart is displayed and re-validated at checkout. A price copied into
+the cart would go stale silently, and the customer would see one number and be charged another.
+This is the `architecture.md` rule that `cart-service` re-validates rather than trusting stale
+copies.
+
+**Expiry is a sliding window.** Every write re-applies `EXPIRE`, so an active cart never dies
+and an abandoned one clears itself. No cleanup job exists or is needed.
+
+**Operations**
+
+| Action | Redis |
+|---|---|
+| Add / change quantity | `HSET cart:... item:{variantId} {qty}` then `EXPIRE` |
+| Remove one line | `HDEL cart:... item:{variantId}` |
+| Read whole cart | `HGETALL cart:...` |
+| Clear after checkout | `DEL cart:...` |
+
+**Merge on login** (the decision recorded below): read both Hashes; for every variant present
+in either, write `MAX(guest_qty, saved_qty)` into the customer key; then `DEL` the guest key.
+
+Quantities are capped against available stock at checkout, not at merge time — stock may change
+between the two.
+
+### wishlists (PostgreSQL)
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `customer_id` | UUID | NOT NULL — **cross-service, no FK** |
+| `name` | VARCHAR(100) | NOT NULL DEFAULT `My Wishlist` |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(customer_id)`
+- UNIQUE `(customer_id, name)`
+
+### wishlist_items (PostgreSQL)
+
+| Column | Type | Notes |
+|---|---|---|
+| `wishlist_id` | UUID | NOT NULL, **FK** → `wishlists.id` ON DELETE CASCADE |
+| `variant_id` | UUID | NOT NULL — **cross-service, no FK** |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- **PK** `(wishlist_id, variant_id)` — composite; makes duplicates impossible by construction
+- INDEX `(variant_id)` — "how many people saved this?"
+- No `updated_at` (documented exception): an entry is added or removed, never edited
+
+### Decision — guest cart merge on login
+
+Merge both carts. Where the same variant appears in each, take the **higher** quantity, not the
+sum. Two records of the same intention are not two intentions: a guest who adds 2kg and whose
+saved cart already holds 2kg wants 2kg, not 4kg. Taking the higher never surprises a customer
+upward, and anyone who genuinely wants more can type it.
+
+```mermaid
+erDiagram
+    WISHLISTS ||--o{ WISHLIST_ITEMS : contains
+    WISHLISTS {
+        uuid id PK
+        uuid customer_id "no FK - customer-service"
+        varchar name
+    }
+    WISHLIST_ITEMS {
+        uuid wishlist_id PK
+        uuid variant_id PK "no FK - catalog-service"
+    }
+```
+
+---
+
+## Schema — order-service (PostgreSQL)
+
+An order is a **financial record of what happened**, not a view onto current data. Every value a
+customer saw at checkout is copied into the order and never read from another service again.
+
+### orders
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `order_number` | VARCHAR(20) | NOT NULL, UNIQUE — human-readable, e.g. `MS-20260921-0001` |
+| `customer_id` | UUID | NOT NULL — **cross-service, no FK** |
+| `customer_email` | VARCHAR(255) | NOT NULL — **snapshot** |
+| `customer_name` | VARCHAR(150) | NOT NULL — **snapshot** |
+| `status` | VARCHAR(30) | NOT NULL — PENDING / CONFIRMED / PAID / SHIPPED / DELIVERED / CANCELLED |
+| `payment_method` | VARCHAR(20) | NOT NULL — PAYPAL / COD |
+| `currency` | CHAR(3) | NOT NULL — value pending Q-007 |
+| `subtotal_amount` | NUMERIC(19,4) | NOT NULL |
+| `shipping_amount` | NUMERIC(19,4) | NOT NULL DEFAULT 0 |
+| `discount_amount` | NUMERIC(19,4) | NOT NULL DEFAULT 0 |
+| `total_amount` | NUMERIC(19,4) | NOT NULL |
+| `shipping_recipient_name` | VARCHAR(150) | NOT NULL — **snapshot** |
+| `shipping_phone` | VARCHAR(20) | NOT NULL — **snapshot** |
+| `shipping_line1` | VARCHAR(255) | NOT NULL — **snapshot** |
+| `shipping_ward_name` | VARCHAR(100) | NOT NULL — **snapshot** |
+| `shipping_district_name` | VARCHAR(100) | NOT NULL — **snapshot** |
+| `shipping_province_name` | VARCHAR(100) | NOT NULL — **snapshot** |
+| `shipping_country_name` | VARCHAR(100) | NOT NULL — **snapshot** |
+| `shipping_ward_code` | INT | NULL — kept for analytics only, no FK |
+| `placed_at` | TIMESTAMPTZ | NOT NULL |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(customer_id, placed_at DESC)` — the order history page
+- INDEX `(status)` — the dashboard queue
+
+### order_items
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `order_id` | UUID | NOT NULL, **FK** → `orders.id` ON DELETE CASCADE |
+| `variant_id` | UUID | NOT NULL — reference for analytics, no FK |
+| `product_id` | UUID | NOT NULL — reference for analytics, no FK |
+| `sku` | VARCHAR(64) | NOT NULL — **snapshot** |
+| `product_name` | VARCHAR(200) | NOT NULL — **snapshot** |
+| `variant_name` | VARCHAR(150) | **snapshot** |
+| `unit_code` | VARCHAR(10) | NOT NULL — **snapshot** |
+| `unit_price` | NUMERIC(19,4) | NOT NULL — **snapshot** |
+| `quantity` | INT | NOT NULL, CHECK > 0 |
+| `line_total` | NUMERIC(19,4) | NOT NULL — frozen, not recomputed |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(order_id)`
+- INDEX `(variant_id)` — "how many of this have we sold?"
+- No `updated_at` (documented exception): an order line is never edited after placement
+
+### order_status_history
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `order_id` | UUID | NOT NULL, **FK** → `orders.id` ON DELETE CASCADE |
+| `from_status` | VARCHAR(30) | NULL on the first entry |
+| `to_status` | VARCHAR(30) | NOT NULL |
+| `reason` | VARCHAR(255) | e.g. a cancellation reason |
+| `changed_by` | VARCHAR(100) | internal user id, `SYSTEM`, or `CUSTOMER` |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(order_id, created_at)`
+- Append-only: no `updated_at` (documented exception)
+
+### Why everything is snapshotted
+
+`order_items` stores `product_name` and `unit_price` as copies, and `orders` stores the address
+as plain text. None of it is read back from `catalog-service` or `customer-service`.
+
+Without that, editing a product name rewrites every past invoice, and a price change next month
+silently changes what a customer paid last month. Order history would become fiction. The
+`variant_id` and `product_id` columns remain only so analytics can ask "what sold?" — they are
+never used to display an order.
+
+### Why `line_total` is stored but available stock is computed
+
+These look contradictory and are not. Available stock is a *live* fact, so deriving it keeps
+one source of truth. `line_total` is a *historical* fact that must be frozen: if rounding rules
+or tax handling ever change, last year's totals must stay exactly as charged.
+
+Store a derived value when it must never change again. Compute it when it must always be
+current.
+
+```mermaid
+erDiagram
+    ORDERS ||--o{ ORDER_ITEMS : contains
+    ORDERS ||--o{ ORDER_STATUS_HISTORY : tracks
+    ORDERS {
+        uuid id PK
+        varchar order_number UK
+        uuid customer_id "no FK"
+        varchar status
+        numeric total_amount
+        varchar shipping_ward_name "snapshot"
+    }
+    ORDER_ITEMS {
+        uuid id PK
+        uuid order_id FK
+        uuid variant_id "no FK - analytics only"
+        varchar sku "snapshot"
+        varchar product_name "snapshot"
+        numeric unit_price "snapshot"
+        numeric line_total "frozen"
+    }
+    ORDER_STATUS_HISTORY {
+        uuid id PK
+        uuid order_id FK
+        varchar from_status
+        varchar to_status
+        varchar changed_by
+    }
+```
 
 ---
 
