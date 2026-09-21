@@ -125,7 +125,7 @@ how they communicate, and how they are secured.
   - Description: identify every operation spanning services (checkout = order + inventory + payment; cancellation = order + inventory + refund). Choose saga orchestration vs choreography per flow with justification, define where the Outbox pattern is used, and specify the compensating action for each failure point.
   - Dependencies: TASK-008
   - Expected result: `docs/distributed-transactions.md` with a step / compensation table per flow.
-  - Status: Not started
+  - Status: Done (2026-09-21)
 
 - **TASK-011 — Publish the Phase 0 documentation set**
   - Description: consolidate TASK-002 to TASK-010 into `docs/` and review for contradictions before coding starts.
