@@ -119,7 +119,7 @@ how they communicate, and how they are secured.
   - Description: decide what Redis caches (product detail, category tree, address hierarchy, refresh/session tokens), the key naming convention, TTL per key class, invalidation triggers (normally Kafka events), and explicitly what must never be cached (prices used at checkout, stock counts used for reservation, payment state, authorization decisions).
   - Dependencies: TASK-005
   - Expected result: `docs/caching.md` with a key / TTL / invalidation table.
-  - Status: Not started
+  - Status: Done (2026-09-21)
 
 - **TASK-010 — Define the distributed transaction strategy**
   - Description: identify every operation spanning services (checkout = order + inventory + payment; cancellation = order + inventory + refund). Choose saga orchestration vs choreography per flow with justification, define where the Outbox pattern is used, and specify the compensating action for each failure point.
