@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Version | v1.4 |
+| Version | v1.5 |
 | Created | 2026-09-19 |
 | Updated | 2026-09-21 |
-| Covers | TASK-005 — ownership map; TASK-006 Passes 1–4 — address, customer-auth, customer, internal-identity, catalog, inventory, cart, order |
+| Covers | TASK-005 — ownership map; TASK-006 complete — all 33 tables across eleven services |
 
 ## Ownership
 
@@ -980,6 +980,198 @@ erDiagram
         varchar changed_by
     }
 ```
+
+---
+
+## Schema — payment-service (PostgreSQL)
+
+Money is the one place where eventual consistency is not acceptable. Every table here is
+PostgreSQL, every amount is `NUMERIC(19,4)`, and nothing is ever deleted.
+
+### payment_methods
+
+A reference table, seeded once. It holds the methods the store accepts, not methods a customer
+has saved. Storing per-customer methods would mean holding payment tokens, which brings PCI
+scope into a project that does not need it — PayPal handles account selection on its own page,
+and COD has nothing to save.
+
+| Column | Type | Notes |
+|---|---|---|
+| `code` | VARCHAR(20) | **PK** — `PAYPAL`, `COD` |
+| `name` | VARCHAR(100) | NOT NULL — `PayPal`, `Cash on Delivery` |
+| `requires_online_capture` | BOOLEAN | NOT NULL — true for PayPal, false for COD |
+| `is_active` | BOOLEAN | NOT NULL DEFAULT true |
+| `display_order` | INT | NOT NULL DEFAULT 0 |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+Reference data, so it uses its natural code per the Conventions section.
+
+### payments
+
+One row per order — the current financial state of that order.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `order_id` | UUID | NOT NULL, UNIQUE — **cross-service, no FK** |
+| `order_number` | VARCHAR(20) | NOT NULL — **snapshot**, so support can look up by it |
+| `customer_id` | UUID | NOT NULL — **cross-service, no FK** |
+| `method_code` | VARCHAR(20) | NOT NULL, **FK** → `payment_methods.code` |
+| `status` | VARCHAR(30) | NOT NULL — PENDING / AUTHORIZED / CAPTURED / FAILED / REFUNDED / CANCELLED |
+| `currency` | CHAR(3) | NOT NULL — value pending Q-007 |
+| `amount` | NUMERIC(19,4) | NOT NULL — what was owed |
+| `captured_amount` | NUMERIC(19,4) | NOT NULL DEFAULT 0 |
+| `refunded_amount` | NUMERIC(19,4) | NOT NULL DEFAULT 0 |
+| `provider_reference` | VARCHAR(100) | NULL — the PayPal order or capture id |
+| `idempotency_key` | VARCHAR(100) | NOT NULL, UNIQUE |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- UNIQUE `(order_id)` — an order cannot acquire a second payment record
+- UNIQUE `(idempotency_key)` — **the anti-double-charge guarantee**
+- CHECK `(captured_amount <= amount)`
+- CHECK `(refunded_amount <= captured_amount)`
+- INDEX `(customer_id, created_at DESC)`
+- INDEX `(status)` — the reconciliation queue
+
+### payment_transactions
+
+An append-only ledger of every interaction with the provider. `payments` holds the current
+state; this holds how it got there.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `payment_id` | UUID | NOT NULL, **FK** → `payments.id` ON DELETE **RESTRICT** |
+| `type` | VARCHAR(20) | NOT NULL — AUTHORIZE / CAPTURE / REFUND / VOID / WEBHOOK |
+| `status` | VARCHAR(20) | NOT NULL — SUCCESS / FAILED / PENDING |
+| `amount` | NUMERIC(19,4) | NOT NULL |
+| `provider_reference` | VARCHAR(100) | NULL — the provider's id for this interaction |
+| `provider_response` | JSONB | NULL — the raw payload, kept as dispute evidence |
+| `error_code` | VARCHAR(50) | NULL |
+| `error_message` | VARCHAR(500) | NULL |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(payment_id, created_at)`
+- UNIQUE `(provider_reference, type)` WHERE `provider_reference IS NOT NULL` — webhook
+  idempotency; PayPal retries webhooks, and this makes a replay a no-op
+- Append-only: no `updated_at` (documented exception)
+
+### Three things that protect the money
+
+**`ON DELETE RESTRICT`, never CASCADE.** Every other child table in this project cascades from
+its parent. Financial records do not. Deleting a payment that has transactions must fail, loudly
+— a cascade here would erase the evidence of a charge.
+
+**`UNIQUE (idempotency_key)`** stops double-charging. The client generates the key before
+submitting; a retried request carries the same key, and the duplicate insert fails rather than
+charging twice. Network timeouts during payment are common and this is the only reliable defence.
+
+**`provider_response JSONB`** keeps the raw provider payload. When a customer disputes a charge
+in six months, the exact response PayPal sent is the evidence. Parsed columns lose whatever you
+did not think to parse.
+
+```mermaid
+erDiagram
+    PAYMENT_METHODS ||--o{ PAYMENTS : used_by
+    PAYMENTS ||--o{ PAYMENT_TRANSACTIONS : records
+    PAYMENT_METHODS {
+        varchar code PK
+        varchar name
+        boolean requires_online_capture
+    }
+    PAYMENTS {
+        uuid id PK
+        uuid order_id UK "no FK - order-service"
+        varchar method_code FK
+        varchar status
+        numeric amount
+        varchar idempotency_key UK
+    }
+    PAYMENT_TRANSACTIONS {
+        uuid id PK
+        uuid payment_id FK "RESTRICT"
+        varchar type
+        numeric amount
+        jsonb provider_response
+    }
+```
+
+---
+
+## Schema — notification-service (MongoDB)
+
+The only non-relational schema in the project. MongoDB stores documents in collections, so there
+are no columns, constraints, or foreign keys — the shape is enforced by the application.
+
+### notifications (collection)
+
+```json
+{
+  "_id": "UUID",
+  "customerId": "UUID",
+  "channel": "EMAIL | IN_APP",
+  "type": "ORDER_CONFIRMED | PAYMENT_FAILED | ORDER_SHIPPED | ...",
+  "status": "PENDING | SENT | FAILED",
+  "recipient": { "email": "...", "name": "..." },
+  "payload": { },
+  "renderedSubject": "...",
+  "renderedBody": "...",
+  "attempts": 0,
+  "lastError": null,
+  "sourceEventId": "UUID",
+  "createdAt": "ISODate",
+  "sentAt": "ISODate"
+}
+```
+
+`payload` is the part that varies: an order confirmation carries line items and a total, a
+shipping notice carries a tracking number, a payment failure carries a reason. Nothing joins
+against it.
+
+**Indexes**
+
+| Index | Purpose |
+|---|---|
+| `{ customerId: 1, createdAt: -1 }` | The customer's notification list |
+| `{ status: 1, createdAt: 1 }` | The retry worker scans PENDING and FAILED |
+| `{ sourceEventId: 1 }` **unique** | Idempotency under at-least-once Kafka delivery |
+
+`sourceEventId` is the same pattern used by `inventory_transactions`: the Kafka event id is
+recorded, and a redelivered event fails the unique index instead of sending a second email.
+
+**This service only consumes.** It has no outbox and publishes nothing.
+
+### An honest note on the engine choice
+
+This is the weakest MongoDB justification in the project. PostgreSQL with a JSONB `payload`
+column would serve equally well, and would mean one fewer datastore to run and back up.
+
+MongoDB is used here because the requirements call for it and this is the workload that suits it
+best — varied document shapes, write-heavy, no joins, no transactions across records. The
+reasoning is recorded so the choice is understood as deliberate rather than assumed. If the
+stack were ever simplified, this is the first service to move.
+
+---
+
+## Coverage
+
+All 33 tables from TASK-006 are now specified across eleven services.
+
+| Service | Engine | Tables |
+|---|---|---|
+| `api-gateway` | — | 0 |
+| `address-service` | PostgreSQL | 4 |
+| `customer-auth-service` | PostgreSQL | 3 |
+| `customer-service` | PostgreSQL | 3 |
+| `internal-identity-service` | PostgreSQL | 7 |
+| `catalog-service` | PostgreSQL + JSONB | 7 |
+| `inventory-service` | PostgreSQL | 4 |
+| `cart-service` | Redis + PostgreSQL | 4 |
+| `order-service` | PostgreSQL | 4 |
+| `payment-service` | PostgreSQL | 4 |
+| `notification-service` | MongoDB | 1 |
+
+Counts include each service's own `outbox_events`, which is why they exceed 33.
 
 ---
 
