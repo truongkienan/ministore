@@ -44,12 +44,26 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   wishlists are long-lived and must never expire. Two connection pools in one service is the
   accepted cost.
 
+- **Tokens are validated twice — at the gateway and again in each service** (TASK-007). The
+  gateway rejects bad tokens early and strips forged identity headers; every service then
+  verifies the signature independently and checks the permission its endpoint requires.
+  Network position is not authentication: a call arriving directly, bypassing the gateway,
+  must still fail. Validating against a cached public key costs microseconds and no network
+  call, so the duplication is cheap.
+
+- **The two account domains use separate signing key pairs** (TASK-007), not merely different
+  audience claims. A customer token presented to a dashboard endpoint fails signature
+  verification before any claim is read, so the separation is enforced by cryptography rather
+  than by remembering to check.
+
+- **Service-to-service calls propagate the user's token for user-initiated work, and use a
+  dedicated service token for event-driven and background work** (Q-003, TASK-007). The audit
+  trail always names either a person or a service, never nothing. Unblocks TASK-048.
+
 ## Open, not decided here
 
 - **Optional services.** `review-service`, `shipping-service`, `promotion-service`,
   `search-service`, `configuration-service` are deferred to TASK-003, blocked on Q-001.
   The table above is the baseline, not the final service list. Product reviews are a stated
   functional requirement and currently have no owning service.
-- **Where tokens are validated.** The `api-gateway` row assumes gateway-side validation with
-  claims forwarded downstream. The alternative is each service validating independently.
-  Confirm or revise in TASK-007 — treat it as provisional until then.
+*(Token validation placement was resolved by TASK-007 — see the decision below.)*

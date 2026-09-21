@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Version | v1.5 |
+| Version | v1.6 |
 | Created | 2026-09-19 |
 | Updated | 2026-09-21 |
-| Covers | TASK-005 — ownership map; TASK-006 complete — all 33 tables across eleven services |
+| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens` — 34 tables across eleven services |
 
 ## Ownership
 
@@ -17,7 +17,7 @@ the owner's API or through Kafka events.
 |---|---|---|
 | `api-gateway` | — | Nothing. Owning data would make it a business service. |
 | `customer-auth-service` | PostgreSQL | `customer_credentials`, `refresh_tokens`, `outbox_events` |
-| `internal-identity-service` | PostgreSQL | `internal_users`, `roles`, `permissions`, `internal_user_roles`, `role_permissions`, `audit_logs`, `outbox_events` |
+| `internal-identity-service` | PostgreSQL | `internal_users`, `internal_refresh_tokens`, `roles`, `permissions`, `internal_user_roles`, `role_permissions`, `audit_logs`, `outbox_events` |
 | `customer-service` | PostgreSQL | `customers`, `customer_addresses`, `outbox_events` |
 | `address-service` | PostgreSQL | `countries`, `provinces`, `districts`, `wards` |
 | `catalog-service` | PostgreSQL | `categories`, `products`, `product_categories`, `units`, `product_images`, `product_variants`, `outbox_events` |
@@ -27,11 +27,12 @@ the owner's API or through Kafka events.
 | `payment-service` | PostgreSQL | `payments`, `payment_transactions`, `payment_methods`, `outbox_events` |
 | `notification-service` | MongoDB | `notifications` |
 
-All 33 tables from TASK-006 are assigned. No table appears twice.
+All 33 tables from TASK-006 are assigned, plus `internal_refresh_tokens` added by TASK-007 — 34
+in total. No table appears twice.
 
 ## Conventions
 
-Applies to all 33 tables unless a table documents an explicit exception.
+Applies to all 34 tables unless a table documents an explicit exception.
 
 **Primary keys — hybrid.**
 
@@ -351,6 +352,29 @@ self-service registration, so there is no reason to split them.
 
 - INDEX `(status)` — the dashboard user list filters on it
 
+### internal_refresh_tokens
+
+Added by TASK-007. Mirrors `refresh_tokens` on the customer side so a dashboard session can be
+revoked immediately rather than surviving until its access token expires.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `internal_user_id` | UUID | NOT NULL, **FK** → `internal_users.id` ON DELETE CASCADE |
+| `token_hash` | VARCHAR(255) | NOT NULL, UNIQUE — SHA-256 of the token, never the token |
+| `expires_at` | TIMESTAMPTZ | NOT NULL — 12 hours, shorter than the customer's 30 days |
+| `revoked_at` | TIMESTAMPTZ | NULL |
+| `replaced_by` | UUID | NULL, **FK** → `internal_refresh_tokens.id` — rotation chain |
+| `user_agent` | VARCHAR(255) | |
+| `ip_address` | INET | |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(internal_user_id)` — list or revoke an employee's sessions
+- INDEX `(expires_at)` — expiry sweep
+
+Unlike the customer table, this one cascades from `internal_users`: a deleted employee should
+lose every session immediately.
+
 ### roles
 
 | Column | Type | Notes |
@@ -501,13 +525,15 @@ erDiagram
     }
 ```
 
-### Open question raised by this pass
+### Resolved — internal refresh tokens
 
-The approved 33-table list has no refresh-token table for internal users, while the customer
-side has `refresh_tokens`. If dashboard sessions use the same JWT-plus-refresh strategy, this
-service needs an equivalent store; if the dashboard uses short-lived tokens with re-login, it
-does not. TASK-007 settles the token strategy — no table is added here until it does, because
-adding a 34th table would deviate from the list TASK-006 approved.
+This pass originally raised an open question: the approved 33-table list had no refresh-token
+store for internal users, while the customer side had one.
+
+**TASK-007 settled it.** Dashboard sessions use the same short-access-token plus rotating
+refresh strategy as the storefront, so `internal_refresh_tokens` is added above. The table count
+is therefore 34, not the 33 TASK-006 approved — recorded in the Change Log against TASK-006 and
+TASK-007.
 
 ---
 
@@ -1155,7 +1181,8 @@ stack were ever simplified, this is the first service to move.
 
 ## Coverage
 
-All 33 tables from TASK-006 are now specified across eleven services.
+All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from TASK-007 — 34
+across eleven services.
 
 | Service | Engine | Tables |
 |---|---|---|
@@ -1163,7 +1190,7 @@ All 33 tables from TASK-006 are now specified across eleven services.
 | `address-service` | PostgreSQL | 4 |
 | `customer-auth-service` | PostgreSQL | 3 |
 | `customer-service` | PostgreSQL | 3 |
-| `internal-identity-service` | PostgreSQL | 7 |
+| `internal-identity-service` | PostgreSQL | 8 |
 | `catalog-service` | PostgreSQL + JSONB | 7 |
 | `inventory-service` | PostgreSQL | 4 |
 | `cart-service` | Redis + PostgreSQL | 4 |
@@ -1171,7 +1198,7 @@ All 33 tables from TASK-006 are now specified across eleven services.
 | `payment-service` | PostgreSQL | 4 |
 | `notification-service` | MongoDB | 1 |
 
-Counts include each service's own `outbox_events`, which is why they exceed 33.
+Counts include each service's own `outbox_events`, which is why they exceed 34.
 
 ---
 
