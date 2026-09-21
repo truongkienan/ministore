@@ -83,7 +83,7 @@ how they communicate, and how they are secured.
   - Description: explicitly accept, defer, or reject `review-service`, `shipping-service`, `promotion-service`, `search-service`, `configuration-service`, recording the reason for each. Product reviews/ratings are a stated functional requirement, so decide whether they get their own service or live inside catalog.
   - Dependencies: TASK-002
   - Expected result: one decision record per optional service with accepted / deferred status.
-  - Status: Blocked — see Q-001
+  - Status: Done (2026-09-22)
 
 - **TASK-004 — Define the service communication matrix**
   - Description: for each service pair specify REST vs gRPC vs Kafka and justify it. Document the rule: REST for client-facing APIs, gRPC for internal synchronous request/response on hot paths (cart to catalog price lookup, order to inventory stock check), Kafka for state-change notification and anything tolerant of eventual consistency.
@@ -1452,3 +1452,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-15 | v1.0 | Initial task list created from `implementation_plan.md`; 195 tasks across Phases 0-20; 8 blocking questions raised (Q-001 to Q-008). | TASK-001 - TASK-195 |
 | 2026-09-19 | v1.1 | UPDATE to TASK-002: Q-004 resolved in favour of a dedicated `address-service`, making eleven baseline services rather than ten. Q-005 resolved as PostgreSQL + JSONB; Q-006 as Redis carts with PostgreSQL wishlists. TASK-051 is resolved by the same decision and is no longer blocked. | TASK-002, TASK-005, TASK-051, Q-004, Q-005, Q-006 |
 | 2026-09-21 | v1.2 | UPDATE to TASK-006: TASK-007 adds `internal_refresh_tokens` to `internal-identity-service`, making 34 tables rather than the 33 originally approved. Q-003 resolved — user token propagated for user-initiated calls, dedicated service token for event-driven and background work; TASK-048 unblocked. Token validation confirmed at the gateway and again in each service. | TASK-006, TASK-007, TASK-048, Q-003 |
+| 2026-09-22 | v1.3 | UPDATE to TASK-006: TASK-003 resolves Q-001 — reviews are accepted into `catalog-service` rather than a dedicated `review-service`, adding `product_reviews` plus denormalized `average_rating` and `review_count` on `products`, making 35 tables. Search stays in `catalog-service` on PostgreSQL full-text; `search-service`, `shipping-service` and `promotion-service` deferred with reversal triggers; `configuration-service` rejected. | TASK-003, TASK-006, Q-001 |

@@ -5,7 +5,7 @@
 | Version | v1.6 |
 | Created | 2026-09-19 |
 | Updated | 2026-09-21 |
-| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens` — 34 tables across eleven services |
+| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens`; TASK-003 adds `product_reviews` — 35 tables across eleven services |
 
 ## Ownership
 
@@ -20,19 +20,19 @@ the owner's API or through Kafka events.
 | `internal-identity-service` | PostgreSQL | `internal_users`, `internal_refresh_tokens`, `roles`, `permissions`, `internal_user_roles`, `role_permissions`, `audit_logs`, `outbox_events` |
 | `customer-service` | PostgreSQL | `customers`, `customer_addresses`, `outbox_events` |
 | `address-service` | PostgreSQL | `countries`, `provinces`, `districts`, `wards` |
-| `catalog-service` | PostgreSQL | `categories`, `products`, `product_categories`, `units`, `product_images`, `product_variants`, `outbox_events` |
+| `catalog-service` | PostgreSQL | `categories`, `products`, `product_categories`, `units`, `product_images`, `product_variants`, `product_reviews`, `outbox_events` |
 | `inventory-service` | PostgreSQL | `inventories`, `inventory_transactions`, `warehouses`, `outbox_events` |
 | `cart-service` | Redis **and** PostgreSQL | Redis: `carts`, `cart_items` — PostgreSQL: `wishlists`, `wishlist_items` |
 | `order-service` | PostgreSQL | `orders`, `order_items`, `order_status_history`, `outbox_events` |
 | `payment-service` | PostgreSQL | `payments`, `payment_transactions`, `payment_methods`, `outbox_events` |
 | `notification-service` | MongoDB | `notifications` |
 
-All 33 tables from TASK-006 are assigned, plus `internal_refresh_tokens` added by TASK-007 — 34
-in total. No table appears twice.
+All 33 tables from TASK-006 are assigned, plus `internal_refresh_tokens` added by TASK-007 and
+`product_reviews` added by TASK-003 — 35 in total. No table appears twice.
 
 ## Conventions
 
-Applies to all 34 tables unless a table documents an explicit exception.
+Applies to all 35 tables unless a table documents an explicit exception.
 
 **Primary keys — hybrid.**
 
@@ -532,8 +532,8 @@ store for internal users, while the customer side had one.
 
 **TASK-007 settled it.** Dashboard sessions use the same short-access-token plus rotating
 refresh strategy as the storefront, so `internal_refresh_tokens` is added above. The table count
-is therefore 34, not the 33 TASK-006 approved — recorded in the Change Log against TASK-006 and
-TASK-007.
+went from the 33 TASK-006 approved to 34 at that point — recorded in the Change Log against
+TASK-006 and TASK-007. It has since reached 35; see the Ownership section for the current total.
 
 ---
 
@@ -580,6 +580,8 @@ Reference data, so it uses its natural code per the Conventions section.
 | `unit_code` | VARCHAR(10) | NOT NULL, **FK** → `units.code` |
 | `status` | VARCHAR(20) | NOT NULL — DRAFT / ACTIVE / ARCHIVED |
 | `search_vector` | TSVECTOR | GENERATED from name + description, STORED |
+| `average_rating` | NUMERIC(2,1) | NOT NULL DEFAULT 0.0 — denormalized from `product_reviews` |
+| `review_count` | INT | NOT NULL DEFAULT 0 — denormalized |
 | `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
 
 - INDEX `(status)`
@@ -634,6 +636,40 @@ Reference data, so it uses its natural code per the Conventions section.
 
 - INDEX `(product_id, display_order)`
 - UNIQUE `(product_id) WHERE is_primary`
+
+### product_reviews
+
+Added by TASK-003. Reviews live in `catalog-service` rather than a dedicated `review-service` —
+a review is never shown apart from the product it describes.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID | **PK** (v7) |
+| `product_id` | UUID | NOT NULL, **FK** → `products.id` ON DELETE CASCADE |
+| `customer_id` | UUID | NOT NULL — **cross-service, no FK** |
+| `customer_name` | VARCHAR(150) | NOT NULL — **snapshot**, so the review survives account deletion |
+| `order_id` | UUID | NULL — **cross-service, no FK**; present means a verified purchase |
+| `rating` | SMALLINT | NOT NULL, CHECK between 1 and 5 |
+| `title` | VARCHAR(150) | |
+| `body` | TEXT | |
+| `status` | VARCHAR(20) | NOT NULL — PENDING / PUBLISHED / REJECTED |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- INDEX `(product_id, status, created_at DESC)` — the product page lists published reviews newest first
+- UNIQUE `(product_id, customer_id)` — one review per customer per product
+- INDEX `(status)` — the moderation queue
+
+**Why `customer_name` is snapshotted:** there is no foreign key to `customers`, and a deleted
+account must not erase a published review or leave it attributed to nobody. Same reasoning as
+`audit_logs.actor_username`.
+
+**Why `average_rating` and `review_count` are denormalized onto `products`:** a listing page
+shows stars for twenty products at once. Computing them would mean an aggregate over
+`product_reviews` per row on every page load. Both columns are recalculated whenever a review is
+published or removed — a derived value stored because it is read constantly and changes rarely.
+
+`status` exists because customer-generated content reaching a public page unmoderated is a
+liability. PENDING is the default.
 
 ```mermaid
 erDiagram
@@ -1181,8 +1217,8 @@ stack were ever simplified, this is the first service to move.
 
 ## Coverage
 
-All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from TASK-007 — 34
-across eleven services.
+All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from TASK-007 and
+`product_reviews` from TASK-003 — 35 across eleven services.
 
 | Service | Engine | Tables |
 |---|---|---|
@@ -1191,14 +1227,14 @@ across eleven services.
 | `customer-auth-service` | PostgreSQL | 3 |
 | `customer-service` | PostgreSQL | 3 |
 | `internal-identity-service` | PostgreSQL | 8 |
-| `catalog-service` | PostgreSQL + JSONB | 7 |
+| `catalog-service` | PostgreSQL + JSONB | 8 |
 | `inventory-service` | PostgreSQL | 4 |
 | `cart-service` | Redis + PostgreSQL | 4 |
 | `order-service` | PostgreSQL | 4 |
 | `payment-service` | PostgreSQL | 4 |
 | `notification-service` | MongoDB | 1 |
 
-Counts include each service's own `outbox_events`, which is why they exceed 34.
+Counts include each service's own `outbox_events`, which is why they exceed 35.
 
 ---
 
