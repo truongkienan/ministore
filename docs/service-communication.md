@@ -84,8 +84,9 @@ Everywhere else internal, REST is enough — the call is rare, or nobody is wait
 | `order-service` | `OrderConfirmed`, `OrderCancelled`, `OrderShipped`, `OrderDelivered` | `notification-service`; `OrderCancelled` also releases stock in `inventory-service` |
 | `payment-service` | `PaymentSucceeded`, `PaymentFailed` | `order-service` (transition status), `notification-service` |
 
-Topic names, payload schemas, consumer groups, partition keys, retry policy, and dead-letter
-handling are specified in TASK-008. This table fixes only *who talks to whom, and how*.
+This table fixes only *who talks to whom, and how*. Topic names, payload schemas, consumer
+groups, partition keys, ordering guarantees, retry policy, dead-letter topics, and the
+idempotency mechanism are specified in `kafka-events.md` (TASK-008).
 
 ## Reads are synchronous, writes are asynchronous
 
