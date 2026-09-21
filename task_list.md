@@ -101,7 +101,7 @@ how they communicate, and how they are secured.
   - Description: for every table required (customers, customer_addresses, internal_users, roles, permissions, internal_user_roles, role_permissions, categories, products, product_categories, units, product_images, product_variants, inventories, inventory_transactions, warehouses, carts, cart_items, wishlists, wishlist_items, orders, order_items, order_status_history, payments, payment_transactions, payment_methods, countries, provinces, districts, wards, notifications, audit_logs, outbox_events) specify purpose, important columns, primary key, foreign keys, indexes, unique constraints, relationships, owning service, and engine choice. Do not create tables no requirement needs.
   - Dependencies: TASK-005
   - Expected result: `docs/database-design.md` complete, with an ERD per service.
-  - Status: In progress — Pass 3 of 5 done (address, customer-auth, customer, internal-identity, catalog, inventory)
+  - Status: Done (2026-09-21)
 
 - **TASK-007 — Design authentication and authorization architecture**
   - Description: specify the two fully separate account domains (customer vs internal), JWT claim structure, distinct issuer/audience per domain so a customer token can never open a dashboard API, access and refresh token lifetimes, refresh rotation, password hashing with BCrypt, where tokens are validated (gateway vs service), and how service-to-service calls authenticate.
