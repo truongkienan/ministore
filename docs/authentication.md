@@ -279,7 +279,8 @@ reaches the audience check.
 ## Consequences for other documents
 
 - **`internal_refresh_tokens` is added** to `internal-identity-service`, mirroring the customer
-  side. This makes 34 tables rather than the 33 approved in TASK-006, recorded in the Change Log.
+  side. This took the count from the 33 approved in TASK-006 to 34, recorded in the Change Log.
+  It has since reached 35; `database-design.md` holds the current total.
 - **Token validation placement is now decided** — `architecture.md` and
   `service-communication.md` no longer mark it provisional.
 - **Q-003 is resolved**, unblocking TASK-048.
