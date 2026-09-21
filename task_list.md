@@ -89,7 +89,7 @@ how they communicate, and how they are secured.
   - Description: for each service pair specify REST vs gRPC vs Kafka and justify it. Document the rule: REST for client-facing APIs, gRPC for internal synchronous request/response on hot paths (cart to catalog price lookup, order to inventory stock check), Kafka for state-change notification and anything tolerant of eventual consistency.
   - Dependencies: TASK-002
   - Expected result: `docs/service-communication.md` with a matrix table and a justification per edge.
-  - Status: Not started
+  - Status: In progress
 
 - **TASK-005 — Define database ownership map**
   - Description: assign every table/collection to exactly one owning service and choose PostgreSQL or MongoDB per store with reasoning. Enforce the rule that no service reads another service's database.

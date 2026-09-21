@@ -1,0 +1,168 @@
+# MiniStore — Service Communication
+
+| Field | Value |
+|---|---|
+| Version | v1.0 |
+| Created | 2026-09-21 |
+| Covers | TASK-004 — service communication matrix |
+
+## The rule
+
+Every edge in this system uses one of three mechanisms, chosen by asking two questions:
+*is a human waiting for the answer?* and *does the caller need the result to proceed?*
+
+| Mechanism | Use when | Cost of choosing it |
+|---|---|---|
+| **REST** | A client is calling in, or an internal call is infrequent and not latency-critical | Verbose on the wire; no schema enforcement |
+| **gRPC** | An internal synchronous call sits on a hot path where latency matters | Protobuf schemas, code generation, no curl or browser for debugging |
+| **Kafka** | A state change happened and other services need to know, but the caller must not wait | Eventual consistency; every consumer must be idempotent |
+
+**Default to REST.** gRPC and Kafka each need a reason.
+
+## Matrix
+
+### Client edges — REST
+
+| From | To | Mechanism | Purpose |
+|---|---|---|---|
+| Angular client app | `api-gateway` | REST / HTTPS | All storefront traffic |
+| Angular dashboard app | `api-gateway` | REST / HTTPS | All internal traffic |
+
+Browsers speak HTTP. gRPC-Web would need a proxy and buys nothing here.
+
+### Gateway edges — REST
+
+| From | To | Mechanism | Purpose |
+|---|---|---|---|
+| `api-gateway` | `customer-auth-service` | REST | Customer register, login, logout, refresh |
+| `api-gateway` | `internal-identity-service` | REST | Employee login; role, permission, and assignment management |
+| `api-gateway` | every business service | REST | Route the request, forward validated claims |
+
+The gateway validates the JWT **locally** using the issuer's public key, refreshed periodically
+from a JWKS endpoint. It does not call an auth service per request — that would put a network
+hop in front of every single API call. *(Provisional: TASK-007 confirms where validation happens.)*
+
+**Dashboard permission checks do not call `internal-identity-service` either.** The employee's
+effective permissions are resolved once at login, carried in the token, and cached in Redis
+(TASK-009). The join across `internal_user_roles` → `role_permissions` → `permissions` runs on
+login and on any role change, not on every protected request. Revoking a role invalidates the
+cache entry so the change takes effect before the token expires.
+
+The two identity services never talk to each other. That is the point of two separate account
+domains — they share no table, no token audience, and no call path.
+
+### Internal synchronous — gRPC
+
+Two edges only. Both sit on the checkout critical path, where a customer is waiting.
+
+| From | To | Purpose | Why gRPC |
+|---|---|---|---|
+| `cart-service` | `catalog-service` | Price and product detail lookup | Called on every cart render; the cart stores only `variant_id` and quantity, so price must be fetched live. Latency is visible to the customer. |
+| `order-service` | `inventory-service` | Stock availability check | Called during checkout validation. Must answer before the order is accepted. |
+
+Everywhere else internal, REST is enough — the call is rare, or nobody is waiting on it.
+
+### Internal synchronous — REST
+
+| From | To | Purpose | Why not gRPC |
+|---|---|---|---|
+| `customer-service` | `address-service` | Validate `ward_code` when an address is saved | Addresses are written rarely. Not a hot path. |
+| `order-service` | `customer-service` | Fetch the resolved address to snapshot at checkout | Once per order, not per page view. |
+| `order-service` | `cart-service` | Read the cart contents at checkout | Once per order. |
+
+### Asynchronous — Kafka
+
+| Producer | Event | Consumers |
+|---|---|---|
+| `customer-auth-service` | `CustomerRegistered` | `customer-service` (create profile), `notification-service` (welcome email) |
+| `catalog-service` | `ProductCreated`, `ProductUpdated` | `inventory-service` (create stock rows for new variants) |
+| `inventory-service` | `InventoryReserved`, `InventoryReservationFailed`, `InventoryUpdated` | `order-service` (advance or fail the order) |
+| `order-service` | `OrderCreated` | `inventory-service` (reserve stock), `payment-service` (create the payment record) |
+| `order-service` | `OrderConfirmed`, `OrderCancelled`, `OrderShipped`, `OrderDelivered` | `notification-service`; `OrderCancelled` also releases stock in `inventory-service` |
+| `payment-service` | `PaymentSucceeded`, `PaymentFailed` | `order-service` (transition status), `notification-service` |
+
+Topic names, payload schemas, consumer groups, partition keys, retry policy, and dead-letter
+handling are specified in TASK-008. This table fixes only *who talks to whom, and how*.
+
+## Reads are synchronous, writes are asynchronous
+
+`order-service` touches `inventory-service` twice during checkout, by two different mechanisms.
+This looks inconsistent and is deliberate:
+
+| Step | Mechanism | Why |
+|---|---|---|
+| **Check** — "are 3kg available?" | gRPC | Read-only. The customer is waiting and needs an immediate answer before the order is accepted. |
+| **Reserve** — "hold 3kg for order X" | Kafka (`OrderCreated` → `InventoryReserved` / `InventoryReservationFailed`) | A write that participates in the checkout saga. It must be retryable, idempotent, and recoverable if `inventory-service` is briefly down. |
+
+A synchronous reservation would couple order acceptance to inventory's uptime and leave no
+record to retry if the call timed out mid-write. The check gives fast feedback; the reservation
+gives durability. The `UNIQUE (reference_type, reference_id, type)` constraint on
+`inventory_transactions` is what makes the asynchronous half safe under at-least-once delivery.
+
+## Aggregation happens at the gateway
+
+The shop page shows price and stock together, and they live in different services.
+
+```
+Angular  ──→  GET /api/shop/products
+                    │
+              api-gateway
+                    ├──→  catalog-service    (name, price, images)
+                    └──→  inventory-service  (available quantity)
+                    │
+              one merged response
+```
+
+The frontend makes one request. The two-service split stays invisible to it, and no client
+reimplements the merge. This is the TASK-005 rule — no service reads another's database — being
+satisfied in the API layer instead of in SQL.
+
+## Edges that deliberately do not exist
+
+Absent edges carry as much design intent as present ones.
+
+- **No service reads another service's database.** Ever. Not for reports, not for joins.
+- **`inventory-service` never calls `catalog-service`.** It holds `variant_id` and quantities;
+  it has no need for names or prices.
+- **`order-service` never calls `catalog-service` after placement.** Everything it needs was
+  snapshotted into `order_items` at checkout.
+- **`notification-service` calls nobody.** It is a pure Kafka consumer. Everything it needs
+  arrives in the event payload.
+- **`payment-service` never writes to `order-service`.** It publishes `PaymentSucceeded` and
+  lets `order-service` decide what that means, keeping the money boundary one-directional.
+
+```mermaid
+flowchart LR
+    CLIENT[Angular client] -->|REST| GW[api-gateway]
+    DASH[Angular dashboard] -->|REST| GW
+    GW -->|REST| CAT[catalog-service]
+    GW -->|REST| INV[inventory-service]
+    GW -->|REST| CART[cart-service]
+    GW -->|REST| ORD[order-service]
+    GW -->|REST| PAY[payment-service]
+    CART -->|gRPC| CAT
+    ORD -->|gRPC| INV
+    CUS[customer-service] -->|REST| ADDR[address-service]
+    ORD -->|REST| CUS
+    ORD -->|REST| CART
+    AUTH[customer-auth-service] -.->|CustomerRegistered| CUS
+    CAT -.->|ProductCreated| INV
+    ORD -.->|OrderCreated| INV
+    ORD -.->|OrderCreated| PAY
+    INV -.->|InventoryReserved| ORD
+    PAY -.->|PaymentSucceeded| ORD
+    ORD -.->|OrderConfirmed| NOTIF[notification-service]
+    PAY -.->|PaymentFailed| NOTIF
+```
+
+Solid lines are synchronous; dotted lines are Kafka events.
+
+## Open, not decided here
+
+- **Where tokens are validated.** This document assumes gateway-side validation with claims
+  forwarded downstream. TASK-007 confirms or revises it.
+- **How service-to-service calls authenticate** (Q-003). The gRPC and REST edges above carry
+  no authentication scheme yet — propagated user token, dedicated service token, or
+  network-level trust. TASK-048 depends on the answer.
+- **Service discovery** (Q-002). Every edge above assumes services can resolve each other by
+  name. Whether that is Docker Compose DNS, Kubernetes DNS, or Eureka is decided in TASK-033.
