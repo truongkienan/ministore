@@ -107,7 +107,7 @@ how they communicate, and how they are secured.
   - Description: specify the two fully separate account domains (customer vs internal), JWT claim structure, distinct issuer/audience per domain so a customer token can never open a dashboard API, access and refresh token lifetimes, refresh rotation, password hashing with BCrypt, where tokens are validated (gateway vs service), and how service-to-service calls authenticate.
   - Dependencies: TASK-002
   - Expected result: `docs/authentication.md` with sequence diagrams for register, login, refresh, logout, and a permission-protected dashboard call.
-  - Status: Not started
+  - Status: Done (2026-09-21)
 
 - **TASK-008 — Define the Kafka event catalog**
   - Description: list topics, producers, consumers, consumer groups, payload schemas, partition keys and ordering guarantees, retry policy, dead-letter topics, and the idempotency mechanism. Baseline events: CustomerRegistered, ProductCreated, ProductUpdated, InventoryUpdated, InventoryReserved, InventoryReservationFailed, OrderCreated, OrderConfirmed, OrderCancelled, PaymentSucceeded, PaymentFailed, OrderShipped, OrderDelivered.
@@ -1451,3 +1451,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 |---|---|---|---|
 | 2026-09-15 | v1.0 | Initial task list created from `implementation_plan.md`; 195 tasks across Phases 0-20; 8 blocking questions raised (Q-001 to Q-008). | TASK-001 - TASK-195 |
 | 2026-09-19 | v1.1 | UPDATE to TASK-002: Q-004 resolved in favour of a dedicated `address-service`, making eleven baseline services rather than ten. Q-005 resolved as PostgreSQL + JSONB; Q-006 as Redis carts with PostgreSQL wishlists. TASK-051 is resolved by the same decision and is no longer blocked. | TASK-002, TASK-005, TASK-051, Q-004, Q-005, Q-006 |
+| 2026-09-21 | v1.2 | UPDATE to TASK-006: TASK-007 adds `internal_refresh_tokens` to `internal-identity-service`, making 34 tables rather than the 33 originally approved. Q-003 resolved — user token propagated for user-initiated calls, dedicated service token for event-driven and background work; TASK-048 unblocked. Token validation confirmed at the gateway and again in each service. | TASK-006, TASK-007, TASK-048, Q-003 |
