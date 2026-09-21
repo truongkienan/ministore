@@ -17,7 +17,7 @@ the owner's API or through Kafka events.
 |---|---|---|
 | `api-gateway` | — | Nothing. Owning data would make it a business service. |
 | `customer-auth-service` | PostgreSQL | `customer_credentials`, `refresh_tokens`, `outbox_events` |
-| `internal-identity-service` | PostgreSQL | `internal_users`, `internal_refresh_tokens`, `roles`, `permissions`, `internal_user_roles`, `role_permissions`, `audit_logs`, `outbox_events` |
+| `internal-identity-service` | PostgreSQL | `internal_users`, `internal_refresh_tokens`, `roles`, `permissions`, `internal_user_roles`, `role_permissions`, `audit_logs` |
 | `customer-service` | PostgreSQL | `customers`, `customer_addresses`, `outbox_events` |
 | `address-service` | PostgreSQL | `countries`, `provinces`, `districts`, `wards` |
 | `catalog-service` | PostgreSQL | `categories`, `products`, `product_categories`, `units`, `product_images`, `product_variants`, `product_reviews`, `outbox_events` |
@@ -75,8 +75,11 @@ Each publishing service owns its own `outbox_events` table **inside its own data
 outbox pattern works by writing the business row and the event in a single local transaction.
 A shared outbox database would reintroduce the dual-write problem the pattern exists to solve.
 
-`address-service` and `notification-service` have no outbox: the first is read-mostly
-reference data, the second only consumes events.
+`address-service`, `notification-service` and `internal-identity-service` have no outbox. The
+first is read-mostly reference data, the second only consumes events, and the third publishes
+nothing: employee dismissal is handled by revoking refresh tokens, and no other service needs to
+know about role changes. An outbox table there would be a table no requirement needs, which
+TASK-006 explicitly forbids. Removed by TASK-011.
 
 ## Consequence of a separate address-service (Q-004)
 

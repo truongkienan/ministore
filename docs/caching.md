@@ -35,7 +35,7 @@ ever share an instance, and `SCAN` with a prefix can inspect or purge one servic
 | Key | Contents | TTL | Invalidated by |
 |---|---|---|---|
 | `catalog:product:{slug}` | Product detail with variants and images | 1 h | `ProductUpdated` |
-| `catalog:category:tree` | Full category tree for the nav menu | 6 h | TTL only — see the gap below |
+| `catalog:category:tree` | Full category tree for the nav menu | 6 h | Direct eviction on category write — see below |
 | `catalog:listing:{categorySlug}:{page}:{sort}` | One page of a product listing | 15 min | `ProductCreated`, `ProductUpdated` |
 | `address:provinces:{countryCode}` | Province list for the checkout dropdown | 30 d | Manual — reference data |
 | `address:districts:{provinceCode}` | District list | 30 d | Manual |
@@ -60,6 +60,7 @@ the reason `authentication.md` can put permissions in the token at all.
 | `ProductCreated` | `DEL` the listing keys for its categories |
 | Role assigned or revoked | `DEL authz:perms:{internalUserId}` |
 | Role's permissions changed | `DEL authz:perms:*` for every holder of that role |
+| Category written (not an event) | `DEL catalog:category:tree` directly — see the section below |
 
 The TTL is not redundant. If a consumer is down when the event passes, or a code path forgets to
 evict, the TTL bounds how long the staleness can last. Events give correctness; TTLs give
@@ -116,21 +117,24 @@ The one token-related thing Redis may hold is the optional `jti` denylist descri
 `authentication.md` — short-lived entries whose TTL equals the access token's remaining
 lifetime, used only if immediate revocation is ever required. It is not enabled by default.
 
-## Known gap — category tree invalidation
+## Category tree — direct eviction, not an event
 
-`catalog:category:tree` is marked TTL-only above because **no category event exists**.
-`kafka-events.md` defines `ProductCreated` and `ProductUpdated`, but nothing is published when a
-category is created, renamed, or reordered. A dashboard user renaming a category would see the
-old name in the storefront nav for up to six hours.
+`catalog:category:tree` is invalidated by `catalog-service` deleting the key directly when it
+writes a category, after the database commit. Not by a Kafka event.
 
-Two ways to close it, both deferred to TASK-011:
+This is the one place where the event-driven rule above does **not** apply, and the reason is
+worth stating plainly. Every other invalidation trigger corresponds to an event that already
+exists for another purpose — `inventory-service` consumes `ProductUpdated` whether or not a
+cache is involved. A category event would have exactly one consumer: the service that produced
+it. Publishing to Kafka so you can consume your own message and delete your own key is ceremony,
+not architecture.
 
-1. Add `CategoryCreated` / `CategoryUpdated` to `product-events`, keyed by category id
-2. Have the dashboard's category-write endpoint evict the key directly, accepting that the
-   eviction is not event-driven and will not reach a second cache instance
+Redis is shared across `catalog-service` replicas, so a single `DEL` from the writing instance
+reaches every reader. The multi-instance concern that would justify an event does not arise.
 
-Option 1 is consistent with everything else here. It is recorded rather than adopted, because
-adding an event changes the TASK-008 catalog.
+*(An earlier draft of this document leaned toward adding `CategoryCreated` / `CategoryUpdated`
+to `product-events` for consistency. TASK-011 rejected that: surface consistency is not worth a
+producer with no independent reader.)*
 
 ## Open, not decided here
 

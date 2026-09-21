@@ -131,7 +131,7 @@ how they communicate, and how they are secured.
   - Description: consolidate TASK-002 to TASK-010 into `docs/` and review for contradictions before coding starts.
   - Dependencies: TASK-002, TASK-003, TASK-004, TASK-005, TASK-006, TASK-007, TASK-008, TASK-009, TASK-010
   - Expected result: complete, self-consistent `docs/` folder; the plan is clear enough for implementation to begin.
-  - Status: Not started
+  - Status: Done (2026-09-22)
 
 ---
 
@@ -386,7 +386,7 @@ with roles and permissions; a customer token is rejected by every dashboard API.
   - Description: decide and implement how internal calls authenticate (propagated user token vs a service token vs network-level trust), and document the trade-offs.
   - Dependencies: TASK-047
   - Expected result: an internal endpoint rejects an unauthenticated direct call that bypasses the gateway.
-  - Status: Blocked — see Q-003
+  - Status: Not started
 
 - **TASK-049 — Audit logging for administrative operations**
   - Description: record actor, action, target, timestamp, IP, and outcome for sensitive internal operations (login, role/permission changes, product and price changes, order status overrides); decide the owning service and store.
@@ -509,7 +509,7 @@ reference it.
   - Description: choose and implement search. Recommendation to justify: start with PostgreSQL full-text search (no extra infrastructure, adequate at this catalogue size) and introduce a dedicated search-service with Elasticsearch only if relevance, typo tolerance, or faceting demand it.
   - Dependencies: TASK-065
   - Expected result: keyword search returns relevant products at acceptable latency; the decision and its reversal trigger are documented.
-  - Status: Blocked — see Q-001
+  - Status: Not started
 
 - **TASK-067 — Redis caching for catalog reads**
   - Description: cache product detail and the category tree per the caching document, with invalidation driven by product and category change events.
@@ -1453,3 +1453,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-19 | v1.1 | UPDATE to TASK-002: Q-004 resolved in favour of a dedicated `address-service`, making eleven baseline services rather than ten. Q-005 resolved as PostgreSQL + JSONB; Q-006 as Redis carts with PostgreSQL wishlists. TASK-051 is resolved by the same decision and is no longer blocked. | TASK-002, TASK-005, TASK-051, Q-004, Q-005, Q-006 |
 | 2026-09-21 | v1.2 | UPDATE to TASK-006: TASK-007 adds `internal_refresh_tokens` to `internal-identity-service`, making 34 tables rather than the 33 originally approved. Q-003 resolved — user token propagated for user-initiated calls, dedicated service token for event-driven and background work; TASK-048 unblocked. Token validation confirmed at the gateway and again in each service. | TASK-006, TASK-007, TASK-048, Q-003 |
 | 2026-09-22 | v1.3 | UPDATE to TASK-006: TASK-003 resolves Q-001 — reviews are accepted into `catalog-service` rather than a dedicated `review-service`, adding `product_reviews` plus denormalized `average_rating` and `review_count` on `products`, making 35 tables. Search stays in `catalog-service` on PostgreSQL full-text; `search-service`, `shipping-service` and `promotion-service` deferred with reversal triggers; `configuration-service` rejected. | TASK-003, TASK-006, Q-001 |
+| 2026-09-22 | v1.4 | UPDATE to TASK-006: TASK-011 removes `outbox_events` from `internal-identity-service` — it publishes no event, and TASK-006 forbids tables no requirement needs. Table total unchanged at 35 since `outbox_events` is shared. Stale `Blocked` statuses corrected on TASK-048 (Q-003 resolved) and TASK-066 (Q-001 resolved). Category tree cache invalidated by direct eviction rather than a new event. Phase 0 complete. | TASK-006, TASK-011, TASK-048, TASK-066 |

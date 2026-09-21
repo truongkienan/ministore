@@ -146,12 +146,10 @@ Every service that publishes events: `customer-auth-service`, `customer-service`
 Not `address-service` (read-mostly reference data, publishes nothing) and not
 `notification-service` (consumes only).
 
-**Unresolved:** `database-design.md` also gives `internal-identity-service` an `outbox_events`
-table, but `kafka-events.md` assigns it no topic and no event — it currently publishes nothing.
-TASK-006 says not to create tables no requirement needs, so either the table should be removed
-or an internal event stream (`InternalUserCreated`, `RoleAssigned`) should be defined for audit
-purposes. Flagged for TASK-011, which reviews the document set for exactly this kind of
-contradiction.
+**Resolved by TASK-011.** `internal-identity-service` previously appeared as an outbox owner in
+`database-design.md` while `kafka-events.md` assigned it no topic and no event. The table has
+been removed: employee dismissal is handled by revoking refresh tokens, and no other service
+needs to know about role changes, so there was nothing to publish.
 
 The outbox exists to solve **dual write**. Without it, a service must change its database and
 publish to Kafka as two separate operations, and a crash between them leaves state changed with
