@@ -40,7 +40,10 @@ Browsers speak HTTP. gRPC-Web would need a proxy and buys nothing here.
 
 The gateway validates the JWT **locally** using the issuer's public key, refreshed periodically
 from a JWKS endpoint. It does not call an auth service per request — that would put a network
-hop in front of every single API call. *(Provisional: TASK-007 confirms where validation happens.)*
+hop in front of every single API call.
+
+TASK-007 confirmed this and added a second layer: **each service validates the token again**,
+independently, because network position is not authentication. See `authentication.md`.
 
 **Dashboard permission checks do not call `internal-identity-service` either.** The employee's
 effective permissions are resolved once at login, carried in the token, and cached in Redis
@@ -159,10 +162,10 @@ Solid lines are synchronous; dotted lines are Kafka events.
 
 ## Open, not decided here
 
-- **Where tokens are validated.** This document assumes gateway-side validation with claims
-  forwarded downstream. TASK-007 confirms or revises it.
-- **How service-to-service calls authenticate** (Q-003). The gRPC and REST edges above carry
-  no authentication scheme yet — propagated user token, dedicated service token, or
-  network-level trust. TASK-048 depends on the answer.
 - **Service discovery** (Q-002). Every edge above assumes services can resolve each other by
   name. Whether that is Docker Compose DNS, Kubernetes DNS, or Eureka is decided in TASK-033.
+
+Two items previously listed here were resolved by TASK-007 and now live in `authentication.md`:
+token validation happens at the gateway *and* again in each service, and service-to-service
+calls propagate the user's token for user-initiated work while using a dedicated service token
+for event-driven and background work (Q-003).
