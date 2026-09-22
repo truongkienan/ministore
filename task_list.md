@@ -229,7 +229,7 @@ how they communicate, and how they are secured.
   - Description: write the root `README.md` (what the project is, how to run it) plus titled-but-empty docs files: architecture, database-design, api-design, kafka-events, service-communication, authentication, caching, distributed-transactions, local-development, docker, kubernetes, testing, deployment.
   - Dependencies: TASK-021
   - Expected result: documentation skeleton committed and linked from the README.
-  - Status: Not started
+  - Status: Done (2026-09-22)
 
 ---
 
