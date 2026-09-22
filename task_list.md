@@ -256,7 +256,7 @@ api-gateway starts and answers a health check.
   - Description: add Redis with persistence configured and a password from the environment.
   - Dependencies: TASK-026
   - Expected result: container healthy; `redis-cli PING` returns PONG; RedisInsight connects.
-  - Status: Not started
+  - Status: Done (2026-09-23)
 
 - **TASK-029 — Compose service: Kafka**
   - Description: add Kafka in KRaft mode (no ZooKeeper) with correct internal/external listeners so both containers and host-run services can connect.
@@ -1462,3 +1462,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-22 | v1.4 | UPDATE to TASK-006: TASK-011 removes `outbox_events` from `internal-identity-service` — it publishes no event, and TASK-006 forbids tables no requirement needs. Table total unchanged at 35 since `outbox_events` is shared. Stale `Blocked` statuses corrected on TASK-048 (Q-003 resolved) and TASK-066 (Q-001 resolved). Category tree cache invalidated by direct eviction rather than a new event. Phase 0 complete. | TASK-006, TASK-011, TASK-048, TASK-066 |
 | 2026-09-22 | v1.5 | NEW TASK-196 and UPDATE to TASK-006, TASK-008, TASK-009: currency becomes a per-product attribute set on the dashboard rather than a single store-wide setting. `product_variants` gains `currency`; the Redis cart gains `currency` and refuses mixed-currency items; `ProductCreated` / `ProductUpdated` carry currency per variant; listing cache keys gain `{currency}`. No conversion or exchange rates — PayPal settles one currency per transaction. Answers the currency half of Q-007. | TASK-196, TASK-006, TASK-008, TASK-009, Q-007 |
 | 2026-09-22 | v1.6 | UPDATE to TASK-019, TASK-020, TASK-021: monorepo adopted and recorded in `docs/architecture.md`. TASK-020 was completed ahead of sequence on 2026-09-15 — the repository was initialized, `.gitignore` added, and the `main` plus `feature/*` strategy adopted before Phase 2 was formally reached. Folder skeleton created per TASK-021 using `deploy/k8s` and `deploy/nginx` as specified. CLARIFICATION to TASK-025: the `docs/` files are complete Phase 0 documents, not the titled-but-empty stubs the task anticipated; only the root `README.md` remains outstanding. | TASK-019, TASK-020, TASK-021, TASK-025 |
+| 2026-09-23 | v1.7 | CLARIFICATION to TASK-028: implemented as two Redis instances rather than one, per the Q-006 decision recorded in `docs/caching.md`. `redis-cache` runs `allkeys-lru` with no persistence; `redis-state` runs `noeviction` with AOF `appendfsync everysec`. `maxmemory-policy` is per-instance, so a single Redis could not serve both. Also resolves the persistence question left open in `caching.md`. | TASK-028, TASK-009, Q-006 |
