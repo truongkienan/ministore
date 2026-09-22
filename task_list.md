@@ -250,7 +250,7 @@ api-gateway starts and answers a health check.
   - Description: add MongoDB with a named volume and root credentials supplied through environment variables.
   - Dependencies: TASK-026
   - Expected result: container healthy; MongoDB Compass connects.
-  - Status: Not started
+  - Status: Done (2026-09-23)
 
 - **TASK-028 — Compose service: Redis**
   - Description: add Redis with persistence configured and a password from the environment.
