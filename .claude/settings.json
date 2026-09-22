@@ -11,8 +11,7 @@
       "Bash(docker ps *)"
     ],
     "deny": [
-      "Edit(implementation_plan.md)",
-      "Edit(task_list.md)"
+      "Edit(implementation_plan.md)"
     ]
   }
 }
