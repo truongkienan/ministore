@@ -193,19 +193,19 @@ how they communicate, and how they are secured.
   - Description: compare one repository holding all services against one repository per service. For a solo/learning project a mono-repo is recommended (atomic cross-service changes, a single docker-compose, simpler onboarding); record the trade-off either way.
   - Dependencies: TASK-002
   - Expected result: decision recorded in `docs/architecture.md`.
-  - Status: Not started
+  - Status: Done (2026-09-22)
 
 - **TASK-020 — Initialize the Git repository**
   - Description: run `git init` at `F:\Projects\ministore`, add a `.gitignore` covering `target/`, `node_modules/`, `dist/`, `.idea/`, `.env`, and local secrets; define the branch strategy (`main` plus `feature/*`) and the commit message convention.
   - Dependencies: TASK-017, TASK-019
   - Expected result: repository initialized; the first commit contains only planning files and `.gitignore`.
-  - Status: Not started
+  - Status: Done (2026-09-15) — completed ahead of order; see Change Log
 
 - **TASK-021 — Create the root folder structure**
   - Description: create `services/` (one folder per microservice), `frontend/client`, `frontend/dashboard`, `infra/` (docker-compose and init scripts), `deploy/k8s`, `deploy/nginx`, and `docs/`. Leave `template/` untouched as the reference source.
   - Dependencies: TASK-020
   - Expected result: folder skeleton committed; `template/` unmodified.
-  - Status: Not started
+    - Status: Done (2026-09-22)
 
 - **TASK-022 — Set up the Maven build**
   - Description: create a parent aggregator POM pinning Java 17, the Spring Boot BOM, and the Spring Cloud BOM so every service inherits consistent versions; add the Maven wrapper.
@@ -1461,3 +1461,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-22 | v1.3 | UPDATE to TASK-006: TASK-003 resolves Q-001 — reviews are accepted into `catalog-service` rather than a dedicated `review-service`, adding `product_reviews` plus denormalized `average_rating` and `review_count` on `products`, making 35 tables. Search stays in `catalog-service` on PostgreSQL full-text; `search-service`, `shipping-service` and `promotion-service` deferred with reversal triggers; `configuration-service` rejected. | TASK-003, TASK-006, Q-001 |
 | 2026-09-22 | v1.4 | UPDATE to TASK-006: TASK-011 removes `outbox_events` from `internal-identity-service` — it publishes no event, and TASK-006 forbids tables no requirement needs. Table total unchanged at 35 since `outbox_events` is shared. Stale `Blocked` statuses corrected on TASK-048 (Q-003 resolved) and TASK-066 (Q-001 resolved). Category tree cache invalidated by direct eviction rather than a new event. Phase 0 complete. | TASK-006, TASK-011, TASK-048, TASK-066 |
 | 2026-09-22 | v1.5 | NEW TASK-196 and UPDATE to TASK-006, TASK-008, TASK-009: currency becomes a per-product attribute set on the dashboard rather than a single store-wide setting. `product_variants` gains `currency`; the Redis cart gains `currency` and refuses mixed-currency items; `ProductCreated` / `ProductUpdated` carry currency per variant; listing cache keys gain `{currency}`. No conversion or exchange rates — PayPal settles one currency per transaction. Answers the currency half of Q-007. | TASK-196, TASK-006, TASK-008, TASK-009, Q-007 |
+| 2026-09-22 | v1.6 | UPDATE to TASK-019, TASK-020, TASK-021: monorepo adopted and recorded in `docs/architecture.md`. TASK-020 was completed ahead of sequence on 2026-09-15 — the repository was initialized, `.gitignore` added, and the `main` plus `feature/*` strategy adopted before Phase 2 was formally reached. Folder skeleton created per TASK-021 using `deploy/k8s` and `deploy/nginx` as specified. CLARIFICATION to TASK-025: the `docs/` files are complete Phase 0 documents, not the titled-but-empty stubs the task anticipated; only the root `README.md` remains outstanding. | TASK-019, TASK-020, TASK-021, TASK-025 |
