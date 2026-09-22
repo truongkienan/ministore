@@ -45,6 +45,10 @@ same order share a partition and stay ordered.
 **Checkout is an orchestrated saga** run by `order-service`. Stock is reserved before payment,
 held 15 minutes, and released by compensation or timeout.
 
+**Price carries its own currency.** Each product variant is priced in its own ISO 4217 currency,
+set on the dashboard. A cart adopts the currency of its first item and refuses anything priced
+differently, so no conversion ever happens and no exchange-rate machinery exists.
+
 ## Decisions and where they live
 
 | Decision | Recorded in |
@@ -59,6 +63,7 @@ held 15 minutes, and released by compensation or timeout.
 | Reads synchronous, writes asynchronous | service-communication.md |
 | Orchestration for checkout, choreography for registration | distributed-transactions.md |
 | Event-driven invalidation with a TTL safety net | caching.md |
+| Per-product currency; one currency per cart (TASK-196) | architecture.md, database-design.md |
 
 ## Contradictions found and fixed by this review
 
@@ -76,11 +81,12 @@ Two questions remain. Neither blocks Phase 0, and each is recorded against the t
 | Question | Blocks | Needed by |
 |---|---|---|
 | **Q-002** — Eureka and Spring Cloud Config, or Docker Compose DNS plus Kubernetes DNS and ConfigMaps? | TASK-033 | Phase 3 |
-| **Q-007** — PayPal sandbox credentials, and the store's currency | TASK-104 | Phase 10 |
+| **Q-007** — PayPal sandbox credentials | TASK-104 | Phase 10 |
 | **Q-008** — datastores in-cluster or managed | TASK-173 | Phase 17 |
 
-Q-007 has a wider reach than its single blocked task suggests: `currency` appears in `orders`,
-`payments`, and three Kafka payloads, all carrying `VND` as a placeholder.
+Q-007's currency half is answered by TASK-196: currency is a per-product attribute set on the
+dashboard, not a single store-wide setting. What remains of Q-007 is the sandbox credentials,
+plus confirming which currencies PayPal will actually settle for this account.
 
 Smaller items are recorded in each document's own "Open, not decided here" section — key
 rotation cadence, email verification enforcement, the reservation timeout value, partial

@@ -36,12 +36,15 @@ ever share an instance, and `SCAN` with a prefix can inspect or purge one servic
 |---|---|---|---|
 | `catalog:product:{slug}` | Product detail with variants and images | 1 h | `ProductUpdated` |
 | `catalog:category:tree` | Full category tree for the nav menu | 6 h | Direct eviction on category write — see below |
-| `catalog:listing:{categorySlug}:{page}:{sort}` | One page of a product listing | 15 min | `ProductCreated`, `ProductUpdated` |
+| `catalog:listing:{categorySlug}:{currency}:{page}:{sort}` | One page of a product listing | 15 min | `ProductCreated`, `ProductUpdated` |
 | `address:provinces:{countryCode}` | Province list for the checkout dropdown | 30 d | Manual — reference data |
 | `address:districts:{provinceCode}` | District list | 30 d | Manual |
 | `address:wards:{districtCode}` | Ward list | 30 d | Manual |
 | `authz:perms:{internalUserId}` | Effective permission set | 15 min | Role or grant change |
 | `authz:jwks:{issuer}` | Issuer public keys | 10 min | Key rotation |
+
+The listing key carries `{currency}` because the storefront shows one currency at a time
+(TASK-196). Without it, a shopper browsing in USD could be served a cached page of VND products.
 
 The address hierarchy gets a 30-day TTL because administrative boundaries change roughly never,
 and a stale ward name for a day is harmless — the code is what matters and it does not change.

@@ -1390,6 +1390,12 @@ and puts everything in CI.
   - Expected result: a retrospective section with a prioritized follow-up backlog.
   - Status: Not started
 
+- **TASK-196 — Per-product currency with single-currency carts**
+  - Description: add `currency` to `product_variants` so the dashboard sets a currency per product; enforce that all variants of one product share it; add `currency` to the Redis cart and refuse items priced in a different currency; carry per-variant currency in `ProductCreated` / `ProductUpdated`; add `{currency}` to listing cache keys. No conversion and no exchange rates — a cart, order and payment each hold exactly one currency.
+  - Dependencies: TASK-006, TASK-008, TASK-009
+  - Expected result: currency selectable per product on the dashboard; a cart refuses mixed currencies; `orders.currency` and `payments.currency` inherit from the cart.
+  - Status: Done (2026-09-22) — design only; implementation lands in Phase 6 and Phase 8
+  
 ---
 
 ## Open Questions (blocking decisions)
@@ -1454,3 +1460,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-21 | v1.2 | UPDATE to TASK-006: TASK-007 adds `internal_refresh_tokens` to `internal-identity-service`, making 34 tables rather than the 33 originally approved. Q-003 resolved — user token propagated for user-initiated calls, dedicated service token for event-driven and background work; TASK-048 unblocked. Token validation confirmed at the gateway and again in each service. | TASK-006, TASK-007, TASK-048, Q-003 |
 | 2026-09-22 | v1.3 | UPDATE to TASK-006: TASK-003 resolves Q-001 — reviews are accepted into `catalog-service` rather than a dedicated `review-service`, adding `product_reviews` plus denormalized `average_rating` and `review_count` on `products`, making 35 tables. Search stays in `catalog-service` on PostgreSQL full-text; `search-service`, `shipping-service` and `promotion-service` deferred with reversal triggers; `configuration-service` rejected. | TASK-003, TASK-006, Q-001 |
 | 2026-09-22 | v1.4 | UPDATE to TASK-006: TASK-011 removes `outbox_events` from `internal-identity-service` — it publishes no event, and TASK-006 forbids tables no requirement needs. Table total unchanged at 35 since `outbox_events` is shared. Stale `Blocked` statuses corrected on TASK-048 (Q-003 resolved) and TASK-066 (Q-001 resolved). Category tree cache invalidated by direct eviction rather than a new event. Phase 0 complete. | TASK-006, TASK-011, TASK-048, TASK-066 |
+| 2026-09-22 | v1.5 | NEW TASK-196 and UPDATE to TASK-006, TASK-008, TASK-009: currency becomes a per-product attribute set on the dashboard rather than a single store-wide setting. `product_variants` gains `currency`; the Redis cart gains `currency` and refuses mixed-currency items; `ProductCreated` / `ProductUpdated` carry currency per variant; listing cache keys gain `{currency}`. No conversion or exchange rates — PayPal settles one currency per transaction. Answers the currency half of Q-007. | TASK-196, TASK-006, TASK-008, TASK-009, Q-007 |

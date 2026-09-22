@@ -60,6 +60,20 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   dedicated service token for event-driven and background work** (Q-003, TASK-007). The audit
   trail always names either a person or a service, never nothing. Unblocks TASK-048.
 
+- **Price carries its own currency; a cart holds exactly one** (TASK-196). Each variant stores
+  `currency` alongside `price`, so the dashboard can price one product in VND and another in
+  USD. A cart adopts the currency of its first item and refuses any variant priced differently.
+
+  The alternative — converting at checkout — would require an `exchange_rates` table, a rate
+  source, a policy for which rate applies at which moment, and the rate snapshotted onto every
+  order so past invoices stay reproducible. None of that is needed, because **no conversion ever
+  happens.** PayPal settles one currency per transaction, so a mixed cart could never have
+  become a single payment regardless.
+
+  Accepted cost: a customer wanting products from two currency groups must place two orders.
+  Reversal trigger: that becoming a common complaint, or a market requiring true multi-currency
+  checkout.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for
