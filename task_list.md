@@ -244,7 +244,7 @@ api-gateway starts and answers a health check.
   - Description: add PostgreSQL to `infra/docker-compose.yml` with a named volume and an init script that creates one separate database per owning service (a shared instance for local development, separate logical databases to preserve data ownership).
   - Dependencies: TASK-021, TASK-014
   - Expected result: container healthy; each service database exists and is reachable from DBeaver.
-  - Status: Not started
+    - Status: Done (2026-09-22)
 
 - **TASK-027 — Compose service: MongoDB**
   - Description: add MongoDB with a named volume and root credentials supplied through environment variables.
