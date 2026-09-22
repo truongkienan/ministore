@@ -74,6 +74,22 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   Reversal trigger: that becoming a common complaint, or a market requiring true multi-currency
   checkout.
 
+- **Monorepo: one repository holds every service, both Angular apps, and the documentation**
+  (TASK-019). Fourteen repositories would mean fourteen clones and a coordinated pair of pull
+  requests for every cross-service change — and in early development nearly every change is
+  cross-service. Adding `currency` to `ProductCreated` touched the producer and its consumer at
+  once; in a monorepo that is one branch and one review, and the two cannot merge out of step.
+
+  Multi-repo solves an organisational problem — independent team ownership, per-service access
+  control, independent deploy cadence — that does not exist with one developer. The design
+  documents also describe all eleven services at once, so in a split they would belong to none
+  of them.
+
+  Accepted cost: no per-service access control, and the clone grows with everything. Reversal
+  trigger: separate teams owning separate services, or a service needing an independent release
+  cadence. `git filter-repo` extracts a folder with its history if that day comes, which is far
+  easier than merging fourteen repositories back together.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for
