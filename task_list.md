@@ -217,7 +217,7 @@ how they communicate, and how they are secured.
   - Description: create a `common` module holding the standard error-response DTO, base exception types, the `@RestControllerAdvice` handler, a correlation-ID filter, and JWT parsing helpers. Deliberately keep business entities out of it so services are not coupled through a shared domain model.
   - Dependencies: TASK-022
   - Expected result: `common` builds and is importable; a documented rule on what may and may not live in it.
-  - Status: In progress
+    - Status: Done (2026-09-22)
 
 - **TASK-024 — Establish code style and naming conventions**
   - Description: add `.editorconfig` and a formatter config; fix naming conventions for packages (`com.ministore.<service>`), REST paths, database tables, and Kafka topics.
