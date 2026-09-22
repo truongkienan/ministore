@@ -211,7 +211,7 @@ how they communicate, and how they are secured.
   - Description: create a parent aggregator POM pinning Java 17, the Spring Boot BOM, and the Spring Cloud BOM so every service inherits consistent versions; add the Maven wrapper.
   - Dependencies: TASK-021
   - Expected result: `mvnw -v` works and `mvnw clean install` succeeds on the empty aggregator.
-  - Status: Not started
+  - Status: Done (2026-09-22)
 
 - **TASK-023 — Create the shared common library**
   - Description: create a `common` module holding the standard error-response DTO, base exception types, the `@RestControllerAdvice` handler, a correlation-ID filter, and JWT parsing helpers. Deliberately keep business entities out of it so services are not coupled through a shared domain model.
