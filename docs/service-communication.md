@@ -108,7 +108,7 @@ gives durability. The `UNIQUE (reference_type, reference_id, type)` constraint o
 The shop page shows price and stock together, and they live in different services.
 
 ```
-Angular  ──→  GET /api/shop/products
+Angular  ──→  GET /api/v1/shop/products
                     │
               api-gateway
                     ├──→  catalog-service    (name, price, images)
