@@ -1,0 +1,35 @@
+# EditorConfig — https://editorconfig.org
+# IntelliJ, VS Code and most editors read this natively, so formatting
+# is consistent regardless of who opens the project.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+max_line_length = 120
+
+[*.java]
+indent_size = 4
+ij_java_class_count_to_use_import_on_demand = 999
+ij_java_names_count_to_use_import_on_demand = 999
+ij_java_imports_layout = *, |, javax.**, java.**, |, $*
+
+[*.{xml,yml,yaml,json}]
+indent_size = 2
+
+[*.{ts,js,html,scss,css}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+max_line_length = off
+
+[*.{cmd,bat}]
+end_of_line = crlf
+
+[Makefile]
+indent_style = tab

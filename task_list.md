@@ -223,7 +223,7 @@ how they communicate, and how they are secured.
   - Description: add `.editorconfig` and a formatter config; fix naming conventions for packages (`com.ministore.<service>`), REST paths, database tables, and Kafka topics.
   - Dependencies: TASK-022
   - Expected result: `docs/coding-conventions.md`; the IDE formats consistently.
-  - Status: Not started
+      - Status: Done (2026-09-22)
 
 - **TASK-025 — Create README and documentation skeleton**
   - Description: write the root `README.md` (what the project is, how to run it) plus titled-but-empty docs files: architecture, database-design, api-design, kafka-events, service-communication, authentication, caching, distributed-transactions, local-development, docker, kubernetes, testing, deployment.
