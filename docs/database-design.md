@@ -603,6 +603,7 @@ Reference data, so it uses its natural code per the Conventions section.
 | `sku` | VARCHAR(64) | NOT NULL, UNIQUE |
 | `name` | VARCHAR(150) | e.g. `1kg bag` |
 | `price` | NUMERIC(19,4) | NOT NULL |
+| `currency` | CHAR(3) | NOT NULL — ISO 4217, e.g. `VND`, `USD` |
 | `compare_at_price` | NUMERIC(19,4) | NULL — the struck-through price in the template |
 | `attributes` | JSONB | NOT NULL DEFAULT `'{}'` — `{"weight":"1kg"}` |
 | `is_default` | BOOLEAN | NOT NULL DEFAULT false |
@@ -612,6 +613,12 @@ Reference data, so it uses its natural code per the Conventions section.
 - GIN INDEX `(attributes)` — the Q-005 decision made concrete: filter by attribute without a
   schema migration every time a new one appears
 - UNIQUE `(product_id) WHERE is_default` — exactly one default variant per product
+- INDEX `(currency)` — the storefront filters to a single currency
+
+**All variants of one product must share a currency.** A product page offering a 1kg bag in VND
+and a 500g bag in USD is not a pricing model, it is a bug. No single-table constraint can
+express this, so `catalog-service` enforces it on write and rejects a variant whose currency
+differs from its siblings.
 
 ### product_categories
 
@@ -848,6 +855,7 @@ There are no columns here. Redis needs a key layout, a value shape, and an expir
 | Field | Value |
 |---|---|
 | `item:{variantId}` | quantity, as an integer string |
+| `currency` | ISO 4217 code of every item in this cart |
 | `created_at` | ISO-8601 UTC |
 | `updated_at` | ISO-8601 UTC |
 
@@ -860,6 +868,15 @@ would buy nothing and cost a round-trip.
 the cart would go stale silently, and the customer would see one number and be charged another.
 This is the `architecture.md` rule that `cart-service` re-validates rather than trusting stale
 copies.
+
+**A cart holds exactly one currency.** The `currency` field is set by the first item added.
+Adding a variant priced in a different currency is refused — `cart-service` compares the
+variant's currency against the cart's and returns a conflict the storefront turns into "clear
+your cart to switch currency?". An empty cart has no currency and accepts anything.
+
+This is the whole reason multi-currency works here without an `exchange_rates` table, a rate
+source, or rounding disputes: **no conversion ever happens.** PayPal charges one currency per
+transaction, so a mixed cart could not become one payment anyway.
 
 **Expiry is a sliding window.** Every write re-applies `EXPIRE`, so an active cart never dies
 and an abandoned one clears itself. No cleanup job exists or is needed.
@@ -942,7 +959,7 @@ customer saw at checkout is copied into the order and never read from another se
 | `customer_name` | VARCHAR(150) | NOT NULL — **snapshot** |
 | `status` | VARCHAR(30) | NOT NULL — PENDING / CONFIRMED / PAID / SHIPPED / DELIVERED / CANCELLED |
 | `payment_method` | VARCHAR(20) | NOT NULL — PAYPAL / COD |
-| `currency` | CHAR(3) | NOT NULL — value pending Q-007 |
+| `currency` | CHAR(3) | NOT NULL — inherited from the cart; every line shares it |
 | `subtotal_amount` | NUMERIC(19,4) | NOT NULL |
 | `shipping_amount` | NUMERIC(19,4) | NOT NULL DEFAULT 0 |
 | `discount_amount` | NUMERIC(19,4) | NOT NULL DEFAULT 0 |
@@ -1083,7 +1100,7 @@ One row per order — the current financial state of that order.
 | `customer_id` | UUID | NOT NULL — **cross-service, no FK** |
 | `method_code` | VARCHAR(20) | NOT NULL, **FK** → `payment_methods.code` |
 | `status` | VARCHAR(30) | NOT NULL — PENDING / AUTHORIZED / CAPTURED / FAILED / REFUNDED / CANCELLED |
-| `currency` | CHAR(3) | NOT NULL — value pending Q-007 |
+| `currency` | CHAR(3) | NOT NULL — always equals the order's currency |
 | `amount` | NUMERIC(19,4) | NOT NULL — what was owed |
 | `captured_amount` | NUMERIC(19,4) | NOT NULL DEFAULT 0 |
 | `refunded_amount` | NUMERIC(19,4) | NOT NULL DEFAULT 0 |

@@ -88,8 +88,8 @@ Consumed by `customer-service` to create the profile row with the same id, and b
   "unitCode": "kg",
   "status": "ACTIVE",
   "variants": [
-    { "variantId": "7c2a...", "sku": "TOM-1KG", "price": "45000.0000", "isDefault": true },
-    { "variantId": "8d3b...", "sku": "TOM-500G", "price": "25000.0000", "isDefault": false }
+    { "variantId": "7c2a...", "sku": "TOM-1KG", "price": "45000.0000", "currency": "VND", "isDefault": true },
+    { "variantId": "8d3b...", "sku": "TOM-500G", "price": "25000.0000", "currency": "VND", "isDefault": false }
   ]
 }
 ```
@@ -108,7 +108,7 @@ stock.
   "unitCode": "kg",
   "status": "ARCHIVED",
   "variants": [
-    { "variantId": "7c2a...", "sku": "TOM-1KG", "price": "48000.0000", "isDefault": true }
+    { "variantId": "7c2a...", "sku": "TOM-1KG", "price": "48000.0000", "currency": "VND", "isDefault": true }
   ]
 }
 ```
@@ -290,6 +290,12 @@ order status itself — the money boundary stays one-directional.
 **Amounts are strings.** JSON numbers are IEEE-754 doubles and cannot represent decimal money
 exactly. Every amount is serialised as a decimal string and parsed into `BigDecimal`.
 
+**Currency travels with the price, never separately.** On `product-events` it sits on each
+variant, because different products may be priced in different currencies. On `order-events` and
+`payment-events` it sits once on the envelope's payload root, because a cart — and therefore an
+order and its payment — holds exactly one currency. An amount without its currency is not a
+quantity of money; anywhere the two could drift apart, they are kept together.
+
 ## Consumer groups
 
 One group per service-and-topic pair, named `{service}.{topic}`.
@@ -394,8 +400,6 @@ precisely why the table above exists.
 
 ## Open, not decided here
 
-- **Currency** appears in `OrderCreated`, `PaymentSucceeded`, and `PaymentFailed` with `VND` as a
-  placeholder. Q-007 confirms the real value.
 - **Saga orchestration vs choreography.** This catalog fixes which events exist and who consumes
   them; whether the checkout flow is coordinated by an orchestrator or emerges from choreography
   is TASK-010.
