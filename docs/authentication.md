@@ -168,7 +168,7 @@ sequenceDiagram
     participant K as Kafka
     participant P as customer-service
     participant N as notification-service
-    C->>G: POST /auth/register
+    C->>G: POST /api/v1/auth/register
     G->>A: forward
     A->>A: check email unique
     A->>A: BCrypt hash, cost 12
@@ -190,7 +190,7 @@ sequenceDiagram
     participant C as Angular client
     participant G as api-gateway
     participant A as customer-auth-service
-    C->>G: POST /auth/login
+    C->>G: POST /api/v1/auth/login
     G->>A: forward
     A->>A: load credentials by email
     A->>A: reject if locked_until is in the future
@@ -216,7 +216,7 @@ distinguishing them tells an attacker which accounts exist.
 sequenceDiagram
     participant C as Angular client
     participant A as customer-auth-service
-    C->>A: POST /auth/refresh (cookie)
+    C->>A: POST /api/v1/auth/refresh (cookie)
     A->>A: SHA-256 the presented token, look it up
     alt not found or expired
         A-->>C: 401, re-login required
@@ -240,7 +240,7 @@ presented again means it was stolen — the legitimate client would already hold
 sequenceDiagram
     participant C as Angular client
     participant A as customer-auth-service
-    C->>A: POST /auth/logout
+    C->>A: POST /api/v1/auth/logout
     A->>A: revoked_at = now on the refresh token
     A-->>C: 204 + clear cookie
 ```
@@ -258,7 +258,7 @@ sequenceDiagram
     participant D as Angular dashboard
     participant G as api-gateway
     participant S as catalog-service
-    D->>G: GET /api/admin/products (Bearer)
+    D->>G: GET /api/v1/admin/products (Bearer)
     G->>G: verify signature vs INTERNAL JWKS
     G->>G: verify exp, iss, aud = ministore-dashboard
     G->>G: strip any client X-User-* headers
