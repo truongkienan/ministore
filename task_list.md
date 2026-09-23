@@ -326,7 +326,7 @@ with roles and permissions; a customer token is rejected by every dashboard API.
   - Description: implement `POST /auth/customers/register` with bean validation on the request DTO, duplicate-email handling, BCrypt password hashing, and a `CustomerRegistered` event for customer-service to build the profile.
   - Dependencies: TASK-037
   - Expected result: valid input creates an account; a duplicate email returns 409 with the standard error body.
-  - Status: Not started
+  - Status: In progress
 
 - **TASK-039 — Customer login and JWT issuance**
   - Description: implement `POST /auth/customers/login` returning an access token and a refresh token, with claims carrying subject, issuer, audience `customer`, and expiry.
