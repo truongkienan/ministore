@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Shared logging for every MiniStore service.
+
+  Spring Boot picks this up from the classpath, so a service gets it simply by
+  depending on common. A service may override it by placing its own
+  logback-spring.xml in its own resources.
+-->
+<configuration>
+
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+  <property name="CORRELATION_PATTERN" value="[%X{correlationId:-no-id}]"/>
+
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} %-5level ${CORRELATION_PATTERN} [%thread] %logger{36} - %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <root level="INFO">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+
+  <logger name="com.ministore" level="DEBUG"/>
+
+</configuration>

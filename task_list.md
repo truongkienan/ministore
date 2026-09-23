@@ -292,7 +292,7 @@ api-gateway starts and answers a health check.
   - Description: standardize structured logging, a correlation ID propagated across REST, gRPC, and Kafka calls, and Spring Boot Actuator health and info endpoints on every service template.
   - Dependencies: TASK-023, TASK-032
   - Expected result: a request can be traced across services by correlation ID in the logs.
-  - Status: Not started
+  - Status: Done (2026-09-23)
 
 - **TASK-035 — Verify the infrastructure end to end**
   - Description: write and run a smoke checklist proving connectivity to PostgreSQL, MongoDB, Redis, and Kafka from both a host-run service and a containerized one.

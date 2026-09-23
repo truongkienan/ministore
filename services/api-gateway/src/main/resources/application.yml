@@ -22,6 +22,3 @@ management:
     health:
       show-details: always
 
-logging:
-  pattern:
-    console: "%d{HH:mm:ss.SSS} %-5level [%X{correlationId:-no-id}] %logger{36} - %msg%n"
