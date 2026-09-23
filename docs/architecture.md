@@ -1,10 +1,10 @@
 # MiniStore — Architecture
 | Field | Value |
 |---|---|
-| Version | v1.1 |
+| Version | v1.2 |
 | Created | 2026-09-19 |
-| Updated | 2026-09-20 |
-| Covers | TASK-002 — service decomposition; TASK-005 decisions (Q-004, Q-006) |
+| Updated | 2026-09-23 |
+| Covers | TASK-002 decomposition; decisions from TASK-003, 005, 007, 019, 033, 196 |
 
 ## Services
 
@@ -35,7 +35,7 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
 
 - **A dedicated `address-service` owns the administrative hierarchy** (Q-004, TASK-005).
   Chosen over folding it into `customer-service` so that shipping or order flows can consume
-  it independently later. Accepted cost: `customer_addresses.ward_id` is a cross-service
+  it independently later. Accepted cost: `customer_addresses.ward_code` is a cross-service
   reference with no database-level foreign key; validity is enforced by calling
   `address-service` on write. Baseline service count is therefore eleven, not ten.
 
@@ -89,6 +89,32 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   trigger: separate teams owning separate services, or a service needing an independent release
   cadence. `git filter-repo` extracts a folder with its history if that day comes, which is far
   easier than merging fourteen repositories back together.
+
+- **No service registry and no config server** (Q-002, TASK-033). Services find each other
+  through platform DNS: Docker Compose DNS locally, Kubernetes DNS in production. Configuration
+  arrives as environment variables, sourced from `infra/.env` locally and from ConfigMaps and
+  Secrets in the cluster.
+
+  This is not a deferral — it is what the stack already does. Every internal address in
+  `docker-compose.yml` resolves by service name today, with nothing registering anywhere, and
+  `configuration.md` already fixes environment variables as the configuration mechanism.
+
+  Eureka would add a twelfth service to run, secure, and keep available in order to solve a
+  problem the platform solves for free; behind a Kubernetes Service, `kube-proxy` already load
+  balances across pods. Spring Cloud Config would make every service depend on a config server
+  being reachable at startup — trading a simple failure for a correlated one.
+
+  Accepted cost: no client-side load balancing, no registry UI showing what is up, and no
+  refresh-configuration-without-restart. Reversal triggers: needing per-request load-balancing
+  policy that `kube-proxy` cannot express, running services outside Kubernetes where no DNS is
+  provided, or configuration changes becoming frequent enough that restarting to pick them up
+  is genuinely disruptive.
+  
+    One visible side effect: `spring-cloud-commons` arrives with the gateway starter and
+  contributes a `discoveryComposite` health component that reports
+  `"Discovery Client not initialized"`. The gateway's overall status is still `UP`. This is
+  expected and not a fault — it is an empty slot for a discovery implementation that, by this
+  decision, will stay empty.
 
 ## Optional services — decision record (TASK-003)
 

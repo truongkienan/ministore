@@ -163,8 +163,9 @@ Solid lines are synchronous; dotted lines are Kafka events.
 
 ## Open, not decided here
 
-- **Service discovery** (Q-002). Every edge above assumes services can resolve each other by
-  name. Whether that is Docker Compose DNS, Kubernetes DNS, or Eureka is decided in TASK-033.
+- Nothing remains open in this document. **Service discovery** was resolved by TASK-033:
+  services resolve each other through platform DNS, with no registry. See the decision record
+  in `architecture.md`.
 
 Two items previously listed here were resolved by TASK-007 and now live in `authentication.md`:
 token validation happens at the gateway *and* again in each service, and service-to-service
