@@ -262,7 +262,7 @@ api-gateway starts and answers a health check.
   - Description: add Kafka in KRaft mode (no ZooKeeper) with correct internal/external listeners so both containers and host-run services can connect.
   - Dependencies: TASK-026
   - Expected result: broker healthy; a test topic can be created, produced to, and consumed from.
-  - Status: Not started
+  - Status: Done (2026-09-23)
 
 - **TASK-030 — Compose service: Kafka UI and database admin tools**
   - Description: add Kafka UI (and optionally pgAdmin / mongo-express) as development-only containers for inspecting topics, consumer groups, and lag.

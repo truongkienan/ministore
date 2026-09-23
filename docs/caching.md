@@ -141,7 +141,10 @@ producer with no independent reader.)*
 
 ## Open, not decided here
 
-- **Redis persistence and memory limits.** Whether `redis-state` uses AOF or RDB, and what
-  `maxmemory` each instance gets, belongs with Phase 3 infrastructure.
+- **Redis memory limits and persistence — decided.** `redis-cache` runs `maxmemory 256mb` with
+  `allkeys-lru`; `redis-state` has no memory limit and `noeviction`. TASK-028 settled
+  persistence: `redis-state` uses AOF with `appendfsync everysec`, so a crash loses at most one
+  second of cart edits. `redis-cache` has no persistence at all — its contents are disposable,
+  and skipping it makes restarts instant.
 - **Cache metrics.** Hit rate per key class is what tells you whether a TTL is right. Wiring it
   up belongs with observability work, not the design.
