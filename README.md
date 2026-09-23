@@ -66,6 +66,7 @@ answers which question.
 | [caching.md](docs/caching.md) | What Redis holds, and what must never be cached |
 | [coding-conventions.md](docs/coding-conventions.md) | Naming and formatting rules |
 | [common-module.md](docs/common-module.md) | What may and may not go in the shared module |
+| [configuration.md](docs/configuration.md) | How secrets and config reach each process |
 | [api-design.md](docs/api-design.md) | REST endpoint catalogue |
 | [local-development.md](docs/local-development.md) | Running the stack on your machine |
 | [docker.md](docs/docker.md) | Container builds and Compose |
