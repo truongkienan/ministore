@@ -286,7 +286,7 @@ api-gateway starts and answers a health check.
   - Description: evaluate whether Eureka and Spring Cloud Config are actually needed. Recommendation to justify: skip both initially, using static Compose hostnames locally and Kubernetes DNS + ConfigMaps/Secrets in production; adopt Eureka only if dynamic scaling and client-side load balancing become a real requirement.
   - Dependencies: TASK-032
   - Expected result: decision recorded in `docs/architecture.md`, with the trigger that would reverse it.
-  - Status: Blocked — see Q-002
+  - Status: Done (2026-09-23)
 
 - **TASK-034 — Set up observability baseline**
   - Description: standardize structured logging, a correlation ID propagated across REST, gRPC, and Kafka calls, and Spring Boot Actuator health and info endpoints on every service template.
