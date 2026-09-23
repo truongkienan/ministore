@@ -314,7 +314,7 @@ with roles and permissions; a customer token is rejected by every dashboard API.
   - Description: generate the Spring Boot service owning customer credentials and tokens only (not profile data), with its own PostgreSQL database.
   - Dependencies: TASK-034
   - Expected result: service starts, connects to its database, and reports healthy.
-  - Status: Not started
+  - Status: Done (2026-09-23)
 
 - **TASK-037 — Customer authentication schema and migrations**
   - Description: add Flyway and create the credential tables (customer account id, email unique, password hash, status, email-verified flag, timestamps) plus refresh-token storage; add the unique index on email.
