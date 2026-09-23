@@ -268,7 +268,7 @@ api-gateway starts and answers a health check.
   - Description: add Kafka UI (and optionally pgAdmin / mongo-express) as development-only containers for inspecting topics, consumer groups, and lag.
   - Dependencies: TASK-029
   - Expected result: Kafka UI shows the broker, topics, and consumer groups in a browser.
-  - Status: Not started
+  - Status: Done (2026-09-23)
 
 - **TASK-031 — Externalize configuration and secrets**
   - Description: create `.env` (git-ignored) plus a committed `.env.example`; establish that every credential, URL, and key reaches the application through environment variables or Spring config, never hard-coded.
