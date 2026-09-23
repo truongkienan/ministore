@@ -27,7 +27,7 @@
 
     <modules>
          <module>services/common</module>
-        <!-- <module>services/api-gateway</module> -->
+         <module>services/api-gateway</module>
         <!-- <module>services/customer-auth-service</module> -->
         <!-- <module>services/internal-identity-service</module> -->
         <!-- <module>services/customer-service</module> -->
