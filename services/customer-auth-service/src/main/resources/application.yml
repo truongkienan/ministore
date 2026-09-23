@@ -10,6 +10,11 @@ spring:
     username: ${CUSTOMER_AUTH_DB_USER}
     password: ${CUSTOMER_AUTH_DB_PASSWORD}
 
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
   jpa:
     hibernate:
       ddl-auto: none

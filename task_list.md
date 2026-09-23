@@ -320,7 +320,7 @@ with roles and permissions; a customer token is rejected by every dashboard API.
   - Description: add Flyway and create the credential tables (customer account id, email unique, password hash, status, email-verified flag, timestamps) plus refresh-token storage; add the unique index on email.
   - Dependencies: TASK-036, TASK-006
   - Expected result: migrations run on startup; the schema matches the design document.
-  - Status: Not started
+  - Status: In progress
 
 - **TASK-038 — Customer registration API**
   - Description: implement `POST /auth/customers/register` with bean validation on the request DTO, duplicate-email handling, BCrypt password hashing, and a `CustomerRegistered` event for customer-service to build the profile.
