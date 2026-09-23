@@ -274,7 +274,7 @@ api-gateway starts and answers a health check.
   - Description: create `.env` (git-ignored) plus a committed `.env.example`; establish that every credential, URL, and key reaches the application through environment variables or Spring config, never hard-coded.
   - Dependencies: TASK-026
   - Expected result: no secret appears in any committed file; `.env.example` documents every required variable.
-  - Status: Not started
+    - Status: Done (2026-09-23)
 
 - **TASK-032 — Create the api-gateway skeleton**
   - Description: generate the Spring Cloud Gateway application with routes, timeouts, and CORS configured for the two Angular origins.
