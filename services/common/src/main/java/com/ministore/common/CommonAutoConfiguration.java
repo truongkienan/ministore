@@ -4,6 +4,7 @@ import com.ministore.common.web.CorrelationIdFilter;
 import com.ministore.common.web.GlobalExceptionHandler;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import com.ministore.common.web.CorrelationIdInterceptor;
 
 /**
  * Registers the shared web infrastructure. A service gets all of it by adding
@@ -20,5 +21,10 @@ public class CommonAutoConfiguration {
     @Bean
     public GlobalExceptionHandler globalExceptionHandler() {
         return new GlobalExceptionHandler();
+    }
+
+    @Bean
+    public CorrelationIdInterceptor correlationIdInterceptor() {
+        return new CorrelationIdInterceptor();
     }
 }
