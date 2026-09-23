@@ -67,14 +67,14 @@ answers which question.
 | [coding-conventions.md](docs/coding-conventions.md) | Naming and formatting rules |
 | [common-module.md](docs/common-module.md) | What may and may not go in the shared module |
 | [configuration.md](docs/configuration.md) | How secrets and config reach each process |
-| [api-design.md](docs/api-design.md) | REST endpoint catalogue |
 | [local-development.md](docs/local-development.md) | Running the stack on your machine |
+| [api-design.md](docs/api-design.md) | REST endpoint catalogue |
 | [docker.md](docs/docker.md) | Container builds and Compose |
 | [kubernetes.md](docs/kubernetes.md) | Cluster deployment |
 | [testing.md](docs/testing.md) | Test strategy across all levels |
 | [deployment.md](docs/deployment.md) | Release process |
 
-The last six are placeholders, filled in by their own tasks.
+The last five are placeholders, filled in by their own tasks.
 
 ## Planning
 
