@@ -9,7 +9,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.UuidGenerator;
-
+import java.time.temporal.ChronoUnit;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -76,6 +76,34 @@ public class CustomerCredential {
     @PreUpdate
     void onUpdate() {
         this.updatedAt = Instant.now();
+    }
+
+    private static final short MAX_FAILED_ATTEMPTS = 5;
+    private static final int LOCKOUT_MINUTES = 15;
+
+    public boolean isLocked() {
+        return lockedUntil != null && lockedUntil.isAfter(Instant.now());
+    }
+
+    public boolean isActive() {
+        return status == CustomerStatus.ACTIVE;
+    }
+
+    /**
+     * Five consecutive failures lock the account for fifteen minutes,
+     * per authentication.md.
+     */
+    public void recordFailedLogin() {
+        this.failedLoginAttempts++;
+        if (this.failedLoginAttempts >= MAX_FAILED_ATTEMPTS) {
+            this.lockedUntil = Instant.now().plus(LOCKOUT_MINUTES, ChronoUnit.MINUTES);
+            this.failedLoginAttempts = 0;
+        }
+    }
+
+    public void recordSuccessfulLogin() {
+        this.failedLoginAttempts = 0;
+        this.lockedUntil = null;
     }
 
     public UUID getId() {

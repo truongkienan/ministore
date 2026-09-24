@@ -34,3 +34,12 @@ management:
   endpoint:
     health:
       show-details: always
+
+ministore:
+  auth:
+    issuer: ${CUSTOMER_AUTH_ISSUER}
+    audience: ${CUSTOMER_AUTH_AUDIENCE}
+    private-key-path: ${CUSTOMER_AUTH_PRIVATE_KEY_PATH}
+    public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
+    access-token-ttl: ${CUSTOMER_ACCESS_TOKEN_TTL}
+    refresh-token-ttl: ${CUSTOMER_REFRESH_TOKEN_TTL}
