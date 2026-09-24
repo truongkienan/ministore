@@ -54,6 +54,40 @@ public class RefreshToken {
         this.updatedAt = now;
     }
 
+    public boolean isExpired() {
+        return expiresAt.isBefore(Instant.now());
+    }
+
+    public boolean isRevoked() {
+        return revokedAt != null;
+    }
+
+    public boolean isUsable() {
+        return !isRevoked() && !isExpired();
+    }
+
+    /** Retires this token and records which one superseded it. */
+    public void replaceWith(UUID successorId) {
+        this.revokedAt = Instant.now();
+        this.replacedBy = successorId;
+        this.updatedAt = this.revokedAt;
+    }
+
+    public void revoke() {
+        if (this.revokedAt == null) {
+            this.revokedAt = Instant.now();
+            this.updatedAt = this.revokedAt;
+        }
+    }
+
+    public UUID getCustomerId() {
+        return customerId;
+    }
+
+    public UUID getReplacedBy() {
+        return replacedBy;
+    }
+
     public UUID getId() {
         return id;
     }
