@@ -349,7 +349,7 @@ with roles and permissions; a customer token is rejected by every dashboard API.
   - Description: create `internal_users`, `roles`, `permissions`, `internal_user_roles`, and `role_permissions`, with unique constraints on role name and permission code and indexes on the join tables; seed a bootstrap administrator and a base permission set.
   - Dependencies: TASK-041, TASK-006
   - Expected result: migrations run; the seeded administrator can be queried.
-  - Status: Not started
+    - Status: Done (2026-09-24)
 
 - **TASK-043 — Internal login and token issuance**
   - Description: implement internal login issuing a JWT with audience `internal` and the user's permission codes (or a reference used to resolve them), keeping the issuer and signing configuration separate from the customer domain.
