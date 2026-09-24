@@ -29,6 +29,7 @@ yarn-error.log*
 *.pem
 *.key
 *.p12
+infra/keys/
 application-local.yml
 application-local.yaml
 application-local.properties
