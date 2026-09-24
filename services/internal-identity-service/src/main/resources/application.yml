@@ -10,6 +10,11 @@ spring:
     username: ${INTERNAL_IDENTITY_DB_USER}
     password: ${INTERNAL_IDENTITY_DB_PASSWORD}
 
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
   jpa:
     hibernate:
       ddl-auto: none
@@ -29,3 +34,11 @@ management:
   endpoint:
     health:
       show-details: always
+
+ministore:
+  bootstrap-admin:
+    enabled: ${BOOTSTRAP_ADMIN_ENABLED:false}
+    username: ${BOOTSTRAP_ADMIN_USERNAME:}
+    email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    full-name: ${BOOTSTRAP_ADMIN_FULL_NAME:}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}
