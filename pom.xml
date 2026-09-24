@@ -29,7 +29,7 @@
          <module>services/common</module>
          <module>services/api-gateway</module>
          <module>services/customer-auth-service</module>
-        <!-- <module>services/internal-identity-service</module> -->
+         <module>services/internal-identity-service</module>
         <!-- <module>services/customer-service</module> -->
         <!-- <module>services/address-service</module> -->
         <!-- <module>services/catalog-service</module> -->

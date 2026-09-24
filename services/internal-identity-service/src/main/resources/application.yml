@@ -1,0 +1,31 @@
+server:
+  port: ${INTERNAL_IDENTITY_PORT:8092}
+
+spring:
+  application:
+    name: internal-identity-service
+
+  datasource:
+    url: ${INTERNAL_IDENTITY_DB_URL}
+    username: ${INTERNAL_IDENTITY_DB_USER}
+    password: ${INTERNAL_IDENTITY_DB_PASSWORD}
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
