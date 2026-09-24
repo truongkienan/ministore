@@ -10,5 +10,7 @@ public interface CustomerCredentialRepository extends JpaRepository<CustomerCred
 
     Optional<CustomerCredential> findByEmail(String email);
 
+    Optional<CustomerCredential> findByCustomerId(UUID customerId);
+
     boolean existsByEmail(String email);
 }

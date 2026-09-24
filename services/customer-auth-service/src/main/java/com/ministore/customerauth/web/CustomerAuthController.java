@@ -14,6 +14,9 @@ import com.ministore.customerauth.service.CustomerLoginService;
 import com.ministore.customerauth.web.dto.LoginRequest;
 import com.ministore.customerauth.web.dto.LoginResponse;
 import org.springframework.web.bind.annotation.RequestHeader;
+import com.ministore.customerauth.service.TokenRefreshService;
+import com.ministore.customerauth.web.dto.LogoutRequest;
+import com.ministore.customerauth.web.dto.RefreshRequest;
 
 @RestController
 @RequestMapping("/api/v1/auth/customers")
@@ -21,11 +24,14 @@ public class CustomerAuthController {
 
     private final CustomerRegistrationService registrationService;
     private final CustomerLoginService loginService;
+    private final TokenRefreshService refreshService;
 
     public CustomerAuthController(CustomerRegistrationService registrationService,
-                                  CustomerLoginService loginService) {
+                                  CustomerLoginService loginService,
+                                  TokenRefreshService refreshService) {
         this.registrationService = registrationService;
         this.loginService = loginService;
+        this.refreshService = refreshService;
     }
 
     @PostMapping("/register")
@@ -42,5 +48,19 @@ public class CustomerAuthController {
         @RequestHeader(value = "User-Agent", required = false) String userAgent) {
 
         return ResponseEntity.ok(loginService.login(request, userAgent));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<LoginResponse> refresh(
+        @Valid @RequestBody RefreshRequest request,
+        @RequestHeader(value = "User-Agent", required = false) String userAgent) {
+
+        return ResponseEntity.ok(refreshService.refresh(request.refreshToken(), userAgent));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@Valid @RequestBody LogoutRequest request) {
+        refreshService.logout(request.refreshToken());
+        return ResponseEntity.noContent().build();
     }
 }
