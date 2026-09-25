@@ -8,7 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.UuidGenerator;
-
+import jakarta.persistence.PrePersist;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -64,6 +64,37 @@ public class InternalUser {
 
     protected InternalUser() {
         // required by JPA
+    }
+
+    /**
+     * Created by an administrator, so must_change_password is always true: the
+     * administrator necessarily knows the initial password, and the owner must
+     * replace it before any dashboard token is issued.
+     */
+    public InternalUser(String username, String email, String passwordHash, String fullName) {
+        this.username = username;
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.fullName = fullName;
+        this.status = InternalUserStatus.ACTIVE;
+        this.mustChangePassword = true;
+        this.failedLoginAttempts = 0;
+    }
+
+    @PrePersist
+    void onInsert() {
+        Instant now = Instant.now();
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    public void updateProfile(String email, String fullName) {
+        this.email = email;
+        this.fullName = fullName;
+    }
+
+    public void changeStatus(InternalUserStatus status) {
+        this.status = status;
     }
 
     @PreUpdate
@@ -138,5 +169,13 @@ public class InternalUser {
 
     public Instant getLastLoginAt() {
         return lastLoginAt;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 }

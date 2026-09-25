@@ -16,7 +16,10 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
+import com.ministore.internalidentity.web.dto.PermissionResponse;
+import com.ministore.internalidentity.web.dto.UpdateRolePermissionsRequest;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import java.util.List;
 import java.util.UUID;
 
@@ -60,5 +63,22 @@ public class RoleController {
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         roleService.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{id}/permissions")
+    @PreAuthorize("hasAuthority('role:read')")
+    public ResponseEntity<List<PermissionResponse>> listPermissions(@PathVariable UUID id) {
+        return ResponseEntity.ok(roleService.listPermissions(id));
+    }
+
+    @PutMapping("/{id}/permissions")
+    @PreAuthorize("hasAuthority('role:update')")
+    public ResponseEntity<List<PermissionResponse>> setPermissions(
+        @PathVariable UUID id,
+        @Valid @RequestBody UpdateRolePermissionsRequest request,
+        @AuthenticationPrincipal Jwt jwt) {
+
+        UUID actor = UUID.fromString(jwt.getSubject());
+        return ResponseEntity.ok(roleService.setPermissions(id, request, actor));
     }
 }

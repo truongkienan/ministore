@@ -12,7 +12,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+import com.ministore.internalidentity.repository.PermissionRepository;
+import com.ministore.internalidentity.web.dto.PermissionResponse;
+import com.ministore.internalidentity.web.dto.UpdateRolePermissionsRequest;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,9 +26,11 @@ public class RoleService {
     private static final Logger log = LoggerFactory.getLogger(RoleService.class);
 
     private final RoleRepository roles;
+    private final PermissionRepository permissions;
 
-    public RoleService(RoleRepository roles) {
+    public RoleService(RoleRepository roles, PermissionRepository permissions) {
         this.roles = roles;
+        this.permissions = permissions;
     }
 
     @Transactional
@@ -90,6 +96,54 @@ public class RoleService {
 
         roles.delete(role);
         log.info("Role {} deleted", id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PermissionResponse> listPermissions(UUID roleId) {
+        find(roleId);
+        return permissions.findByRoleId(roleId).stream()
+            .map(PermissionResponse::from)
+            .toList();
+    }
+
+    /**
+     * Replaces the role's permission set wholesale — PUT semantics.
+     *
+     * System roles are refused for the same reason they cannot be renamed: they
+     * are defined by migration, and stripping role:update from ADMIN would leave
+     * nobody able to put it back.
+     */
+    @Transactional
+    public List<PermissionResponse> setPermissions(UUID roleId,
+                                                   UpdateRolePermissionsRequest request,
+                                                   UUID grantedBy) {
+        Role role = find(roleId);
+
+        if (role.isSystem()) {
+            throw new ConflictException("SYSTEM_ROLE_IMMUTABLE",
+                "A system role's permissions cannot be changed.");
+        }
+
+        Set<UUID> requested = new LinkedHashSet<>(request.permissionIds());
+
+        if (!requested.isEmpty()) {
+            List<UUID> existing = roles.findExistingPermissionIds(List.copyOf(requested));
+            if (existing.size() != requested.size()) {
+                Set<UUID> missing = new LinkedHashSet<>(requested);
+                missing.removeAll(existing);
+                throw new ResourceNotFoundException("Permission", missing);
+            }
+        }
+
+        roles.clearPermissions(roleId);
+        requested.forEach(id -> roles.grantPermission(roleId, id, grantedBy));
+
+        log.info("Role {} permissions replaced with {} grant(s) by {}",
+            roleId, requested.size(), grantedBy);
+
+        return permissions.findByRoleId(roleId).stream()
+            .map(PermissionResponse::from)
+            .toList();
     }
 
     private Role find(UUID id) {
