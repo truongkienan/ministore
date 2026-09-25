@@ -43,6 +43,7 @@ ministore:
     public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
     access-token-ttl: ${INTERNAL_ACCESS_TOKEN_TTL}
     refresh-token-ttl: ${INTERNAL_REFRESH_TOKEN_TTL}
+    password-min-length: ${INTERNAL_PASSWORD_MIN_LENGTH:12}
   bootstrap-admin:
     enabled: ${BOOTSTRAP_ADMIN_ENABLED:false}
     username: ${BOOTSTRAP_ADMIN_USERNAME:}

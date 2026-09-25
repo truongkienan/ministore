@@ -1,0 +1,99 @@
+package com.ministore.internalidentity.service;
+
+import com.ministore.common.exception.ConflictException;
+import com.ministore.common.exception.ResourceNotFoundException;
+import com.ministore.internalidentity.domain.Role;
+import com.ministore.internalidentity.repository.RoleRepository;
+import com.ministore.internalidentity.web.dto.CreateRoleRequest;
+import com.ministore.internalidentity.web.dto.RoleResponse;
+import com.ministore.internalidentity.web.dto.UpdateRoleRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class RoleService {
+
+    private static final Logger log = LoggerFactory.getLogger(RoleService.class);
+
+    private final RoleRepository roles;
+
+    public RoleService(RoleRepository roles) {
+        this.roles = roles;
+    }
+
+    @Transactional
+    public RoleResponse create(CreateRoleRequest request) {
+        if (roles.existsByName(request.name())) {
+            throw new ConflictException("ROLE_NAME_TAKEN",
+                "A role named " + request.name() + " already exists.");
+        }
+
+        Role role = roles.save(new Role(request.name(), request.description()));
+        log.info("Role {} created as {}", request.name(), role.getId());
+        return RoleResponse.from(role);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RoleResponse> list() {
+        return roles.findAll(Sort.by("name")).stream()
+            .map(RoleResponse::from)
+            .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public RoleResponse get(UUID id) {
+        return RoleResponse.from(find(id));
+    }
+
+    @Transactional
+    public RoleResponse update(UUID id, UpdateRoleRequest request) {
+        Role role = find(id);
+        boolean renaming = !role.getName().equals(request.name());
+
+        if (renaming && role.isSystem()) {
+            // BootstrapAdminRunner looks ADMIN up by name; so will TASK-046's checks.
+            throw new ConflictException("SYSTEM_ROLE_IMMUTABLE",
+                "A system role cannot be renamed.");
+        }
+
+        if (renaming && roles.existsByName(request.name())) {
+            throw new ConflictException("ROLE_NAME_TAKEN",
+                "A role named " + request.name() + " already exists.");
+        }
+
+        role.rename(request.name());
+        role.describe(request.description());
+        log.info("Role {} updated", id);
+        return RoleResponse.from(role);
+    }
+
+    @Transactional
+    public void delete(UUID id) {
+        Role role = find(id);
+
+        if (role.isSystem()) {
+            throw new ConflictException("SYSTEM_ROLE_IMMUTABLE",
+                "A system role cannot be deleted.");
+        }
+
+        long assigned = roles.countAssignments(id);
+        if (assigned > 0) {
+            throw new ConflictException("ROLE_IN_USE",
+                assigned + " account(s) still hold this role.");
+        }
+
+        roles.delete(role);
+        log.info("Role {} deleted", id);
+    }
+
+    private Role find(UUID id) {
+        return roles.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Role", id));
+    }
+}

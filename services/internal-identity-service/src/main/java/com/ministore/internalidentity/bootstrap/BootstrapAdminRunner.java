@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-
+import com.ministore.internalidentity.config.AuthProperties;
 import java.util.UUID;
 
 /**
@@ -20,18 +20,20 @@ import java.util.UUID;
 public class BootstrapAdminRunner implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(BootstrapAdminRunner.class);
-    private static final int MIN_PASSWORD_LENGTH = 12;
 
     private final JdbcTemplate jdbc;
     private final PasswordEncoder passwordEncoder;
     private final BootstrapAdminProperties props;
+    private final AuthProperties authProperties;
 
     public BootstrapAdminRunner(JdbcTemplate jdbc,
                                 PasswordEncoder passwordEncoder,
-                                BootstrapAdminProperties props) {
+                                BootstrapAdminProperties props,
+                                AuthProperties authProperties) {
         this.jdbc = jdbc;
         this.passwordEncoder = passwordEncoder;
         this.props = props;
+        this.authProperties = authProperties;
     }
 
     @Override
@@ -58,9 +60,9 @@ public class BootstrapAdminRunner implements CommandLineRunner {
             return;
         }
 
-        if (props.password().length() < MIN_PASSWORD_LENGTH) {
+        if (props.password().length() < authProperties.passwordMinLength()) {
             throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be at least "
-                + MIN_PASSWORD_LENGTH + " characters.");
+                + authProperties.passwordMinLength() + " characters.");
         }
 
         UUID userId = UuidVersion7Strategy.INSTANCE.generateUuid(null);
