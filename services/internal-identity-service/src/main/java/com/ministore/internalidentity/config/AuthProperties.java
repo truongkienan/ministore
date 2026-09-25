@@ -11,6 +11,7 @@ public record AuthProperties(
     String privateKeyPath,
     String publicKeyPath,
     Duration accessTokenTtl,
-    Duration refreshTokenTtl
+    Duration refreshTokenTtl,
+    int passwordMinLength
 ) {
 }

@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.UUID;
 
+import com.ministore.internalidentity.config.AuthProperties;
+import com.ministore.internalidentity.exception.PasswordTooShortException;
 /**
  * Completes the forced rotation a must_change_password login begins.
  * Change Log v2.6.
@@ -32,22 +34,30 @@ public class PasswordChangeService {
     private final InternalUserRepository users;
     private final InternalRefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
+    private final AuthProperties properties;
 
     public PasswordChangeService(JwtDecoder jwtDecoder,
                                  InternalUserRepository users,
                                  InternalRefreshTokenRepository refreshTokens,
-                                 PasswordEncoder passwordEncoder) {
+                                 PasswordEncoder passwordEncoder,
+                                 AuthProperties properties) {
         this.jwtDecoder = jwtDecoder;
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
+        this.properties = properties;
     }
 
     @Transactional
     public void changePassword(String authorizationHeader, ChangePasswordRequest request) {
         Jwt jwt = decodePasswordChangeToken(authorizationHeader);
 
+        if (request.newPassword().length() < properties.passwordMinLength()) {
+            throw new PasswordTooShortException(properties.passwordMinLength());
+        }
+
         UUID userId = UUID.fromString(jwt.getSubject());
+
         InternalUser user = users.findById(userId)
             .orElseThrow(InvalidPasswordChangeTokenException::new);
 
