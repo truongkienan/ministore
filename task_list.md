@@ -355,25 +355,25 @@ with roles and permissions; a customer token is rejected by every dashboard API.
   - Description: implement internal login issuing a JWT with audience `internal` and the user's permission codes (or a reference used to resolve them), keeping the issuer and signing configuration separate from the customer domain.
   - Dependencies: TASK-042, TASK-007
   - Expected result: an internal user logs in; the token's audience and claims differ from a customer token.
-    - Status: Done (2026-09-25)
+  - Status: Done (2026-09-25)
 
 - **TASK-044 — Role management APIs**
   - Description: implement create, read, update, delete, and list for roles, guarded by the corresponding permissions, using DTOs rather than entities.
   - Dependencies: TASK-043
   - Expected result: roles can be managed through the API; validation errors return 400 with field details.
-  - Status: Status: Done (2026-09-25)
+  - Status: Done (2026-09-25)
 
 - **TASK-045 — Permission management and role assignment APIs**
   - Description: implement permission listing/creation, assigning permissions to roles, and assigning roles to internal accounts.
   - Dependencies: TASK-044
   - Expected result: an account's effective permissions change correctly after a role or permission change.
-  - Status: Not started
+  - Status: Done (2026-09-25)
 
 - **TASK-046 — Permission-based authorization enforcement**
   - Description: implement method- or route-level permission checks (for example `@PreAuthorize` against permission codes) so every dashboard API declares the permission it requires.
   - Dependencies: TASK-045
   - Expected result: an account lacking the permission receives 403; the same call succeeds once the permission is granted.
-  - Status: Not started
+  - Status: Done (2026-09-25)
 
 - **TASK-047 — Gateway token validation and route protection**
   - Description: configure the api-gateway to validate JWTs, route `/api/customer/**` and `/api/internal/**` to the correct services, and reject a token whose audience does not match the route family.
@@ -1479,3 +1479,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-25 | v3.2 | DEFECT fix in `common`: `GlobalExceptionHandler` returned 500 `INTERNAL_ERROR` for any unparseable request body — malformed JSON, a wrong field type, an unknown enum value — because it does not extend `ResponseEntityExceptionHandler` and its catch-all `@ExceptionHandler(Exception.class)` claimed `HttpMessageNotReadableException` first. A client error was reported as a server error and logged at ERROR with a stack trace. Now 400 `MALFORMED_REQUEST`, logged at WARN. The parser's message is logged but not returned, since it can echo the submitted payload. Affects every service depending on `common`. | TASK-030, TASK-045 |
 | 2026-09-25 | v3.3 | DEFECT fix across `common`, `customer-auth-service` and `internal-identity-service`: every `citext` comparison issued through JPA was case-sensitive, so the column type did nothing for queries and worked only inside the unique index. `pg_cast` defines `citext -> varchar` as implicit but `varchar -> citext` as assignment-only, so PostgreSQL resolves `citext_column = varchar_parameter` by casting the column down to varchar; JDBC sends every Java String as typed varchar. Consequences: a customer who registered with any capital letter in their email could not log in with different casing, and both `existsByEmail` pre-checks missed case-different duplicates, surfacing as 500 from the unique index. Fixed with `CAST(:email AS citext)` in the affected queries, which keeps the unique index usable. `GlobalExceptionHandler` now maps `DataIntegrityViolationException` to 409 `CONSTRAINT_VIOLATION`, so a constraint refusal is never a 500 even when a pre-check misses or two concurrent requests race it. Earlier verification missed this because `psql` was used with untyped literals, which resolve to `citext` and compare case-insensitively. | TASK-006, TASK-030, TASK-038, TASK-039, TASK-045 |
 | 2026-09-25 | v3.4 | DEFECT fix in `common`, superseding the narrower fix recorded as v3.2: `GlobalExceptionHandler` now extends `ResponseEntityExceptionHandler`. It previously did not, so Spring MVC's own exceptions were claimed by its catch-all `@ExceptionHandler(Exception.class)` and returned 500 — a missing permission, a malformed path variable, an unsupported method and an unsupported media type all reported as server errors and logged at ERROR with stack traces. A `@PreAuthorize` denial was among them, so TASK-046's "403 when the permission is missing" was unobservable. The `ErrorResponse` shape is preserved by overriding `handleExceptionInternal` and `handleMethodArgumentNotValid`; the hand-written handlers for `NoHandlerFoundException`, `HttpMessageNotReadableException` and `MethodArgumentNotValidException` were removed, because declaring an exception type the parent already declares fails startup with an ambiguous-handler error. `AccessDeniedException` maps to 403 `ACCESS_DENIED` and `DataIntegrityViolationException` to 409 `CONSTRAINT_VIOLATION`; the latter required adding `spring-tx` to `common`, which `api-gateway` inherits unused. | TASK-030, TASK-044, TASK-045, TASK-046 |
+| 2026-09-25 | v3.5 | CLARIFICATION to TASK-046: no code was required. The mechanism — resource-server filter chain, `perms`-to-authority conversion and `@PreAuthorize` — landed in TASK-044 per v2.9, and `common` extending `ResponseEntityExceptionHandler` per v3.4 is what made a denial return 403 rather than 500. An audit confirms all 15 dashboard endpoints declare a permission: 7 on `RoleController` (`role:create/read/update/delete`), 7 on `InternalUserController` (`user:create/read/update`), 1 on `PermissionController` (`role:read`, since no `permission:*` exists and the list serves the role editor). The 4 `InternalAuthController` endpoints are deliberately exempt — `login`, `refresh` and `logout` are `permitAll` because they are how a token is obtained, and `password` is guarded by the `typ=password_change` check in `PasswordChangeService` because its caller has no roles by definition. Expected result verified in both directions: an account holding only `order:read` and `customer:read` receives 403 from `GET /api/v1/internal/roles`; after `role:read` is granted to its role, a **newly issued** token receives 200 while the token issued before the grant still receives 403, confirming that permissions travel in the token and a grant reaches a live session only at its next token — at most one 15-minute access-token lifetime. Rolling the pattern out to other dashboard services is not deferred but vacuous: no other dashboard service exists yet. TASK-063 is the first that will need the same `SecurityConfig`, at which point the converter and filter chain should move into `common` rather than be copied. | TASK-046, TASK-044, TASK-063 |
