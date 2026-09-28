@@ -2,9 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Version | v1.0 |
+| Version | v1.1 |
 | Created | 2026-09-21 |
-| Covers | TASK-007 — authentication and authorization architecture; resolves Q-003 |
+| Updated | 2026-09-28 |
+| Covers | TASK-007 — authentication and authorization architecture; resolves Q-003. TASK-048 — service-to-service trade-offs. |
 
 ## Two account domains
 
@@ -157,6 +158,63 @@ service, never with nothing.
 
 Services reject `aud: ministore-storefront` tokens on internal endpoints, so a customer token
 forwarded beyond its intended hop still fails.
+
+### The three models, and why two were rejected (TASK-048)
+
+| Model | How a callee knows who is calling | Why not the default |
+|---|---|---|
+| **Propagated user token** | The caller forwards the end user's JWT; the callee verifies the signature itself | Chosen for user-initiated calls. Needs a user to exist, so it cannot serve event-driven work. |
+| **Dedicated service token** | The caller presents its own token, `aud: ministore-internal`, `sub: svc:<name>` | Chosen for event-driven and background work. Requires a client registry that does not yet exist — see below. |
+| **Network-level trust** | The callee assumes anything reaching it came through the gateway | **Rejected.** A single misconfigured route, a port exposed by accident, or a compromised pod inside the cluster makes every internal endpoint open. It also makes the audit trail unfalsifiable rather than merely wrong. |
+
+Network-level trust is the one worth being explicit about, because it is the model
+a team drifts into by omission rather than choosing. Every service validating the
+signature independently is what makes the drift impossible: a call arriving
+directly on a service port, bypassing the gateway entirely, is rejected with 401
+exactly as one arriving through it would be. TASK-048 verified this against a
+running service with no token, a customer token, a malformed token and forged
+`X-User-*` headers.
+
+#### What network position still affects
+
+Authentication does not depend on network position. **Attribution does.**
+
+`CurrentUser` reads `X-Forwarded-For` ahead of `getRemoteAddr()`, because behind
+the gateway the latter is the gateway itself. That header is a client-supplied
+string. Measured behaviour:
+
+| Path | Forged `X-Forwarded-For` | Recorded in `audit_logs` |
+|---|---|---|
+| Through the gateway | `198.51.100.42` | `127.0.0.1` — the gateway replaced it |
+| Directly to the service port | `203.0.113.99` | `203.0.113.99` — forgery succeeded |
+
+So an audit record's IP is trustworthy only to the extent the gateway is the sole
+ingress. The authorization decision is safe either way; the question of *where a
+request came from* is not. Closing that gap is a deployment concern — a
+NetworkPolicy admitting traffic to service ports only from the gateway — and
+belongs with Phase 17, not with application code.
+
+The gateway also strips every inbound `X-User-*` header, so no service can be
+tricked into trusting a forged identity header instead of a verified signature.
+No service reads those headers today; the strip exists so that a future one
+cannot be made to.
+
+#### Service tokens are deferred to their first consumer
+
+The mechanism is decided but not built, because two things needed to build it do
+not exist:
+
+- **No client registry.** `database-design.md` specifies no `service_clients`
+  table and no `client_id` or `client_secret` column across any of its 35 tables.
+  Client-credentials issuance needs one, plus a scheme for storing and rotating
+  the secrets.
+- **No consumers.** No service calls another yet. Scopes cannot be chosen
+  sensibly without knowing which calls they authorize; guessing them produces a
+  registry that the first real caller has to change anyway.
+
+The first genuine service-to-service call is `cart-service` → `catalog-service`
+for pricing, in Phase 8. That is the point at which issuance should be built, with
+the registry designed against a caller that actually exists.
 
 ## Sequence — register
 
