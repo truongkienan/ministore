@@ -35,17 +35,20 @@ public class PasswordChangeService {
     private final InternalRefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
     private final AuthProperties properties;
+    private final AuditService auditService;
 
     public PasswordChangeService(JwtDecoder jwtDecoder,
                                  InternalUserRepository users,
                                  InternalRefreshTokenRepository refreshTokens,
                                  PasswordEncoder passwordEncoder,
-                                 AuthProperties properties) {
+                                 AuthProperties properties,
+                                 AuditService auditService) {
         this.jwtDecoder = jwtDecoder;
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
         this.properties = properties;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -57,7 +60,6 @@ public class PasswordChangeService {
         }
 
         UUID userId = UUID.fromString(jwt.getSubject());
-
         InternalUser user = users.findById(userId)
             .orElseThrow(InvalidPasswordChangeTokenException::new);
 
@@ -69,6 +71,11 @@ public class PasswordChangeService {
 
         // Any session opened before the rotation is no longer trustworthy.
         int revoked = refreshTokens.revokeAllForUser(userId, Instant.now());
+
+        // recordByActor, not record: this endpoint is permitAll and the token is
+        // decoded by hand, so there is no SecurityContext for CurrentUser to read.
+        auditService.recordByActor(userId, user.getUsername(),
+            "PASSWORD_CHANGED", "InternalUser", userId.toString());
 
         log.info("Password changed for {}; {} refresh token(s) revoked", userId, revoked);
     }

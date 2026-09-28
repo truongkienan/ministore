@@ -26,7 +26,8 @@ import java.util.Set;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
+import com.ministore.internalidentity.domain.Role;
+import java.util.Map;
 @Service
 public class InternalUserService {
 
@@ -37,17 +38,20 @@ public class InternalUserService {
     private final InternalRefreshTokenRepository refreshTokens;
     private final PasswordEncoder passwordEncoder;
     private final AuthProperties properties;
+    private final AuditService auditService;
 
     public InternalUserService(InternalUserRepository users,
                                RoleRepository roles,
                                InternalRefreshTokenRepository refreshTokens,
                                PasswordEncoder passwordEncoder,
-                               AuthProperties properties) {
+                               AuthProperties properties,
+                               AuditService auditService) {
         this.users = users;
         this.roles = roles;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
         this.properties = properties;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -70,9 +74,19 @@ public class InternalUserService {
             passwordEncoder.encode(request.password()),
             request.fullName()));
 
+        // No password material, hashed or otherwise, ever enters an audit record.
+        auditService.record("ACCOUNT_CREATED", "InternalUser", user.getId().toString(),
+            null,
+            AuditService.state(
+                "username", user.getUsername(),
+                "email", user.getEmail(),
+                "fullName", user.getFullName(),
+                "status", user.getStatus().name()));
+
         log.info("Internal account {} created as {}", request.username(), user.getId());
         return InternalUserResponse.from(user);
     }
+
 
     @Transactional(readOnly = true)
     public List<InternalUserResponse> list() {
@@ -96,7 +110,15 @@ public class InternalUserService {
                 "An account with that email already exists.");
         }
 
+        Map<String, Object> before =
+            AuditService.state("email", user.getEmail(), "fullName", user.getFullName());
+
         user.updateProfile(request.email(), request.fullName());
+
+        auditService.record("ACCOUNT_UPDATED", "InternalUser", id.toString(),
+            before,
+            AuditService.state("email", user.getEmail(), "fullName", user.getFullName()));
+
         log.info("Internal account {} updated", id);
         return InternalUserResponse.from(user);
     }
@@ -115,15 +137,24 @@ public class InternalUserService {
                 "You cannot suspend or disable your own account.");
         }
 
+        Map<String, Object> before = AuditService.state("status", user.getStatus().name());
+
         user.changeStatus(request.status());
 
+        int revoked = 0;
         if (request.status() != InternalUserStatus.ACTIVE) {
-            int revoked = refreshTokens.revokeAllForUser(id, Instant.now());
+            revoked = refreshTokens.revokeAllForUser(id, Instant.now());
             log.info("Internal account {} set to {} by {}; {} session(s) revoked",
                 id, request.status(), actor, revoked);
         } else {
             log.info("Internal account {} set to ACTIVE by {}", id, actor);
         }
+
+        auditService.record("ACCOUNT_STATUS_CHANGED", "InternalUser", id.toString(),
+            before,
+            AuditService.state(
+                "status", user.getStatus().name(),
+                "sessionsRevoked", revoked));
 
         return InternalUserResponse.from(user);
     }
@@ -165,15 +196,25 @@ public class InternalUserService {
             }
         }
 
+        List<String> beforeRoles = roles.findByUserId(userId).stream()
+            .map(Role::getName)
+            .toList();
+
         users.clearRoles(userId);
         requested.forEach(roleId -> users.grantRole(userId, roleId, actor));
+
+        List<RoleResponse> after = roles.findByUserId(userId).stream()
+            .map(RoleResponse::from)
+            .toList();
+
+        auditService.record("ACCOUNT_ROLES_REPLACED", "InternalUser", userId.toString(),
+            AuditService.state("roles", beforeRoles),
+            AuditService.state("roles", after.stream().map(RoleResponse::name).toList()));
 
         log.info("Account {} roles replaced with {} role(s) by {}",
             user.getId(), requested.size(), actor);
 
-        return roles.findByUserId(userId).stream()
-            .map(RoleResponse::from)
-            .toList();
+        return after;
     }
 
     private InternalUser find(UUID id) {
