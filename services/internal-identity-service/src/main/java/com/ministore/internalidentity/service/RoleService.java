@@ -3,6 +3,7 @@ package com.ministore.internalidentity.service;
 import com.ministore.common.exception.ConflictException;
 import com.ministore.common.exception.ResourceNotFoundException;
 import com.ministore.internalidentity.domain.Role;
+import com.ministore.internalidentity.domain.Permission;
 import com.ministore.internalidentity.repository.RoleRepository;
 import com.ministore.internalidentity.web.dto.CreateRoleRequest;
 import com.ministore.internalidentity.web.dto.RoleResponse;
@@ -16,6 +17,7 @@ import com.ministore.internalidentity.repository.PermissionRepository;
 import com.ministore.internalidentity.web.dto.PermissionResponse;
 import com.ministore.internalidentity.web.dto.UpdateRolePermissionsRequest;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.List;
 import java.util.UUID;
@@ -27,10 +29,14 @@ public class RoleService {
 
     private final RoleRepository roles;
     private final PermissionRepository permissions;
+    private final AuditService auditService;
 
-    public RoleService(RoleRepository roles, PermissionRepository permissions) {
+    public RoleService(RoleRepository roles,
+                       PermissionRepository permissions,
+                       AuditService auditService) {
         this.roles = roles;
         this.permissions = permissions;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -41,6 +47,11 @@ public class RoleService {
         }
 
         Role role = roles.save(new Role(request.name(), request.description()));
+
+        auditService.record("ROLE_CREATED", "Role", role.getId().toString(),
+            null,
+            AuditService.state("name", role.getName(), "description", role.getDescription()));
+
         log.info("Role {} created as {}", request.name(), role.getId());
         return RoleResponse.from(role);
     }
@@ -73,8 +84,16 @@ public class RoleService {
                 "A role named " + request.name() + " already exists.");
         }
 
+        Map<String, Object> before =
+            AuditService.state("name", role.getName(), "description", role.getDescription());
+
         role.rename(request.name());
         role.describe(request.description());
+
+        auditService.record("ROLE_UPDATED", "Role", id.toString(),
+            before,
+            AuditService.state("name", role.getName(), "description", role.getDescription()));
+
         log.info("Role {} updated", id);
         return RoleResponse.from(role);
     }
@@ -93,6 +112,14 @@ public class RoleService {
             throw new ConflictException("ROLE_IN_USE",
                 assigned + " account(s) still hold this role.");
         }
+
+        // Captured before the delete — afterwards there is nothing left to read.
+        Map<String, Object> before = AuditService.state(
+            "name", role.getName(),
+            "description", role.getDescription(),
+            "system", role.isSystem());
+
+        auditService.record("ROLE_DELETED", "Role", id.toString(), before, null);
 
         roles.delete(role);
         log.info("Role {} deleted", id);
@@ -135,15 +162,25 @@ public class RoleService {
             }
         }
 
+        List<String> beforeCodes = permissions.findByRoleId(roleId).stream()
+            .map(Permission::code)
+            .toList();
+
         roles.clearPermissions(roleId);
         requested.forEach(id -> roles.grantPermission(roleId, id, grantedBy));
+
+        List<PermissionResponse> after = permissions.findByRoleId(roleId).stream()
+            .map(PermissionResponse::from)
+            .toList();
+
+        auditService.record("ROLE_PERMISSIONS_REPLACED", "Role", roleId.toString(),
+            AuditService.state("permissions", beforeCodes),
+            AuditService.state("permissions", after.stream().map(PermissionResponse::code).toList()));
 
         log.info("Role {} permissions replaced with {} grant(s) by {}",
             roleId, requested.size(), grantedBy);
 
-        return permissions.findByRoleId(roleId).stream()
-            .map(PermissionResponse::from)
-            .toList();
+        return after;
     }
 
     private Role find(UUID id) {

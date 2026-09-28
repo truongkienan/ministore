@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import com.ministore.internalidentity.service.AuditService;
 
 @Service
 public class InternalLoginService {
@@ -28,17 +29,20 @@ public class InternalLoginService {
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
     private final AuthProperties properties;
+    private final AuditService auditService;
 
     public InternalLoginService(InternalUserRepository users,
                                 InternalRefreshTokenRepository refreshTokens,
                                 PasswordEncoder passwordEncoder,
                                 TokenService tokenService,
-                                AuthProperties properties) {
+                                AuthProperties properties,
+                                AuditService auditService) {
         this.users = users;
         this.refreshTokens = refreshTokens;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
         this.properties = properties;
+        this.auditService = auditService;
     }
 
     /**
@@ -53,6 +57,8 @@ public class InternalLoginService {
             // Hash anyway so an unknown username takes the same time as a wrong
             // password. Otherwise response timing reveals which accounts exist.
             passwordEncoder.encode(request.password());
+            auditService.recordByActor(null, request.username(),
+                "LOGIN_FAILED", "InternalUser", null);
             log.warn("Internal login failed: no account for the submitted username");
             throw new InvalidCredentialsException();
         }
@@ -60,17 +66,23 @@ public class InternalLoginService {
         InternalUser user = found.get();
 
         if (user.isLocked() || !user.isActive()) {
+            auditService.recordByActor(user.getId(), user.getUsername(),
+                "LOGIN_REFUSED", "InternalUser", user.getId().toString());
             log.warn("Internal login refused for {}: locked or not active", user.getId());
             throw new InvalidCredentialsException();
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             user.recordFailedLogin();
+            auditService.recordByActor(user.getId(), user.getUsername(),
+                "LOGIN_FAILED", "InternalUser", user.getId().toString());
             log.warn("Internal login failed for {}: wrong password", user.getId());
             throw new InvalidCredentialsException();
         }
 
         user.recordSuccessfulLogin();
+        auditService.recordByActor(user.getId(), user.getUsername(),
+            "LOGIN_SUCCEEDED", "InternalUser", user.getId().toString());
 
         if (user.isMustChangePassword()) {
             log.info("Internal login for {} requires a password change before any dashboard token",
