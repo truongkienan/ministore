@@ -5,6 +5,26 @@ spring:
   application:
     name: api-gateway
 
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: customer-auth
+              uri: ${CUSTOMER_AUTH_URI:http://localhost:8091}
+              predicates:
+                - Path=/api/v1/auth/customers/**
+
+            - id: internal-auth
+              uri: ${INTERNAL_IDENTITY_URI:http://localhost:8092}
+              predicates:
+                - Path=/api/v1/auth/internal/**
+
+            - id: internal-api
+              uri: ${INTERNAL_IDENTITY_URI:http://localhost:8092}
+              predicates:
+                - Path=/api/v1/internal/**
+
   # Both are required for an unmatched path to reach the exception handler.
   # Without them Spring returns its own default error page instead.
   mvc:
@@ -21,4 +41,8 @@ management:
   endpoint:
     health:
       show-details: always
-
+ministore:
+  internal-token:
+    issuer: ${INTERNAL_AUTH_ISSUER}
+    audience: ${INTERNAL_AUTH_AUDIENCE}
+    public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}

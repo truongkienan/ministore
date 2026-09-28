@@ -205,7 +205,7 @@ how they communicate, and how they are secured.
   - Description: create `services/` (one folder per microservice), `frontend/client`, `frontend/dashboard`, `infra/` (docker-compose and init scripts), `deploy/k8s`, `deploy/nginx`, and `docs/`. Leave `template/` untouched as the reference source.
   - Dependencies: TASK-020
   - Expected result: folder skeleton committed; `template/` unmodified.
-    - Status: Done (2026-09-22)
+  - Status: Done (2026-09-22)
 
 - **TASK-022 — Set up the Maven build**
   - Description: create a parent aggregator POM pinning Java 17, the Spring Boot BOM, and the Spring Cloud BOM so every service inherits consistent versions; add the Maven wrapper.
@@ -217,13 +217,13 @@ how they communicate, and how they are secured.
   - Description: create a `common` module holding the standard error-response DTO, base exception types, the `@RestControllerAdvice` handler, a correlation-ID filter, and JWT parsing helpers. Deliberately keep business entities out of it so services are not coupled through a shared domain model.
   - Dependencies: TASK-022
   - Expected result: `common` builds and is importable; a documented rule on what may and may not live in it.
-    - Status: Done (2026-09-22)
+  - Status: Done (2026-09-22)
 
 - **TASK-024 — Establish code style and naming conventions**
   - Description: add `.editorconfig` and a formatter config; fix naming conventions for packages (`com.ministore.<service>`), REST paths, database tables, and Kafka topics.
   - Dependencies: TASK-022
   - Expected result: `docs/coding-conventions.md`; the IDE formats consistently.
-      - Status: Done (2026-09-22)
+  - Status: Done (2026-09-22)
 
 - **TASK-025 — Create README and documentation skeleton**
   - Description: write the root `README.md` (what the project is, how to run it) plus titled-but-empty docs files: architecture, database-design, api-design, kafka-events, service-communication, authentication, caching, distributed-transactions, local-development, docker, kubernetes, testing, deployment.
@@ -244,7 +244,7 @@ api-gateway starts and answers a health check.
   - Description: add PostgreSQL to `infra/docker-compose.yml` with a named volume and an init script that creates one separate database per owning service (a shared instance for local development, separate logical databases to preserve data ownership).
   - Dependencies: TASK-021, TASK-014
   - Expected result: container healthy; each service database exists and is reachable from DBeaver.
-    - Status: Done (2026-09-22)
+  - Status: Done (2026-09-22)
 
 - **TASK-027 — Compose service: MongoDB**
   - Description: add MongoDB with a named volume and root credentials supplied through environment variables.
@@ -274,7 +274,7 @@ api-gateway starts and answers a health check.
   - Description: create `.env` (git-ignored) plus a committed `.env.example`; establish that every credential, URL, and key reaches the application through environment variables or Spring config, never hard-coded.
   - Dependencies: TASK-026
   - Expected result: no secret appears in any committed file; `.env.example` documents every required variable.
-    - Status: Done (2026-09-23)
+  - Status: Done (2026-09-23)
 
 - **TASK-032 — Create the api-gateway skeleton**
   - Description: generate the Spring Cloud Gateway application with routes, timeouts, and CORS configured for the two Angular origins.
@@ -379,7 +379,7 @@ with roles and permissions; a customer token is rejected by every dashboard API.
   - Description: configure the api-gateway to validate JWTs, route `/api/customer/**` and `/api/internal/**` to the correct services, and reject a token whose audience does not match the route family.
   - Dependencies: TASK-039, TASK-043, TASK-032
   - Expected result: a customer token on an internal route returns 401/403 at the gateway and never reaches the service.
-  - Status: Not started
+  - Status: Done (2026-09-28)
 
 - **TASK-048 — Service-to-service authentication**
   - Description: decide and implement how internal calls authenticate (propagated user token vs a service token vs network-level trust), and document the trade-offs.
@@ -1480,3 +1480,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-25 | v3.3 | DEFECT fix across `common`, `customer-auth-service` and `internal-identity-service`: every `citext` comparison issued through JPA was case-sensitive, so the column type did nothing for queries and worked only inside the unique index. `pg_cast` defines `citext -> varchar` as implicit but `varchar -> citext` as assignment-only, so PostgreSQL resolves `citext_column = varchar_parameter` by casting the column down to varchar; JDBC sends every Java String as typed varchar. Consequences: a customer who registered with any capital letter in their email could not log in with different casing, and both `existsByEmail` pre-checks missed case-different duplicates, surfacing as 500 from the unique index. Fixed with `CAST(:email AS citext)` in the affected queries, which keeps the unique index usable. `GlobalExceptionHandler` now maps `DataIntegrityViolationException` to 409 `CONSTRAINT_VIOLATION`, so a constraint refusal is never a 500 even when a pre-check misses or two concurrent requests race it. Earlier verification missed this because `psql` was used with untyped literals, which resolve to `citext` and compare case-insensitively. | TASK-006, TASK-030, TASK-038, TASK-039, TASK-045 |
 | 2026-09-25 | v3.4 | DEFECT fix in `common`, superseding the narrower fix recorded as v3.2: `GlobalExceptionHandler` now extends `ResponseEntityExceptionHandler`. It previously did not, so Spring MVC's own exceptions were claimed by its catch-all `@ExceptionHandler(Exception.class)` and returned 500 — a missing permission, a malformed path variable, an unsupported method and an unsupported media type all reported as server errors and logged at ERROR with stack traces. A `@PreAuthorize` denial was among them, so TASK-046's "403 when the permission is missing" was unobservable. The `ErrorResponse` shape is preserved by overriding `handleExceptionInternal` and `handleMethodArgumentNotValid`; the hand-written handlers for `NoHandlerFoundException`, `HttpMessageNotReadableException` and `MethodArgumentNotValidException` were removed, because declaring an exception type the parent already declares fails startup with an ambiguous-handler error. `AccessDeniedException` maps to 403 `ACCESS_DENIED` and `DataIntegrityViolationException` to 409 `CONSTRAINT_VIOLATION`; the latter required adding `spring-tx` to `common`, which `api-gateway` inherits unused. | TASK-030, TASK-044, TASK-045, TASK-046 |
 | 2026-09-25 | v3.5 | CLARIFICATION to TASK-046: no code was required. The mechanism — resource-server filter chain, `perms`-to-authority conversion and `@PreAuthorize` — landed in TASK-044 per v2.9, and `common` extending `ResponseEntityExceptionHandler` per v3.4 is what made a denial return 403 rather than 500. An audit confirms all 15 dashboard endpoints declare a permission: 7 on `RoleController` (`role:create/read/update/delete`), 7 on `InternalUserController` (`user:create/read/update`), 1 on `PermissionController` (`role:read`, since no `permission:*` exists and the list serves the role editor). The 4 `InternalAuthController` endpoints are deliberately exempt — `login`, `refresh` and `logout` are `permitAll` because they are how a token is obtained, and `password` is guarded by the `typ=password_change` check in `PasswordChangeService` because its caller has no roles by definition. Expected result verified in both directions: an account holding only `order:read` and `customer:read` receives 403 from `GET /api/v1/internal/roles`; after `role:read` is granted to its role, a **newly issued** token receives 200 while the token issued before the grant still receives 403, confirming that permissions travel in the token and a grant reaches a live session only at its next token — at most one 15-minute access-token lifetime. Rolling the pattern out to other dashboard services is not deferred but vacuous: no other dashboard service exists yet. TASK-063 is the first that will need the same `SecurityConfig`, at which point the converter and filter chain should move into `common` rather than be copied. | TASK-046, TASK-044, TASK-063 |
+| 2026-09-28 | v3.6 | CLARIFICATION to TASK-047: the gateway routes the paths the services actually expose — `/api/v1/auth/customers/**` to customer-auth-service, and `/api/v1/auth/internal/**` plus `/api/v1/internal/**` to internal-identity-service — rather than the `/api/customer/**` and `/api/internal/**` prefixes in the task description, which were written before any endpoint existed and conflict with the paths v2.2 and v2.3 pinned. No path rewriting, so a request has one path at the gateway and at the service, keeping logs and correlation IDs comparable. The gateway loads both issuers' **public** keys from the PEM files already referenced in `.env` rather than from a JWKS endpoint: no service exposes one, public keys are not secrets, and a JWKS advertising a `kid` different from the thumbprint-derived one `NimbusJwtEncoder` already stamps would fail verification outright. JWKS and key rotation stay with Phase 16–17, which `authentication.md` already owns. Two `SecurityFilterChain` beans with distinct `securityMatcher`s select the decoder by route family, so a customer token on an internal route fails signature verification before any claim is read. | TASK-047, TASK-007, TASK-032 |
