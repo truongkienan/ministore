@@ -16,7 +16,7 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
 | `customer-auth-service` | Storefront account credentials: registration, login/logout, password hashing, JWT issuance and refresh. | Store profile or address data. Issue any token accepted by the dashboard. |
 | `internal-identity-service` | Employee accounts, roles, permissions, role assignment, RBAC enforcement data. Issues dashboard tokens only. | Share tables, users, or token audience with customer accounts. |
 | `customer-service` | Customer profile and customer addresses. References the administrative hierarchy by ID but does not own it. | Authenticate anyone, store credentials, or own the address hierarchy. |
-| `address-service` | Administrative reference hierarchy: countries, provinces, districts, wards. Read-mostly, exposed read-only to other services. | Store any customer-specific address. Own `customer_addresses`. |
+| `address-service` | Administrative reference hierarchy: countries, provinces, wards. Read-mostly, exposed read-only to other services. | Store any customer-specific address. Own `customer_addresses`. |
 | `catalog-service` | Categories, products, variants, images, units. Source of truth for product identity and price. | Track stock levels or reservations. |
 | `inventory-service` | Stock per product and warehouse, reservations, inventory transactions. | Know prices or product descriptions. |
 | `cart-service` | Active carts and wishlists, for both logged-in and guest shoppers. | Create orders or take payment. |
