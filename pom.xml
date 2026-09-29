@@ -31,7 +31,7 @@
          <module>services/customer-auth-service</module>
          <module>services/internal-identity-service</module>
         <!-- <module>services/customer-service</module> -->
-        <!-- <module>services/address-service</module> -->
+         <module>services/address-service</module>
         <!-- <module>services/catalog-service</module> -->
         <!-- <module>services/inventory-service</module> -->
         <!-- <module>services/cart-service</module> -->
