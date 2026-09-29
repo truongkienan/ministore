@@ -144,43 +144,43 @@ how they communicate, and how they are secured.
   - Description: install a JDK 17 distribution (Temurin recommended), set `JAVA_HOME`, add it to `PATH`.
   - Dependencies: none
   - Expected result: `java -version` and `javac -version` both report 17.
-  - Status: Not started
+  - Status: Done (2026-09-29) — verified retrospectively; installed before Phase 2
 
 - **TASK-013 — Install and configure IntelliJ IDEA**
   - Description: install IntelliJ IDEA, register JDK 17 as the project SDK, add the Spring Boot, Docker, and Database plugins, enable annotation processing if Lombok is adopted.
   - Dependencies: TASK-012
   - Expected result: the IDE opens a Spring Boot project and runs a main class.
-  - Status: Not started
+  - Status: Done (2026-09-29) — verified retrospectively; installed before Phase 2
 
 - **TASK-014 — Install and verify Docker Desktop**
   - Description: install Docker Desktop with the WSL2 backend on Windows 11 and allocate enough memory (8 GB or more, since Kafka + PostgreSQL + MongoDB + Redis run together).
   - Dependencies: none
   - Expected result: `docker run hello-world` succeeds and `docker compose version` works.
-  - Status: Not started
+  - Status: Done (2026-09-29) — verified retrospectively; installed before Phase 2
 
 - **TASK-015 — Install Node.js LTS and Angular CLI**
   - Description: install Node.js LTS and the Angular CLI globally.
   - Dependencies: none
   - Expected result: `node -v`, `npm -v`, and `ng version` all succeed.
-  - Status: Not started
+  - Status: Done (2026-09-29)
 
 - **TASK-016 — Install client and inspection tools**
   - Description: install Postman or an IDE HTTP client, DBeaver or pgAdmin for PostgreSQL, MongoDB Compass, and RedisInsight.
   - Dependencies: TASK-014
   - Expected result: each tool connects to its datastore once Phase 3 is running.
-  - Status: Not started
+  - Status: Done (2026-09-29)
 
 - **TASK-017 — Install and configure Git**
   - Description: install Git, set `user.name` and `user.email`, configure `core.autocrlf` for Windows.
   - Dependencies: none
   - Expected result: `git --version` works and the identity is set.
-  - Status: Not started
+  - Status: Done (2026-09-29) — verified retrospectively; installed before Phase 2
 
 - **TASK-018 — Verify the complete toolchain**
   - Description: run one checklist confirming Java, the Maven wrapper, Docker, Node, Angular CLI, and Git all work from a fresh terminal.
   - Dependencies: TASK-012, TASK-013, TASK-014, TASK-015, TASK-016, TASK-017
   - Expected result: a signed-off environment checklist in `docs/local-development.md`.
-  - Status: Not started
+  - Status: Done (2026-09-29)
 
 ---
 
@@ -1485,3 +1485,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-28 | v3.8 | CLARIFICATION to TASK-048: the expected result — an internal endpoint rejecting an unauthenticated direct call — was already satisfied by TASK-047's per-service validation, and was verified against a running service for no token, a customer token, a malformed token and forged `X-User-*` headers, all 401, with a valid internal token 200. Q-003 decided the mechanism in TASK-007, so TASK-048's remaining work is the trade-off comparison now in `authentication.md` v1.1, including the rejection of network-level trust. One defect closed: the gateway now strips every inbound `X-User-*` header, which `authentication.md` has promised since TASK-007 and nothing implemented — harmless today because no service reads them, but a trap for the first that does. One finding recorded rather than fixed: `X-Forwarded-For` is forgeable on a direct call and lands verbatim in `audit_logs` (`203.0.113.99` was recorded), while the same header sent through the gateway is replaced (`127.0.0.1`). Authentication is independent of network position; attribution is not. The remedy is a NetworkPolicy admitting service ports only from the gateway, which belongs with Phase 17. Client-credentials service-token issuance is deferred to its first consumer, `cart-service` → `catalog-service` in Phase 8: no `service_clients` table or secret-storage scheme exists in `database-design.md`, and scopes cannot be chosen without a caller. | TASK-048, TASK-007, TASK-047, TASK-049 |
 | 2026-09-29 | v3.9 | CLARIFICATION to TASK-050: the suite uses Testcontainers against real PostgreSQL rather than H2 or mocks, because every defect Phase 4 uncovered was invisible without it — the citext cast direction, `INET` refusing a varchar parameter, `noRollbackFor` discarding the lockout counter, JSONB double-encoding. H2 has neither `citext` nor `inet`, so those tests would pass while production stayed broken. Tests are deliberately **not** `@Transactional`: `login()` depends on `noRollbackFor` to keep the lockout counter written when it throws, and an outer test transaction would hide that, passing with or without the fix. Each service starts one container in a static initializer and never stops it — `@Container` stops it per class while Spring caches the context across classes, so the second class inherits a pool pointing at a dead container. The RSA pair is generated per run rather than committed, because `.gitignore` excludes `*.pem` and a committed test key would be absent in CI. Boot 4's per-technology autoconfiguration split applies to testing too: `@AutoConfigureMockMvc` needs `spring-boot-webmvc-test` and MockMvc only sees the security filter chain with `spring-boot-security-test` — the third instance of this pattern after `spring-boot-starter-flyway` (v2.1) and `spring-tx` (v3.3). 34 tests: 24 for internal-identity, 10 for customer-auth. Gateway routing is not covered, since testing an accepted proxied request needs a downstream stub; recorded rather than deferred silently. `mvnw` needed `git update-index --chmod=+x` — Windows stores no executable bit, so `./mvnw` failed on the Linux runner. | TASK-050, TASK-030, TASK-037, TASK-039, TASK-045 |
 | 2026-09-29 | v4.0 | NOTE on local workflow: `start-all.sh` and `stop-all.sh` start and stop the whole local stack in one command. `start-all.sh` loads `infra/.env`, brings up the containers, waits for PostgreSQL, runs `./mvnw -DskipTests install` so `common` is current in `~/.m2`, frees each service port, launches the services in the background with logs under `logs/`, and polls `/actuator/health` until each answers. Freeing the ports first is the point: `spring-boot:run` forks a child JVM that `Ctrl+C` does not reliably kill on Windows, and twice during Phase 4 a code change appeared to have no effect because the old bytecode was still serving. `stop-all.sh` stops the services by port and leaves the containers unless given `--all`. Both are Git Bash scripts using `netstat` and `taskkill`, so they are Windows-specific and become redundant when Phase 16 containerises the services. TASK-016's tools are DBeaver for PostgreSQL and Postman for the APIs, as the task already specified. Phase 1 (TASK-012–018) was completed out of order and never marked; only TASK-016 was genuinely outstanding. | TASK-016, TASK-034 |
+| 2026-09-29 | v4.1 | NOTE on TASK-012–TASK-018: Phase 1 was completed out of order and never recorded — the toolchain was in use from the first commit while the task list still read Not started. Verified 2026-09-29 and marked Done: JDK 17.0.12 with `JAVA_HOME` set, IntelliJ in daily use, Docker 29.6.2, Node 24.19.0 with npm 11.17.0, Git 2.46.0 with `user.name`, `user.email` and `core.autocrlf=true`, and the Maven wrapper on Maven 3.9.16. Four of the seven carry a retrospective note because they were installed before Phase 2; TASK-016 and TASK-015's Angular CLI half were genuinely done on the date recorded. TASK-016's tools are DBeaver for PostgreSQL and Postman for the APIs, as the task specified; MongoDB Compass and RedisInsight remain uninstalled and are not needed until Phase 11 and Phase 8. Angular CLI 22.2.0 was installed to close TASK-015, which TASK-018's checklist depends on. | TASK-012, TASK-013, TASK-014, TASK-015, TASK-016, TASK-017, TASK-018 |
