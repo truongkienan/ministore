@@ -1,10 +1,10 @@
 # MiniStore — Architecture
 | Field | Value |
 |---|---|
-| Version | v1.2 |
+| Version | v1.3 |
 | Created | 2026-09-19 |
-| Updated | 2026-09-23 |
-| Covers | TASK-002 decomposition; decisions from TASK-003, 005, 007, 019, 033, 196 |
+| Updated | 2026-09-29 |
+| Covers | TASK-002 decomposition; decisions from TASK-003, 005, 007, 019, 033, 051, 196 |
 
 ## Services
 
@@ -33,11 +33,23 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   separate account domains is satisfied independently, by `internal-identity-service`.
   Reversal trigger: if these two never deploy independently in practice, merge them.
 
-- **A dedicated `address-service` owns the administrative hierarchy** (Q-004, TASK-005).
-  Chosen over folding it into `customer-service` so that shipping or order flows can consume
-  it independently later. Accepted cost: `customer_addresses.ward_code` is a cross-service
-  reference with no database-level foreign key; validity is enforced by calling
-  `address-service` on write. Baseline service count is therefore eleven, not ten.
+- **A dedicated `address-service` owns the administrative hierarchy** (Q-004, TASK-005;
+  confirmed by TASK-051). Chosen over folding it into `customer-service` so that shipping or
+  order flows can consume it independently later. Accepted cost:
+  `customer_addresses.ward_code` is a cross-service reference with no database-level foreign
+  key; validity is enforced by calling `address-service` on write. Baseline service count is
+  therefore eleven, not ten.
+
+  TASK-051's own description recommended the opposite — keeping the hierarchy inside
+  `customer-service` while it has one consumer. That recommendation predates TASK-005 and is
+  superseded. It was re-examined when Phase 5 began, with no code written for either service,
+  so reversing was still free; the decision stands because nothing has changed since it was
+  made.
+
+  Reversal trigger: reaching the end of Phase 9 with `customer-service` still the only
+  consumer. At that point the independence being paid for has not materialised, and the four
+  tables should move into `customer-service` where a real foreign key can enforce what a REST
+  call currently validates.
 
 - **Carts and wishlists use different stores** (Q-006, TASK-005). `cart-service` keeps carts
   in Redis with TTL and wishlists in PostgreSQL. Carts are high-write and disposable;
