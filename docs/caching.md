@@ -38,8 +38,7 @@ ever share an instance, and `SCAN` with a prefix can inspect or purge one servic
 | `catalog:category:tree` | Full category tree for the nav menu | 6 h | Direct eviction on category write — see below |
 | `catalog:listing:{categorySlug}:{currency}:{page}:{sort}` | One page of a product listing | 15 min | `ProductCreated`, `ProductUpdated` |
 | `address:provinces:{countryCode}` | Province list for the checkout dropdown | 30 d | Manual — reference data |
-| `address:districts:{provinceCode}` | District list | 30 d | Manual |
-| `address:wards:{districtCode}` | Ward list | 30 d | Manual |
+| `address:wards:{provinceCode}` | Ward list | 30 d | Manual |
 | `authz:perms:{internalUserId}` | Effective permission set | 15 min | Role or grant change |
 | `authz:jwks:{issuer}` | Issuer public keys | 10 min | Key rotation |
 
