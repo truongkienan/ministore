@@ -1,0 +1,22 @@
+spring:
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+ministore:
+  auth:
+    issuer: https://auth.test.local/customer
+    audience: ministore-storefront-test
+    access-token-ttl: PT15M
+    refresh-token-ttl: P30D
+
+logging:
+  level:
+    org.testcontainers: WARN
+    com.github.dockerjava: WARN
