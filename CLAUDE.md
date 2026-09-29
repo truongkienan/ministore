@@ -72,6 +72,31 @@ Backend: Java 17, Spring Boot, Spring Cloud, PostgreSQL, MongoDB, Redis, Kafka, 
 Docker, Kubernetes, NGINX, PayPal + COD payments.
 Frontend: Angular (separate client app and dashboard app).
 
+## Local commands
+
+| Task | Command |
+|---|---|
+| Start everything | `./start-all.sh` |
+| Stop services | `./stop-all.sh` |
+| Stop services and containers | `./stop-all.sh --all` |
+| Run one service | `set -a && source infra/.env && set +a && ./mvnw -pl services/<name> spring-boot:run` |
+| Run tests for a service | `./mvnw -pl services/<name> test` |
+| Rebuild `common` after editing it | `./mvnw -q -pl services/common -am install -DskipTests` |
+
+Git Bash, not PowerShell — anything that sources `infra/.env` is bash-only. PowerShell 5.1 also
+has no `&&`; use `;`.
+
+**Editing `common` requires an install step**; editing a service does not. Services resolve
+`common` from `~/.m2`, not from the source tree, so a change to it is invisible until installed.
+
+**After editing a service, restart it — do not just recompile.** `spring-boot:run` forks a child
+JVM that `Ctrl+C` does not always kill on Windows, so the old bytecode keeps serving and tests
+appear to pass against code that is no longer there. `start-all.sh` frees the ports first, which
+is why it is the safer way to restart.
+
+Tools: DBeaver for PostgreSQL, Postman for APIs, MongoDB Compass and RedisInsight when those
+phases arrive (TASK-016).
+
 ## Architecture constraints
 
 - Microservices; each service owns its data. Never query another service's database directly.
@@ -83,12 +108,20 @@ Frontend: Angular (separate client app and dashboard app).
 
 ## Current status (update as it changes)
 
-- Phase 0 in progress. No application code exists yet — the work so far is design documents.
-- Done: TASK-001, TASK-002 (service decomposition), TASK-005 (database ownership map).
-  TASK-006 (full data model) is in progress — 22 of 33 tables specified.
+- **Phases 0–4 complete.** Phase 5 (Address Management, TASK-051–057) is next.
+- Three services run locally: `api-gateway` (8090), `customer-auth-service` (8091),
+  `internal-identity-service` (8092). Four Maven modules are active; the other eight services
+  are commented out in the parent pom until their phase.
+- 34 automated tests run against real PostgreSQL via Testcontainers, and in CI on every push
+  and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
-- **Still blocked:** Q-001, Q-002, Q-003, Q-007, Q-008. Resolved: Q-004 (dedicated
-  address-service), Q-005 (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL
-  wishlists). Raise the relevant question before starting a task it blocks.
+- **Phase 1 (TASK-012–018) is marked Not started but is effectively done** except TASK-016
+  (client and inspection tools). The toolchain works; the record lags.
+- **Open questions:** Q-007 (PayPal sandbox, blocks Phase 10) and Q-008 (datastores in-cluster,
+  blocks Phase 17). Resolved: Q-001 (reviews in catalog-service), Q-002 (no service registry),
+  Q-003 (token propagation), Q-004 (dedicated address-service), Q-005 (catalog on PostgreSQL
+  + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
+- Change Log is at v3.9. Read the recent entries before starting a task — several record
+  defects and Spring Boot 4 behaviour that will otherwise catch you again.
