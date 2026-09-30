@@ -9,6 +9,7 @@ case "${1:-}" in
   auth|customer-auth)          MODULE=services/customer-auth-service;     PORT=8091 ;;
   internal|internal-identity)  MODULE=services/internal-identity-service; PORT=8092 ;;
   address)                     MODULE=services/address-service;           PORT=8093 ;;
+  catalog)                     MODULE=services/catalog-service;           PORT=8094 ;;
   *)
     echo "Usage: ./run.sh <name>"
     echo
@@ -16,6 +17,7 @@ case "${1:-}" in
     echo "  auth       customer-auth-service      8091"
     echo "  internal   internal-identity-service  8092"
     echo "  address    address-service            8093"
+    echo "  catalog    catalog-service            8094"
     exit 1 ;;
 esac
 
