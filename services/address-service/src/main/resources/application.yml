@@ -10,6 +10,13 @@ spring:
     username: ${ADDRESS_DB_USER}
     password: ${ADDRESS_DB_PASSWORD}
 
+  data:
+    redis:
+      host: ${ADDRESS_REDIS_HOST:localhost}
+      port: ${ADDRESS_REDIS_PORT:6379}
+      password: ${REDIS_CACHE_PASSWORD}
+      timeout: 2s
+
   flyway:
     enabled: true
     locations: classpath:db/migration

@@ -9,7 +9,8 @@ import com.ministore.address.web.dto.ProvinceResponse;
 import com.ministore.address.web.dto.WardResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+import com.ministore.address.config.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 import java.util.List;
 
 /**
@@ -43,6 +44,7 @@ public class HierarchyService {
      * 404 when the country does not exist, rather than an empty list. A dropdown
      * that sent a bad code should learn that, not silently render nothing.
      */
+    @Cacheable(cacheNames = CacheConfig.PROVINCES, key = "#countryCode")
     public List<ProvinceResponse> listProvinces(String countryCode) {
         if (!countries.existsById(countryCode)) {
             throw new ResourceNotFoundException("Country", countryCode);
@@ -52,6 +54,7 @@ public class HierarchyService {
             .toList();
     }
 
+    @Cacheable(cacheNames = CacheConfig.WARDS, key = "#provinceCode")
     public List<WardResponse> listWards(Integer provinceCode) {
         if (!provinces.existsById(provinceCode)) {
             throw new ResourceNotFoundException("Province", provinceCode);
