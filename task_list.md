@@ -466,7 +466,7 @@ reference it.
   - Description: decide PostgreSQL vs MongoDB for catalog and justify it. Points to weigh: products have a stable relational structure and need joins to categories and units, while variant attributes are naturally schemaless. A hybrid (relational core with JSONB attributes) is a legitimate third option.
   - Dependencies: TASK-005
   - Expected result: decision with reasoning in `docs/database-design.md`.
-  - Status: Not started
+  - Status: Done (2026-09-29)
 
 - **TASK-060 — Category schema and migrations**
   - Description: create `categories` supporting a tree through a self-referencing parent id, with unique slug, display order, active flag, and an index on parent id.
@@ -1406,31 +1406,37 @@ guessing would mean building a structure that later has to be torn out.
   - Question: are product reviews/ratings in scope for the first build, and should search stay inside catalog (PostgreSQL full-text) or become a separate search-service with Elasticsearch?
   - Why it matters: reviews are listed as a functional requirement but no service is assigned to them, and a separate search service adds a whole extra datastore, sync pipeline, and failure mode.
   - Recommendation: implement reviews inside catalog-service first; use PostgreSQL full-text search and extract a search-service only if relevance or faceting demands it.
+  - Resolved: 2026-09-22 (v1.3) — reviews inside catalog-service; PostgreSQL full-text search. See `docs/architecture.md`.
 
 - **Q-002 — Service discovery and configuration (blocks TASK-033)**
   - Question: should Eureka and Spring Cloud Config be used, or is Docker Compose DNS plus Kubernetes DNS with ConfigMaps sufficient?
   - Why it matters: the plan says to propose discovery only where genuinely needed; adding Eureka means an extra service to run, secure, and deploy.
   - Recommendation: skip both initially; revisit if dynamic scaling with client-side load balancing becomes a requirement.
+  - Resolved: 2026-09-23 (TASK-033) — no service registry and no config server; platform DNS plus environment variables. See `docs/architecture.md`.
 
 - **Q-003 — Service-to-service authentication (blocks TASK-048)**
   - Question: propagate the end-user JWT between services, issue dedicated service tokens, or rely on network isolation inside the cluster?
   - Why it matters: it changes every internal client, the gRPC interceptors, and the security test suite.
   - Recommendation: propagate the user token for user-initiated calls and use a service token for event-driven and background work.
+  - Resolved: 2026-09-21 (v1.2) — propagate the user token for user-initiated calls, dedicated service token for event-driven work. See `docs/authentication.md`.
 
 - **Q-004 — Owner of administrative address data (blocks TASK-051)**
   - Question: does the country/province/district/ward hierarchy live in customer-service or in its own address-service?
   - Why it matters: order and shipping may need the hierarchy too, and moving owned data between services later is expensive.
   - Recommendation: keep it in customer-service and snapshot the resolved address text into each order, so order-service never needs to query it.
+  - Resolved: 2026-09-19 (v1.1) — a dedicated `address-service`, **not** customer-service as recommended above. See `docs/architecture.md` and Change Log v4.2.
 
 - **Q-005 — Catalog datastore (blocks TASK-059)**
   - Question: PostgreSQL, MongoDB, or a hybrid for catalog?
   - Why it matters: it determines the entire catalog persistence layer and how variants are modelled.
   - Recommendation: PostgreSQL for the relational core with JSONB for variable variant attributes; this still exercises MongoDB elsewhere (notifications, and optionally reviews).
+  - Resolved: 2026-09-19 (v1.1) — PostgreSQL with JSONB and a GIN index on `product_variants.attributes`. See `docs/database-design.md` lines 62-64 and 594.
 
 - **Q-006 — Cart datastore (blocks TASK-083)**
   - Question: Redis, MongoDB, or PostgreSQL for carts, and how long must a guest cart survive?
   - Why it matters: it decides durability guarantees and whether an abandoned cart can be recovered.
   - Recommendation: Redis with TTL for guest carts, a durable store for logged-in carts, merged at login.
+  - Resolved: 2026-09-19 (v1.1) — Redis carts with TTL, PostgreSQL wishlists. Two Redis instances per v1.7; see `docs/caching.md`.
 
 - **Q-007 — PayPal sandbox credentials (blocks TASK-104)**
   - Question: do you already have a PayPal developer account and sandbox application, and which currency should the store use?
@@ -1492,3 +1498,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-09-29 | v4.5 | CLARIFICATION to TASK-054: the endpoints are `GET /api/v1/addresses/countries`, `/countries/{countryCode}/provinces` and `/provinces/{provinceCode}/wards` — two levels, not the three the description assumes, per v4.4. **No pagination.** The description asks for it "where the result set is large", but the largest response is one province's wards, a few hundred rows, and a cascading dropdown needs every option to render its select — paging it would break the use case the expected result names. Reversal trigger: `countries` growing beyond the single row this storefront needs, or a province exceeding roughly a thousand wards. The lookups are **public**: published government reference data with nothing sensitive in it, needed by a guest shopper at checkout before any login exists, which `cart-service` supports explicitly. An unknown parent returns 404 rather than an empty list, so a bad code is distinguishable from a childless parent. Entities use assigned identifiers with no `@UuidGenerator` — the first in the project — and map no timestamps, since nothing in Java writes these rows. **TASK-054's expected result cannot be fully demonstrated until TASK-053 seeds the data**: the endpoints are proven to query correctly, returning `200 []` for an empty table and `404` for an absent parent, but "can drive a cascading dropdown" needs rows. | TASK-054, TASK-053, TASK-052 |
 | 2026-09-29 | v4.6 | CLARIFICATION to TASK-055: the hierarchy lookups cache to `redis-cache` (6379, `allkeys-lru`, no persistence) — not `redis-state`, whose `noeviction` policy exists so carts are never dropped and must not be shared with disposable data. Keys are `address:provinces:{countryCode}` and `address:wards:{provinceCode}` with a 30-day TTL, exactly as `caching.md` specifies; `computePrefixWith(name -> name + ":")` is required because Spring's default prefix is `name::`, which would produce `address:wards::1` and silently defeat a manual `DEL`. Countries are not cached: `caching.md` lists no key for them and this storefront has one row. Values serialize with `GenericJacksonJsonRedisSerializer`, **not** `GenericJackson2JsonRedisSerializer` — Boot 4 ships Jackson 3 (`tools.jackson`) and the "2" variant binds to `com.fasterxml.jackson`, failing at the first write. Verified: a 404 writes no key, because the exception is thrown rather than returned; a successful lookup writes one key with a 30-day TTL holding JSON. **An empty list is cached like any other value**, so calling a lookup before TASK-053 seeds the data stores `[]` for thirty days and seeding will not change what callers see until the keys are deleted — the manual invalidation path is now documented in `caching.md`. Latency was not meaningfully measured: with the hierarchy unseeded both paths return an empty list and are dominated by HTTP overhead on localhost, so the figure is deferred to TASK-057, which runs after real data exists and can compare a cold and warm ward lookup against a province holding a few hundred rows. | TASK-055, TASK-053, TASK-057, TASK-009, TASK-028 |
 | 2026-09-29 | v4.7 | CLARIFICATION to TASK-056 and TASK-079: TASK-056 implements `customer_addresses`, which `database-design.md` assigns to `customer-service` — a service with no module, pom or source, created by **TASK-079** in Phase 8. Phase 5 as written reaches into a service a later phase builds. TASK-056 is therefore deferred to Phase 8, to be done after TASK-079 and TASK-080 so the address book is added to a service that already owns `customers` and can enforce the account reference. Creating `customer-service` early inside Phase 5 was rejected: its other responsibilities — the `customers` table, the profile APIs, the outbox, and consuming `CustomerRegistered` — all belong to Phase 8, so an early skeleton would be a half-service revisited immediately. TASK-079's own description already anticipates this, saying the service owns "profile data, addresses, and the address hierarchy if TASK-051 placed it here"; TASK-051 placed the hierarchy in `address-service`, so TASK-079 owns addresses but not the hierarchy. Phase 5 therefore closes at six tasks once TASK-053 and TASK-057 complete, not seven. | TASK-056, TASK-079, TASK-051, TASK-006 |
+| 2026-09-29 | v4.8 | CLARIFICATION to TASK-059 and the Open Questions section: TASK-059's expected result was already satisfied — Q-005 was resolved on 2026-09-19 (v1.1) and `database-design.md` carries both the decision and its reasoning at lines 62-64, with the GIN index on `product_variants.attributes` at line 594 making it concrete. The hybrid TASK-059 names as "a legitimate third option" is precisely what was chosen: a relational core with JSONB for variant attributes, giving schemaless attributes and joins in one engine and one transaction model. Separately, **Q-001 through Q-006 were still written as open and still claimed to block tasks that have since completed**, ten days after the last of them was resolved. Q-004's recommendation was actively misleading, advising the hierarchy stay in `customer-service` when the decision went to a dedicated `address-service`. Each now carries a Resolved line naming the date, the Change Log version, and where the decision lives. Q-007 (PayPal sandbox) and Q-008 (datastores in-cluster) remain genuinely open. | TASK-059, TASK-005, Q-001, Q-002, Q-003, Q-004, Q-005, Q-006 |
