@@ -28,7 +28,7 @@ public class SecurityConfig {
     public SecurityFilterChain internalApiChain(HttpSecurity http,
                                                 JwtDecoder internalJwtDecoder) throws Exception {
         http
-            .securityMatcher("/api/v1/internal/**")
+            .securityMatcher("/api/v1/internal/**", "/api/v1/admin/**")
             .csrf(csrf -> csrf.disable())
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(session ->

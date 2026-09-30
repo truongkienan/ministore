@@ -25,6 +25,10 @@ spring:
               predicates:
                 - Path=/api/v1/internal/**
 
+            - id: catalog-admin
+              uri: ${CATALOG_URI:http://localhost:8094}
+              predicates:
+                - Path=/api/v1/admin/categories/**
   # Both are required for an unmatched path to reach the exception handler.
   # Without them Spring returns its own default error page instead.
   mvc:
