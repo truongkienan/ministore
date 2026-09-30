@@ -34,3 +34,9 @@ management:
   endpoint:
     health:
       show-details: always
+
+ministore:
+  internal-token:
+    issuer: ${INTERNAL_AUTH_ISSUER}
+    audience: ${INTERNAL_AUTH_AUDIENCE}
+    public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}

@@ -13,6 +13,8 @@ SERVICES=(
   "api-gateway:8090:services/api-gateway"
   "customer-auth:8091:services/customer-auth-service"
   "internal-identity:8092:services/internal-identity-service"
+  "address:8093:services/address-service"
+  "catalog:8094:services/catalog-service"
 )
 
 free_port() {
@@ -86,6 +88,8 @@ if [ "$failed" -eq 0 ]; then
   echo "  gateway            http://localhost:8090"
   echo "  customer-auth      http://localhost:8091"
   echo "  internal-identity  http://localhost:8092"
+  echo "  address            http://localhost:8093"
+  echo "  catalog            http://localhost:8094"
   echo "  logs               logs/*.log"
 fi
 exit "$failed"
