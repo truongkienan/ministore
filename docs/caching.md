@@ -147,3 +147,27 @@ producer with no independent reader.)*
   and skipping it makes restarts instant.
 - **Cache metrics.** Hit rate per key class is what tells you whether a TTL is right. Wiring it
   up belongs with observability work, not the design.
+
+### Manual invalidation — the address hierarchy
+
+`address:provinces:{countryCode}` and `address:wards:{provinceCode}` have no event to
+invalidate them, because nothing in the system changes administrative boundaries. They
+change when a government reorganisation is loaded as a migration, which is a deliberate
+act by an operator — so the cache is cleared deliberately too.
+
+After seeding or re-seeding the hierarchy:
+
+    redis-cli -h localhost -p 6379 -a "$REDIS_CACHE_PASSWORD" --scan --pattern 'address:*' | \
+      xargs -r redis-cli -h localhost -p 6379 -a "$REDIS_CACHE_PASSWORD" DEL
+
+`--scan` rather than `KEYS` because `KEYS` blocks the server while it walks the keyspace.
+At this key count it would not matter, but the habit does.
+
+**An empty list is cached like any other value.** Calling a lookup before the hierarchy is
+seeded stores `[]` for thirty days, and seeding afterwards will not change what callers
+see until the keys above are deleted. This is the single most likely way to be confused by
+this cache, and it is a consequence of the thirty-day TTL being correct for data that
+otherwise never changes.
+
+Null is not cached — `disableCachingNullValues()` — and a 404 for an unknown parent is
+thrown rather than returned, so failures never enter the cache.
