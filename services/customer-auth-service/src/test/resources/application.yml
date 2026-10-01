@@ -15,6 +15,7 @@ ministore:
     audience: ministore-storefront-test
     access-token-ttl: PT15M
     refresh-token-ttl: P30D
+    password-min-length: 12
 
 logging:
   level:
