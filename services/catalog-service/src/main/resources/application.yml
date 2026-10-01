@@ -2,6 +2,11 @@ server:
   port: ${CATALOG_PORT:8094}
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 10MB
+
   application:
     name: catalog-service
 
@@ -40,3 +45,7 @@ ministore:
     issuer: ${INTERNAL_AUTH_ISSUER}
     audience: ${INTERNAL_AUTH_AUDIENCE}
     public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
+
+  storage:
+    media-path: ${CATALOG_MEDIA_PATH:./media}
+    max-file-size-bytes: 5242880
