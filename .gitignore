@@ -41,3 +41,7 @@ logs/
 # ---- OS ----
 .DS_Store
 Thumbs.db
+
+# Uploaded product images — content, not source
+media/
+services/*/media/
