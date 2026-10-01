@@ -14,7 +14,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+import com.ministore.customerauth.config.AuthProperties;
+import com.ministore.customerauth.exception.PasswordTooShortException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -28,19 +29,26 @@ public class CustomerRegistrationService {
     private final OutboxEventRepository outbox;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
+    private final AuthProperties properties;
 
     public CustomerRegistrationService(CustomerCredentialRepository credentials,
                                        OutboxEventRepository outbox,
                                        PasswordEncoder passwordEncoder,
-                                       ObjectMapper objectMapper) {
+                                       ObjectMapper objectMapper,
+                                       AuthProperties properties) {
         this.credentials = credentials;
         this.outbox = outbox;
         this.passwordEncoder = passwordEncoder;
         this.objectMapper = objectMapper;
+        this.properties = properties;
     }
 
     @Transactional
     public RegisterCustomerResponse register(RegisterCustomerRequest request) {
+        if (request.password().length() < properties.passwordMinLength()) {
+            throw new PasswordTooShortException(properties.passwordMinLength());
+        }
+
         if (credentials.existsByEmail(request.email())) {
             throw new DuplicateEmailException();
         }

@@ -43,3 +43,4 @@ ministore:
     public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
     access-token-ttl: ${CUSTOMER_ACCESS_TOKEN_TTL}
     refresh-token-ttl: ${CUSTOMER_REFRESH_TOKEN_TTL}
+    password-min-length: ${CUSTOMER_PASSWORD_MIN_LENGTH:12}

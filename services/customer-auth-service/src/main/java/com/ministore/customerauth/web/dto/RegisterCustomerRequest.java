@@ -12,7 +12,10 @@ public record RegisterCustomerRequest(
     String email,
 
     @NotBlank(message = "Password is required")
-    @Size(min = 12, max = 128, message = "Password must be between 12 and 128 characters")
+    // Minimum lives in CustomerRegistrationService — it is configurable, and an
+    // annotation attribute must be a compile-time constant. The maximum stays
+    // here: 128 is a bcrypt-era guard, not a policy, and never changes.
+    @Size(max = 128, message = "Password must be at most 128 characters")
     String password,
 
     @NotBlank(message = "Full name is required")
