@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.ministore.catalog.web.dto.SetProductCategoriesRequest;
 
 import java.util.List;
 import java.util.UUID;
@@ -91,5 +92,13 @@ public class ProductController {
     public ResponseEntity<Void> archive(@PathVariable UUID id) {
         productService.archive(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/{id}/categories")
+    @PreAuthorize("hasAuthority('product:update')")
+    public ResponseEntity<ProductResponse> setCategories(
+        @PathVariable UUID id,
+        @Valid @RequestBody SetProductCategoriesRequest request) {
+        return ResponseEntity.ok(productService.setCategories(id, request.categoryIds()));
     }
 }
