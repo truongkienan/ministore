@@ -3,6 +3,7 @@ package com.ministore.catalog.service;
 import com.ministore.catalog.domain.Product;
 import com.ministore.catalog.domain.ProductStatus;
 import com.ministore.catalog.domain.ProductVariant;
+import com.ministore.catalog.repository.CategoryRepository;
 import com.ministore.catalog.repository.ProductImageRepository;
 import com.ministore.catalog.repository.ProductRepository;
 import com.ministore.catalog.repository.ProductVariantRepository;
@@ -37,15 +38,18 @@ public class ProductService {
     private final ProductVariantRepository variants;
     private final ProductImageRepository images;
     private final UnitRepository units;
+    private final CategoryRepository categories;
 
     public ProductService(ProductRepository products,
                           ProductVariantRepository variants,
                           ProductImageRepository images,
-                          UnitRepository units) {
+                          UnitRepository units,
+                          CategoryRepository categories) {
         this.products = products;
         this.variants = variants;
         this.images = images;
         this.units = units;
+        this.categories = categories;
     }
 
     @Transactional
@@ -269,5 +273,30 @@ public class ProductService {
     private Product find(UUID id) {
         return products.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Product", id));
+    }
+
+    /**
+     * Full replace, like RoleService.setPermissions. Every id is checked first so a
+     * partially-applied assignment is impossible: validate the whole set, then
+     * clear, then write.
+     */
+    @Transactional
+    public ProductResponse setCategories(UUID productId, List<UUID> categoryIds) {
+        find(productId);
+
+        Set<UUID> requested = new LinkedHashSet<>(
+            categoryIds == null ? List.of() : categoryIds);
+
+        for (UUID categoryId : requested) {
+            if (!categories.existsById(categoryId)) {
+                throw new ResourceNotFoundException("Category", categoryId);
+            }
+        }
+
+        products.clearCategories(productId);
+        requested.forEach(categoryId -> products.assignCategory(productId, categoryId));
+
+        log.info("Product {} assigned to {} categor(ies)", productId, requested.size());
+        return detail(productId);
     }
 }

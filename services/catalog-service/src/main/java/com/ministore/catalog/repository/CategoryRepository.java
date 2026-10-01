@@ -53,4 +53,26 @@ public interface CategoryRepository extends JpaRepository<Category, UUID> {
     @Query(value = "SELECT count(*) FROM product_categories WHERE category_id = :id",
         nativeQuery = true)
     long countProductAssignments(@Param("id") UUID id);
+
+    /** Active categories only — the storefront must not show a hidden branch. */
+    @Query("SELECT c FROM Category c WHERE c.active = true ORDER BY c.displayOrder ASC, c.name ASC")
+    List<Category> findActiveOrdered();
+
+    /**
+     * A category and every category beneath it, at any depth. Walks downward from
+     * the given slug, which is what makes "Fresh Food" include "Leafy Greens".
+     *
+     * Native because JPQL has no WITH RECURSIVE. Stage 2's listing filter uses it.
+     */
+    @Query(value = """
+        WITH RECURSIVE subtree AS (
+            SELECT id FROM categories WHERE slug = :slug AND is_active
+          UNION ALL
+            SELECT c.id FROM categories c
+            JOIN subtree s ON c.parent_id = s.id
+            WHERE c.is_active
+        )
+        SELECT id FROM subtree
+        """, nativeQuery = true)
+    List<UUID> findSubtreeIdsBySlug(@Param("slug") String slug);
 }

@@ -11,4 +11,6 @@ public interface ProductImageRepository extends JpaRepository<ProductImage, UUID
     List<ProductImage> findByProductIdOrderByDisplayOrderAsc(UUID productId);
 
     List<ProductImage> findByVariantId(UUID variantId);
+
+    List<ProductImage> findByProductIdInAndPrimaryTrue(List<UUID> productIds);
 }

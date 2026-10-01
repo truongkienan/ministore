@@ -15,4 +15,6 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
     boolean existsBySkuAndIdNot(String sku, UUID id);
 
     void deleteByProductId(UUID productId);
+
+    List<ProductVariant> findByProductIdInAndDefaultVariantTrue(List<UUID> productIds);
 }
