@@ -15,6 +15,13 @@ spring:
     username: ${CATALOG_DB_USER}
     password: ${CATALOG_DB_PASSWORD}
 
+  data:
+    redis:
+      host: ${CATALOG_REDIS_HOST:localhost}
+      port: ${CATALOG_REDIS_PORT:6379}
+      password: ${REDIS_CACHE_PASSWORD}
+      timeout: 2s
+
   flyway:
     enabled: true
     locations: classpath:db/migration

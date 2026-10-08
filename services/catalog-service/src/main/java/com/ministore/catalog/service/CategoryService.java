@@ -26,9 +26,12 @@ public class CategoryService {
     private static final Logger log = LoggerFactory.getLogger(CategoryService.class);
 
     private final CategoryRepository categories;
+    private final CatalogCacheEvictor cacheEvictor;
 
-    public CategoryService(CategoryRepository categories) {
+    public CategoryService(CategoryRepository categories,
+                           CatalogCacheEvictor cacheEvictor) {
         this.categories = categories;
+        this.cacheEvictor = cacheEvictor;
     }
 
     @Transactional
@@ -42,6 +45,8 @@ public class CategoryService {
             requireParentExists(request.parentId()),
             request.displayOrder(),
             request.active() == null || request.active()));
+
+        cacheEvictor.evictCategoryTree();
 
         log.info("Category {} created as {}", request.slug(), category.getId());
         return CategoryResponse.from(category);
@@ -76,6 +81,8 @@ public class CategoryService {
         category.reorder(request.displayOrder());
         category.setActive(request.active());
 
+        cacheEvictor.evictCategoryTree();
+
         log.info("Category {} updated", id);
         return CategoryResponse.from(category);
     }
@@ -96,6 +103,9 @@ public class CategoryService {
         }
 
         categories.delete(category);
+
+        cacheEvictor.evictCategoryTree();
+
         log.info("Category {} deleted", id);
     }
 

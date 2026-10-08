@@ -1,6 +1,7 @@
 package com.ministore.catalog.service;
 
 import com.ministore.catalog.domain.ProductImage;
+import com.ministore.catalog.domain.Product;
 import com.ministore.catalog.repository.ProductImageRepository;
 import com.ministore.catalog.repository.ProductRepository;
 import com.ministore.catalog.repository.ProductVariantRepository;
@@ -24,15 +25,18 @@ public class ProductImageService {
     private final ProductVariantRepository variants;
     private final ProductImageRepository images;
     private final ImageStorageService storage;
+    private final CatalogCacheEvictor cacheEvictor;
 
     public ProductImageService(ProductRepository products,
                                ProductVariantRepository variants,
                                ProductImageRepository images,
-                               ImageStorageService storage) {
+                               ImageStorageService storage,
+                               CatalogCacheEvictor cacheEvictor) {
         this.products = products;
         this.variants = variants;
         this.images = images;
         this.storage = storage;
+        this.cacheEvictor = cacheEvictor;
     }
 
     /**
@@ -42,7 +46,7 @@ public class ProductImageService {
     @Transactional
     public UUID upload(UUID productId, UUID variantId, MultipartFile file,
                        String altText, int displayOrder) {
-        requireProduct(productId);
+        Product product = requireProduct(productId);
         requireVariantBelongs(productId, variantId);
 
         List<ProductImage> existing = images.findByProductIdOrderByDisplayOrderAsc(productId);
@@ -52,6 +56,8 @@ public class ProductImageService {
 
         ProductImage image = images.save(
             new ProductImage(productId, variantId, url, altText, displayOrder, primary));
+
+        cacheEvictor.evictProduct(product.getSlug());
 
         log.info("Image {} uploaded for product {} (primary={})", image.getId(), productId, primary);
         return image.getId();
@@ -64,7 +70,7 @@ public class ProductImageService {
      */
     @Transactional
     public void makePrimary(UUID productId, UUID imageId) {
-        requireProduct(productId);
+        Product product = requireProduct(productId);
         ProductImage target = requireImage(productId, imageId);
 
         if (target.isPrimary()) {
@@ -77,12 +83,15 @@ public class ProductImageService {
             }
         }
         target.makePrimary(true);
+
+        cacheEvictor.evictProduct(product.getSlug());
+
         log.info("Image {} is now primary for product {}", imageId, productId);
     }
 
     @Transactional
     public void delete(UUID productId, UUID imageId) {
-        requireProduct(productId);
+        Product product = requireProduct(productId);
         ProductImage image = requireImage(productId, imageId);
 
         String url = image.getUrl();
@@ -105,13 +114,15 @@ public class ProductImageService {
         // After the row is gone. A failure here leaks a file; the reverse would
         // leave a row pointing at a file that no longer exists.
         storage.delete(url);
+
+        cacheEvictor.evictProduct(product.getSlug());
+
         log.info("Image {} deleted from product {}", imageId, productId);
     }
 
-    private void requireProduct(UUID productId) {
-        if (!products.existsById(productId)) {
-            throw new ResourceNotFoundException("Product", productId);
-        }
+    private Product requireProduct(UUID productId) {
+        return products.findById(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Product", productId));
     }
 
     private void requireVariantBelongs(UUID productId, UUID variantId) {

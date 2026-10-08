@@ -39,17 +39,20 @@ public class ProductService {
     private final ProductImageRepository images;
     private final UnitRepository units;
     private final CategoryRepository categories;
+    private final CatalogCacheEvictor cacheEvictor;
 
     public ProductService(ProductRepository products,
                           ProductVariantRepository variants,
                           ProductImageRepository images,
                           UnitRepository units,
-                          CategoryRepository categories) {
+                          CategoryRepository categories,
+                          CatalogCacheEvictor cacheEvictor) {
         this.products = products;
         this.variants = variants;
         this.images = images;
         this.units = units;
         this.categories = categories;
+        this.cacheEvictor = cacheEvictor;
     }
 
     @Transactional
@@ -104,6 +107,7 @@ public class ProductService {
     @Transactional
     public ProductResponse update(UUID id, UpdateProductRequest request) {
         Product product = find(id);
+        String previousSlug = product.getSlug();      // capture before the rename
 
         requireSlugFree(request.slug(), id);
         requireUnitExists(request.unitCode());
@@ -113,13 +117,16 @@ public class ProductService {
         product.describe(request.description());
         product.measureIn(request.unitCode());
 
+        cacheEvictor.evictProduct(previousSlug);
+        cacheEvictor.evictProduct(request.slug());
+
         log.info("Product {} updated", id);
         return detail(id);
     }
 
     @Transactional
     public ProductResponse addVariant(UUID productId, VariantRequest request) {
-        find(productId);
+        Product product = find(productId);
         requireSkuFree(request.sku(), null);
 
         List<ProductVariant> existing = variants.findByProductIdOrderBySkuAsc(productId);
@@ -134,13 +141,15 @@ public class ProductService {
             productId, request.sku(), request.name(), request.price(), request.currency(),
             request.compareAtPrice(), request.attributes(), makeDefault));
 
+        cacheEvictor.evictProduct(product.getSlug());
+
         log.info("Variant {} added to product {}", request.sku(), productId);
         return detail(productId);
     }
 
     @Transactional
     public ProductResponse updateVariant(UUID productId, UUID variantId, VariantRequest request) {
-        find(productId);
+        Product product = find(productId);
 
         ProductVariant variant = variants.findById(variantId)
             .orElseThrow(() -> new ResourceNotFoundException("ProductVariant", variantId));
@@ -163,6 +172,8 @@ public class ProductService {
         variant.reprice(request.price(), request.compareAtPrice());
         variant.describeAs(request.attributes());
 
+        cacheEvictor.evictProduct(product.getSlug());
+
         log.info("Variant {} of product {} updated", variantId, productId);
         return detail(productId);
     }
@@ -171,6 +182,7 @@ public class ProductService {
     public ProductResponse changeStatus(UUID id, ProductStatus status) {
         Product product = find(id);
         product.changeStatus(status);
+        cacheEvictor.evictProduct(product.getSlug());
         log.info("Product {} status changed to {}", id, status);
         return detail(id);
     }
@@ -186,6 +198,7 @@ public class ProductService {
     public void archive(UUID id) {
         Product product = find(id);
         product.changeStatus(ProductStatus.ARCHIVED);
+        cacheEvictor.evictProduct(product.getSlug());
         log.info("Product {} archived", id);
     }
 
@@ -282,7 +295,7 @@ public class ProductService {
      */
     @Transactional
     public ProductResponse setCategories(UUID productId, List<UUID> categoryIds) {
-        find(productId);
+        Product product = find(productId);
 
         Set<UUID> requested = new LinkedHashSet<>(
             categoryIds == null ? List.of() : categoryIds);
@@ -295,6 +308,8 @@ public class ProductService {
 
         products.clearCategories(productId);
         requested.forEach(categoryId -> products.assignCategory(productId, categoryId));
+
+        cacheEvictor.evictProduct(product.getSlug());
 
         log.info("Product {} assigned to {} categor(ies)", productId, requested.size());
         return detail(productId);
