@@ -45,11 +45,12 @@ public class ShopController {
         @RequestParam(required = false) BigDecimal minPrice,
         @RequestParam(required = false) BigDecimal maxPrice,
         @RequestParam(required = false) String currency,
-        @RequestParam(defaultValue = "name") String sort,
+        @RequestParam(required = false) String q,
+        @RequestParam(required = false) String sort,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "12") int size) {
 
         return ResponseEntity.ok(
-            shopService.browse(category, minPrice, maxPrice, currency, sort, page, size));
+            shopService.browse(category, minPrice, maxPrice, currency, q, sort, page, size));
     }
 }

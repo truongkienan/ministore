@@ -101,7 +101,8 @@ public class ShopService {
         return nodes;
     }
 
-    private static final Set<String> SORTS = Set.of("name", "price_asc", "price_desc", "newest");
+    private static final Set<String> SORTS =
+        Set.of("name", "price_asc", "price_desc", "newest", "relevance");
     private static final int MAX_SIZE = 48;
 
     @Transactional(readOnly = true)
@@ -109,12 +110,26 @@ public class ShopService {
                                                         BigDecimal minPrice,
                                                         BigDecimal maxPrice,
                                                         String currency,
+                                                        String q,
                                                         String sort,
                                                         int page,
                                                         int size) {
-        if (!SORTS.contains(sort)) {
-            throw new BadRequestException("UNKNOWN_SORT",
-                "sort must be one of " + SORTS + ".");
+
+        String query = (q == null || q.isBlank()) ? null : q.trim();
+
+        // Searching sorts by relevance unless asked otherwise; browsing sorts by
+        // name. Defaulting in the controller could not tell "sort=name" from
+        // "sort omitted", which is the difference between those two cases.
+        String effectiveSort = sort == null || sort.isBlank()
+            ? (query == null ? "name" : "relevance")
+            : sort;
+
+        if (!SORTS.contains(effectiveSort)) {
+            throw new BadRequestException("UNKNOWN_SORT", "sort must be one of " + SORTS + ".");
+        }
+        if ("relevance".equals(effectiveSort) && query == null) {
+            throw new BadRequestException("RELEVANCE_NEEDS_QUERY",
+                "sort=relevance requires a search term in q.");
         }
         if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
             throw new BadRequestException("INVALID_PRICE_RANGE",
@@ -129,14 +144,13 @@ public class ShopService {
             ? categories.findSubtreeIdsBySlug(categorySlug)
             : List.of();
 
-        // An unknown or inactive category slug resolves to no ids. Returning an
-        // empty page is right — the category genuinely has nothing visible.
         if (filterByCategory && categoryIds.isEmpty()) {
             return PageResponse.of(List.of(), pageNumber, pageSize, 0);
         }
 
         Page<Product> found = products.browse(
-            currency, minPrice, maxPrice, filterByCategory, toArrayLiteral(categoryIds), sort,
+            currency, minPrice, maxPrice, query,
+            filterByCategory, toArrayLiteral(categoryIds), effectiveSort,
             PageRequest.of(pageNumber, pageSize));
 
         return PageResponse.of(toCards(found.getContent()),

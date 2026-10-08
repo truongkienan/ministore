@@ -75,11 +75,16 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
           AND (:currency IS NULL OR v.currency = CAST(:currency AS bpchar))
           AND (CAST(:minPrice AS numeric) IS NULL OR v.price >= CAST(:minPrice AS numeric))
           AND (CAST(:maxPrice AS numeric) IS NULL OR v.price <= CAST(:maxPrice AS numeric))
+          AND (:q IS NULL OR p.search_vector @@
+                 websearch_to_tsquery('simple', immutable_unaccent(:q)))
           AND (:filterByCategory = FALSE OR EXISTS (
                 SELECT 1 FROM product_categories pc
                 WHERE pc.product_id = p.id
                   AND pc.category_id = ANY(CAST(:categoryIds AS uuid[]))))
         ORDER BY
+          CASE WHEN :sort = 'relevance' THEN
+            ts_rank(p.search_vector, websearch_to_tsquery('simple', immutable_unaccent(:q)))
+          END DESC,
           CASE WHEN :sort = 'price_asc'  THEN v.price END ASC,
           CASE WHEN :sort = 'price_desc' THEN v.price END DESC,
           CASE WHEN :sort = 'newest'     THEN p.created_at END DESC,
@@ -92,6 +97,8 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
           AND (:currency IS NULL OR v.currency = CAST(:currency AS bpchar))
           AND (CAST(:minPrice AS numeric) IS NULL OR v.price >= CAST(:minPrice AS numeric))
           AND (CAST(:maxPrice AS numeric) IS NULL OR v.price <= CAST(:maxPrice AS numeric))
+          AND (:q IS NULL OR p.search_vector @@
+                 websearch_to_tsquery('simple', immutable_unaccent(:q)))
           AND (:filterByCategory = FALSE OR EXISTS (
                 SELECT 1 FROM product_categories pc
                 WHERE pc.product_id = p.id
@@ -101,6 +108,7 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     Page<Product> browse(@Param("currency") String currency,
                          @Param("minPrice") BigDecimal minPrice,
                          @Param("maxPrice") BigDecimal maxPrice,
+                         @Param("q") String q,
                          @Param("filterByCategory") boolean filterByCategory,
                          @Param("categoryIds") String categoryIds,
                          @Param("sort") String sort,
