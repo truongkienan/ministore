@@ -21,6 +21,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.ministore.catalog.config.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -55,6 +57,7 @@ public class ShopService {
     }
 
     /** Active-only tree for the storefront nav. The admin tree shows inactive too. */
+    @Cacheable(cacheNames = CacheConfig.CATEGORY, key = "'" + CacheConfig.TREE_KEY + "'")
     @Transactional(readOnly = true)
     public List<CategoryTreeNode> categoryTree() {
         Map<UUID, List<com.ministore.catalog.domain.Category>> byParent = new LinkedHashMap<>();
@@ -69,6 +72,7 @@ public class ShopService {
      * Lookup is by slug AND status in one query, so an unpublished product is a
      * 404 rather than a 403 — the storefront should not reveal that it exists.
      */
+    @Cacheable(cacheNames = CacheConfig.PRODUCT, key = "#slug")
     @Transactional(readOnly = true)
     public ShopProductResponse detail(String slug) {
         Product product = products.findBySlugAndStatus(slug, ProductStatus.ACTIVE)
