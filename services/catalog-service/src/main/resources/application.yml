@@ -47,6 +47,17 @@ management:
     health:
       show-details: always
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+
 ministore:
   internal-token:
     issuer: ${INTERNAL_AUTH_ISSUER}
@@ -56,3 +67,6 @@ ministore:
   storage:
     media-path: ${CATALOG_MEDIA_PATH:./media}
     max-file-size-bytes: 5242880
+
+  outbox:
+    poll-interval-ms: ${CATALOG_OUTBOX_POLL_MS:1000}

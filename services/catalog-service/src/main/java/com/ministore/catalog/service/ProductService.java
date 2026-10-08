@@ -40,19 +40,22 @@ public class ProductService {
     private final UnitRepository units;
     private final CategoryRepository categories;
     private final CatalogCacheEvictor cacheEvictor;
+    private final ProductEventPublisher events;
 
     public ProductService(ProductRepository products,
                           ProductVariantRepository variants,
                           ProductImageRepository images,
                           UnitRepository units,
                           CategoryRepository categories,
-                          CatalogCacheEvictor cacheEvictor) {
+                          CatalogCacheEvictor cacheEvictor,
+                          ProductEventPublisher events) {
         this.products = products;
         this.variants = variants;
         this.images = images;
         this.units = units;
         this.categories = categories;
         this.cacheEvictor = cacheEvictor;
+        this.events = events;
     }
 
     @Transactional
@@ -74,6 +77,11 @@ public class ProductService {
                 product.getId(), v.sku(), v.name(), v.price(), v.currency(),
                 v.compareAtPrice(), v.attributes(), i == defaultIndex));
         }
+
+        // After the loop: the payload carries every variant, and the publisher reads
+        // them back. Emitting earlier would send a product with no variants, which
+        // inventory-service uses to create one inventories row per variant.
+        events.productCreated(product);
 
         log.info("Product {} created as {} with {} variant(s)",
             request.slug(), product.getId(), request.variants().size());
@@ -107,7 +115,7 @@ public class ProductService {
     @Transactional
     public ProductResponse update(UUID id, UpdateProductRequest request) {
         Product product = find(id);
-        String previousSlug = product.getSlug();      // capture before the rename
+        String previousSlug = product.getSlug();
 
         requireSlugFree(request.slug(), id);
         requireUnitExists(request.unitCode());
@@ -119,6 +127,7 @@ public class ProductService {
 
         cacheEvictor.evictProduct(previousSlug);
         cacheEvictor.evictProduct(request.slug());
+        events.productUpdated(product, "name", "slug", "description", "unitCode");
 
         log.info("Product {} updated", id);
         return detail(id);
@@ -142,6 +151,7 @@ public class ProductService {
             request.compareAtPrice(), request.attributes(), makeDefault));
 
         cacheEvictor.evictProduct(product.getSlug());
+        events.productUpdated(product, "variants");
 
         log.info("Variant {} added to product {}", request.sku(), productId);
         return detail(productId);
@@ -173,6 +183,7 @@ public class ProductService {
         variant.describeAs(request.attributes());
 
         cacheEvictor.evictProduct(product.getSlug());
+        events.productUpdated(product, "variants");
 
         log.info("Variant {} of product {} updated", variantId, productId);
         return detail(productId);
@@ -183,6 +194,7 @@ public class ProductService {
         Product product = find(id);
         product.changeStatus(status);
         cacheEvictor.evictProduct(product.getSlug());
+        events.productUpdated(product, "status");
         log.info("Product {} status changed to {}", id, status);
         return detail(id);
     }
@@ -199,6 +211,7 @@ public class ProductService {
         Product product = find(id);
         product.changeStatus(ProductStatus.ARCHIVED);
         cacheEvictor.evictProduct(product.getSlug());
+        events.productUpdated(product, "status");
         log.info("Product {} archived", id);
     }
 
