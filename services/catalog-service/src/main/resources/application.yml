@@ -38,6 +38,10 @@ spring:
     resources:
       add-mappings: false
 
+  grpc:
+    server:
+      port: ${CATALOG_GRPC_PORT:9094}
+
 management:
   endpoints:
     web:
