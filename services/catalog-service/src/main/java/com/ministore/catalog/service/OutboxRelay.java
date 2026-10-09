@@ -4,6 +4,7 @@ import com.ministore.catalog.config.KafkaConfig;
 import com.ministore.catalog.domain.OutboxEvent;
 import com.ministore.catalog.event.EventEnvelope;
 import com.ministore.catalog.repository.OutboxEventRepository;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Limit;
@@ -35,6 +36,7 @@ import java.util.concurrent.TimeUnit;
  * commit re-sends the same rows, which is why every consumer in kafka-events.md
  * is made idempotent by a database constraint.
  */
+@ConditionalOnProperty(name = "ministore.outbox.relay.enabled", havingValue = "true", matchIfMissing = true)
 @Service
 public class OutboxRelay {
 
