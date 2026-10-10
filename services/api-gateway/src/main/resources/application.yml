@@ -49,6 +49,11 @@ spring:
               uri: ${INVENTORY_URI:http://localhost:8095}
               predicates:
                 - Path=/api/v1/admin/stock/**
+
+            - id: inventory-admin-movements
+              uri: ${INVENTORY_URI:http://localhost:8095}
+              predicates:
+                - Path=/api/v1/admin/stock/movements/**
   # Both are required for an unmatched path to reach the exception handler.
   # Without them Spring returns its own default error page instead.
   mvc:

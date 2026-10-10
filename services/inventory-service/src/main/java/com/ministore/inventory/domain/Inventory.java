@@ -69,6 +69,30 @@ public class Inventory {
         return available() <= reorderLevel;
     }
 
+    /**
+     * Hold stock for an order. on_hand is untouched — the units still exist, they
+     * are simply no longer sellable. ck_inventories_reserved_within_stock is the
+     * backstop if this check is ever bypassed.
+     */
+    public void reserve(int quantity) {
+        this.quantityReserved += quantity;
+    }
+
+    /** Cancellation or payment failure: the hold goes away, the stock stays. */
+    public void release(int quantity) {
+        this.quantityReserved -= quantity;
+    }
+
+    /** The order shipped. Both drop, so availability is unchanged by this step. */
+    public void ship(int quantity) {
+        this.quantityOnHand -= quantity;
+        this.quantityReserved -= quantity;
+    }
+
+    public boolean canReserve(int quantity) {
+        return available() >= quantity;
+    }
+
     public UUID getVariantId() {
         return variantId;
     }

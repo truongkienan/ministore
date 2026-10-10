@@ -6,6 +6,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
@@ -29,4 +32,18 @@ public interface InventoryRepository extends JpaRepository<Inventory, InventoryI
         + "WHERE (i.quantityOnHand - i.quantityReserved) <= i.reorderLevel "
         + "ORDER BY (i.quantityOnHand - i.quantityReserved) ASC")
     Page<Inventory> findBelowReorderLevel(Pageable pageable);
+
+    /**
+     * SELECT ... FOR UPDATE. Contenders queue on the row rather than colliding on
+     * the version, so each reads state that is already settled and decides once.
+     *
+     * @Version stays on the entity and still increments — it protects any path
+     * that does not take this lock. But optimistic locking alone is the wrong
+     * tool for a single hot row: twenty threads reserving the same variant lose
+     * the race repeatedly and exhaust their retries, which surfaced as 500s
+     * where INSUFFICIENT_STOCK was the right answer.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM Inventory i WHERE i.variantId = :variantId")
+    List<Inventory> lockByVariantId(@Param("variantId") UUID variantId);
 }
