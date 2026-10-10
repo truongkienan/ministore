@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package ministore.inventory.v1;
+
+option java_package = "com.ministore.inventory.grpc";
+option java_multiple_files = true;
+option java_outer_classname = "StockCheckProto";
+
+// The second gRPC edge in the system. service-communication.md: called during
+// checkout validation, must answer before the order is accepted, and the
+// customer is waiting.
+//
+// Read-only on purpose. The reservation that follows is a Kafka write, because
+// a synchronous reservation would couple order acceptance to this service's
+// uptime and leave no record to retry if the call timed out mid-write.
+service StockCheck {
+
+    // Batched: an order has many lines and asks one question — "can I accept
+    // this?" — not one question per line.
+    rpc CheckAvailability(CheckAvailabilityRequest) returns (CheckAvailabilityResponse);
+}
+
+message CheckAvailabilityRequest {
+    repeated RequestedLine lines = 1;
+}
+
+message RequestedLine {
+    string variant_id = 1;
+    int32 quantity = 2;
+}
+
+message CheckAvailabilityResponse {
+    // The answer the caller actually wants. Computed server-side so every caller
+    // decides the same way.
+    bool all_available = 1;
+
+    // Per line, so a rejection can name which item failed rather than saying no.
+    repeated LineAvailability lines = 2;
+}
+
+message LineAvailability {
+    string variant_id = 1;
+    int32 requested = 2;
+
+    // on_hand minus reserved, summed across warehouses. Never a stored column.
+    int32 available = 3;
+
+    bool sufficient = 4;
+}
