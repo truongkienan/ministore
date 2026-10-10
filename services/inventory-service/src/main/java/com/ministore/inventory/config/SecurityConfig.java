@@ -2,27 +2,40 @@ package com.ministore.inventory.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Skeleton only — actuator open, nothing else exists yet.
+ * Dashboard stock views require an internal token, verified here as well as at
+ * the gateway — a call arriving directly on 8095 must still fail.
  *
- * common puts Spring Security on the classpath, so without a chain every request
- * including the health check would return 401. TASK-073 replaces this when the
- * stock APIs arrive and decides which are internal and which are service-to-
- * service.
+ * This replaces the TASK-071 skeleton, which had no authentication mechanism at
+ * all and so returned 403 to unauthenticated callers instead of 401. With a
+ * decoder present, the bearer-token entry point now answers 401 correctly.
+ *
+ * @EnableMethodSecurity is what makes @PreAuthorize run. Without it the
+ * annotations compile, the endpoints answer, and every permission check is
+ * silently skipped.
  */
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http,
+                                           JwtAuthenticationConverter converter) throws Exception {
         http
             .csrf(csrf -> csrf.disable())
+            .sessionManagement(session ->
+                session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/actuator/**").permitAll()
-                .anyRequest().authenticated());
+                .anyRequest().authenticated())
+            .oauth2ResourceServer(oauth2 -> oauth2
+                .jwt(jwt -> jwt.jwtAuthenticationConverter(converter)));
         return http.build();
     }
 }
