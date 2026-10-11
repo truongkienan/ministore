@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Modifying;
 
 import java.util.Collection;
 import java.util.List;
@@ -46,4 +47,22 @@ public interface InventoryRepository extends JpaRepository<Inventory, InventoryI
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM Inventory i WHERE i.variantId = :variantId")
     List<Inventory> lockByVariantId(@Param("variantId") UUID variantId);
+
+    /**
+     * ON CONFLICT DO NOTHING rather than catching a duplicate-key violation.
+     * TASK-074 showed why: a constraint violation marks the transaction
+     * rollback-only, so the commit throws even if the exception is caught. Not
+     * causing the violation beats handling it.
+     *
+     * This is the idempotency kafka-events.md names for this consumer — the
+     * composite key means a redelivered ProductCreated changes nothing.
+     */
+    @Modifying
+    @Query(value = """
+        INSERT INTO inventories (variant_id, warehouse_id)
+        VALUES (:variantId, :warehouseId)
+        ON CONFLICT (variant_id, warehouse_id) DO NOTHING
+        """, nativeQuery = true)
+    int createIfAbsent(@Param("variantId") UUID variantId,
+                       @Param("warehouseId") UUID warehouseId);
 }
