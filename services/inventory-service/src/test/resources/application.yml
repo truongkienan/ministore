@@ -1,0 +1,84 @@
+# The container supplies the datasource through @ServiceConnection, so no url,
+# username or password here — anything written would be ignored or, worse, point
+# the tests at a real database.
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+  # The gRPC server would bind 9095 and collide when Surefire reuses the JVM
+  # across classes. 0 means an ephemeral port.
+  grpc:
+    server:
+      port: 0
+
+  kafka:
+    # Deliberately a dead port. The default in the real application.yml is
+    # localhost:9092, which during a local test run IS the dev broker — the test
+    # context would join inventory-service.order-events and
+    # inventory-service.product-events for real, consume live messages into the
+    # test database, and take them away from the running service. The two
+    # switches below are the actual protection; this makes any leak fail loudly
+    # instead of succeeding quietly.
+    bootstrap-servers: localhost:1
+
+    # NOT inherited from src/main/resources/application.yml. This file REPLACES
+    # the main one rather than merging with it: Spring Boot resolves
+    # classpath:/application.yml to the first match on the classpath, and
+    # target/test-classes precedes target/classes. Every spring.kafka.consumer
+    # setting was therefore absent, and Boot supplies no default for
+    # auto-offset-reset, so it fell through to Kafka's own default of `latest` —
+    # which makes a fresh group seek past anything produced before it resolved
+    # its position. That is exactly how a message published to order-events was
+    # silently skipped while the consumer sat assigned to all three partitions.
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+
+    listener:
+      # Both @KafkaListener containers stay down. Listener behaviour is tested by
+      # calling the methods directly, which is deterministic and needs no broker;
+      # OutboxRelayTest turns these on with a real embedded broker to prove the
+      # wiring.
+      auto-startup: false
+      # Also lost to the shadowing above. The main file sets this so a crash
+      # mid-handling redelivers rather than silently skipping, and the tests
+      # should exercise the same semantics they claim to prove.
+      ack-mode: record
+
+    admin:
+      # KafkaConfig declares NewTopic beans for inventory-events and order-events.
+      # Without this the admin tries to create them at context startup.
+      auto-create: false
+
+ministore:
+  internal-token:
+    issuer: https://auth.test.local/internal
+    audience: ministore-internal-test
+    public-key-path: set-by-AbstractIntegrationTest
+
+  outbox:
+    poll-interval-ms: 500
+    relay:
+      # Off by default; the stage 4 relay test switches it on.
+      enabled: false
+
+logging:
+  level:
+    org.testcontainers: WARN
+    com.github.dockerjava: WARN
+    org.apache.kafka: WARN

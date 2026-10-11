@@ -48,6 +48,11 @@ public class ProductEventListener {
             return;
         }
 
+        if (envelope.eventType() == null) {
+            log.error("Skipping product event {} with no eventType", envelope.eventId());
+            return;
+        }
+
         if (envelope.payload() == null) {
             log.error("Skipping event {} with no payload", envelope.eventId());
             return;
