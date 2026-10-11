@@ -83,6 +83,10 @@ public class InventoryTransaction {
         return variantId;
     }
 
+    public UUID getWarehouseId() {
+        return warehouseId;
+    }
+
     public TransactionType getType() {
         return type;
     }
