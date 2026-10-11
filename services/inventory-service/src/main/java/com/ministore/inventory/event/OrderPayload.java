@@ -17,6 +17,7 @@ public record OrderPayload(
     String discountAmount,
     String totalAmount,
     List<OrderItemPayload> items,
-    Instant placedAt
+    Instant placedAt,
+    String reason
 ) {
 }

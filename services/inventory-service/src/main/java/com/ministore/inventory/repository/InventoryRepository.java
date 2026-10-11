@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Modifying;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface InventoryRepository extends JpaRepository<Inventory, InventoryId> {
@@ -47,6 +48,17 @@ public interface InventoryRepository extends JpaRepository<Inventory, InventoryI
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM Inventory i WHERE i.variantId = :variantId")
     List<Inventory> lockByVariantId(@Param("variantId") UUID variantId);
+
+    /**
+     * The close path knows its warehouse: the RESERVE row recorded it. Releasing
+     * to the warehouse the hold was taken from is the correct behaviour even
+     * with several warehouses, which is why this exists alongside
+     * lockByVariantId's findFirst() — that one still guesses.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM Inventory i WHERE i.variantId = :variantId AND i.warehouseId = :warehouseId")
+    Optional<Inventory> lockByVariantAndWarehouse(@Param("variantId") UUID variantId,
+                                                  @Param("warehouseId") UUID warehouseId);
 
     /**
      * ON CONFLICT DO NOTHING rather than catching a duplicate-key violation.

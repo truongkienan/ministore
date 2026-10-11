@@ -16,7 +16,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * One attempt at one movement, in its own transaction. Deliberately knows
@@ -172,6 +174,85 @@ public class StockMovementExecutor {
         inventories.flush();
         movements.flush();
         return OrderReservationResult.success();
+    }
+
+    /**
+     * Close out every open hold for one order — RELEASE on cancellation, SHIP on
+     * dispatch.
+     *
+     * Driven by the LEDGER, not by the event payload, and that is the whole
+     * point. OrderCancelled carries its items so inventory "can release the
+     * reservation without looking anything up", but the payload says what was
+     * ORDERED, not what was HELD. An order cancelled because its reservation
+     * failed reserved nothing, and releasing its lines would drive
+     * quantity_reserved negative — or worse, where the variant holds stock for
+     * another order, pass the CHECK constraint and silently release someone
+     * else's reservation. The same units would then sell twice.
+     *
+     * No two-pass split here, unlike attemptOrder. That structure exists because
+     * a reservation can be REJECTED and a partial apply would commit; nothing
+     * here can be rejected. A hold that exists can always be given back, and
+     * ck_inventories_reserved_within_stock guarantees on_hand >= reserved, so
+     * anything reserved can also be shipped.
+     *
+     * Returns the number of holds closed. Zero is a legitimate answer: the
+     * reservation failed, or an earlier delivery already closed them.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int closeOrder(String orderId, TransactionType type) {
+
+        List<InventoryTransaction> ledger =
+            movements.findByReferenceTypeAndReferenceIdOrderByCreatedAtAsc(ORDER, orderId);
+
+        // Holds already closed, by either route. A cancellation arriving after
+        // the order shipped must not release stock that has left the warehouse,
+        // and a redelivered cancellation must not release twice.
+        Set<UUID> alreadyClosed = ledger.stream()
+            .filter(row -> row.getType() == TransactionType.RELEASE
+                || row.getType() == TransactionType.SHIP)
+            .map(InventoryTransaction::getVariantId)
+            .collect(Collectors.toSet());
+
+        // Sorted for the same reason attemptOrder sorts: two orders sharing
+        // variants in opposite sequence would otherwise deadlock.
+        List<InventoryTransaction> open = ledger.stream()
+            .filter(row -> row.getType() == TransactionType.RESERVE)
+            .filter(row -> !alreadyClosed.contains(row.getVariantId()))
+            .sorted(Comparator.comparing(InventoryTransaction::getVariantId)
+                .thenComparing(InventoryTransaction::getWarehouseId))
+            .toList();
+
+        if (open.isEmpty()) {
+            return 0;
+        }
+
+        for (InventoryTransaction hold : open) {
+            // RESERVE is stored NEGATIVE — signed by effect on sellable stock,
+            // per v6.4 — so the quantity held is its absolute value. Passing the
+            // stored value straight through would ADD to quantity_reserved.
+            int held = -hold.getQuantity();
+
+            Inventory stock = inventories
+                .lockByVariantAndWarehouse(hold.getVariantId(), hold.getWarehouseId())
+                .orElseThrow(() -> new IllegalStateException(
+                    "Ledger references a stock row that does not exist: variant "
+                        + hold.getVariantId() + " warehouse " + hold.getWarehouseId()));
+
+            switch (type) {
+                case RELEASE -> stock.release(held);
+                case SHIP -> stock.ship(held);
+                default -> throw new IllegalArgumentException(
+                    "Not a closing movement: " + type);
+            }
+
+            movements.save(new InventoryTransaction(
+                hold.getVariantId(), hold.getWarehouseId(), type,
+                signedQuantity(type, held), ORDER, orderId, null));
+        }
+
+        inventories.flush();
+        movements.flush();
+        return open.size();
     }
 
     /** Signed by effect on sellable stock — see InventoryTransaction's comment. */
