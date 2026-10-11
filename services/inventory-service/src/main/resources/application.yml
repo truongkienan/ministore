@@ -17,6 +17,14 @@ spring:
       # rather than silently skipping. At-least-once is why the consumer must be
       # idempotent, and it is.
       ack-mode: record
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
 
   grpc:
     server:
@@ -60,3 +68,5 @@ ministore:
     issuer: ${INTERNAL_AUTH_ISSUER}
     audience: ${INTERNAL_AUTH_AUDIENCE}
     public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
+  outbox:
+    poll-interval-ms: ${INVENTORY_OUTBOX_POLL_MS:1000}
