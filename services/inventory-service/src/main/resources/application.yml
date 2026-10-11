@@ -2,6 +2,22 @@ server:
   port: ${INVENTORY_PORT:8095}
 
 spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      # Named by kafka-events.md. The group is what makes the offset survive a
+      # restart and what lets a second replica share the partitions.
+      group-id: inventory-service.product-events
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+    listener:
+      # Commit after the listener returns, so a crash mid-handling redelivers
+      # rather than silently skipping. At-least-once is why the consumer must be
+      # idempotent, and it is.
+      ack-mode: record
+
   grpc:
     server:
       port: ${INVENTORY_GRPC_PORT:9095}
