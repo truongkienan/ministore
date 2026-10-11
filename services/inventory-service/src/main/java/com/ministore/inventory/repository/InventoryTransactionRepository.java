@@ -11,12 +11,18 @@ public interface InventoryTransactionRepository
     extends JpaRepository<InventoryTransaction, UUID> {
 
     /**
-     * The idempotency pre-check. The UNIQUE constraint is the real guarantee —
-     * this only avoids doing the work before hitting it, and two callers racing
-     * will still both pass here, which is why the constraint matters.
+     * The idempotency pre-check, matching the widened UNIQUE constraint from V3.
+     *
+     * The variant is part of the key because an order has many lines: the
+     * three-column form reported ALREADY_APPLIED for the second variant on the
+     * same order and silently skipped its reservation. The concurrency tests in
+     * TASK-074 missed it because every thread used a distinct order id.
+     *
+     * Still only a pre-check. Two callers racing both pass it, which is why the
+     * constraint itself remains the guarantee.
      */
-    boolean existsByReferenceTypeAndReferenceIdAndType(
-        String referenceType, String referenceId, TransactionType type);
+    boolean existsByReferenceTypeAndReferenceIdAndTypeAndVariantId(
+        String referenceType, String referenceId, TransactionType type, UUID variantId);
 
     List<InventoryTransaction> findByReferenceTypeAndReferenceIdOrderByCreatedAtAsc(
         String referenceType, String referenceId);
