@@ -5,7 +5,7 @@ set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 
-PORTS=(8090 8091 8092 8093 8094 8095)
+PORTS=(8090 8091 8092 8093 8094 8095 8096)
 
 echo "== services =="
 for port in "${PORTS[@]}"; do
