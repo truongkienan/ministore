@@ -11,6 +11,7 @@ case "${1:-}" in
   address)                     MODULE=services/address-service;           PORT=8093 ;;
   catalog)                     MODULE=services/catalog-service;           PORT=8094 ;;
   inventory)                   MODULE=services/inventory-service;         PORT=8095 ;;
+  customer)                    MODULE=services/customer-service;          PORT=8096 ;;
   *)
     echo "Usage: ./run.sh <name>"
     echo
