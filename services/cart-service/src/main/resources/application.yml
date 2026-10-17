@@ -1,0 +1,56 @@
+server:
+  port: ${CART_PORT:8097}
+
+spring:
+  application:
+    name: cart-service
+
+  # Wishlists only (TASK-087). Carts never touch this pool.
+  datasource:
+    url: ${CART_DB_URL}
+    username: ${CART_DB_USER}
+    password: ${CART_DB_PASSWORD}
+
+  data:
+    # redis-STATE on 6380, NOT redis-cache on 6379 — the single most important
+    # line in this file. caching.md: redis-cache runs allkeys-lru where
+    # "evicting is correct", redis-state runs noeviction with AOF where
+    # "evicting is data loss". address-service and catalog-service both point at
+    # 6379, so copying their config would silently put carts in the instance
+    # that throws data away under memory pressure.
+    redis:
+      host: ${CART_REDIS_HOST:localhost}
+      port: ${CART_REDIS_PORT:6380}
+      password: ${REDIS_STATE_PASSWORD}
+      timeout: 2s
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+ministore:
+  customer-token:
+    issuer: ${CUSTOMER_AUTH_ISSUER}
+    audience: ${CUSTOMER_AUTH_AUDIENCE}
+    public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}

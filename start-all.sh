@@ -16,7 +16,8 @@ SERVICES=(
   "address:8093:services/address-service"
   "catalog:8094:services/catalog-service"
     "inventory:8095:services/inventory-service"
-      "customer:8096:services/customer-service"
+  "customer:8096:services/customer-service"
+    "cart:8097:services/cart-service"
 )
 
 free_port() {
@@ -95,5 +96,6 @@ if [ "$failed" -eq 0 ]; then
   echo "  logs               logs/*.log"
     echo "  inventory          http://localhost:8095"
       echo "  customer           http://localhost:8096"
+    echo "  cart               http://localhost:8097"
 fi
 exit "$failed"
