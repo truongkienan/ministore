@@ -54,6 +54,19 @@
       <artifactId>spring-boot-starter-kafka</artifactId>
     </dependency>
 
+    <!-- RestClient.Builder has no bean without this. spring-web, which arrives
+         via common's starter-web, provides the RestClient CLASS; the
+         autoconfigured Builder lives in spring-boot-restclient, under
+         org.springframework.boot.restclient.autoconfigure.
+         Boot 4's per-technology autoconfiguration split, for the sixth time:
+         after starter-flyway (v2.1), starter-cache (v5.7),
+         RedisCacheManagerBuilderCustomizer (v5.7), starter-kafka (v5.8), and
+         @AutoConfigureMockMvc in spring-boot-webmvc-test. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-restclient</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

@@ -62,3 +62,9 @@ ministore:
     issuer: ${CUSTOMER_AUTH_ISSUER}
     audience: ${CUSTOMER_AUTH_AUDIENCE}
     public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
+
+  # Resolved through platform DNS with no registry — TASK-033's decision.
+  # ADDRESS_URI is not set in .env, so this falls through to the default, the
+  # same way CATALOG_URI and INVENTORY_URI do for the gateway.
+  address-service:
+    base-url: ${ADDRESS_URI:http://localhost:8093}

@@ -4,6 +4,7 @@ import com.ministore.address.service.HierarchyService;
 import com.ministore.address.web.dto.CountryResponse;
 import com.ministore.address.web.dto.ProvinceResponse;
 import com.ministore.address.web.dto.WardResponse;
+import com.ministore.address.web.dto.ResolvedWardResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,5 +41,15 @@ public class AddressController {
     @GetMapping("/provinces/{provinceCode}/wards")
     public ResponseEntity<List<WardResponse>> wards(@PathVariable Integer provinceCode) {
         return ResponseEntity.ok(hierarchy.listWards(provinceCode));
+    }
+
+    /**
+     * For customer-service, when an address is saved. Public like the rest of
+     * this controller — it is the same published reference data, and requiring a
+     * token would break the guest-checkout case SecurityConfig exists to allow.
+     */
+    @GetMapping("/wards/{wardCode}")
+    public ResponseEntity<ResolvedWardResponse> resolveWard(@PathVariable Integer wardCode) {
+        return ResponseEntity.ok(hierarchy.resolveWard(wardCode));
     }
 }
