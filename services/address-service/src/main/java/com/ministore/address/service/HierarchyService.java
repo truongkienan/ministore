@@ -7,6 +7,10 @@ import com.ministore.address.repository.WardRepository;
 import com.ministore.address.web.dto.CountryResponse;
 import com.ministore.address.web.dto.ProvinceResponse;
 import com.ministore.address.web.dto.WardResponse;
+import com.ministore.address.domain.Country;
+import com.ministore.address.domain.Province;
+import com.ministore.address.domain.Ward;
+import com.ministore.address.web.dto.ResolvedWardResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.ministore.address.config.CacheConfig;
@@ -62,5 +66,37 @@ public class HierarchyService {
         return wards.findByProvinceCodeOrderByNameAsc(provinceCode).stream()
             .map(WardResponse::from)
             .toList();
+    }
+
+    /**
+     * Deliberately NOT @Cacheable, unlike the three list methods above.
+     *
+     * Two reasons. service-communication.md describes this edge as "Addresses
+     * are written rarely. Not a hot path", and three primary-key lookups on
+     * immutable reference data cost almost nothing. More importantly,
+     * CacheConfig still uses GenericJacksonJsonRedisSerializer — the serializer
+     * TASK-067 had to replace in catalog because it writes no @class and every
+     * cache hit came back as a LinkedHashMap. That is invisible here only
+     * because the hierarchy tables are empty. Adding a fourth cache before that
+     * is settled would be building on a known crack.
+     *
+     * Three separate 404s rather than one, so a caller learns which link of the
+     * chain is wrong: a ward that does not exist is a different mistake from a
+     * ward whose province has been deleted.
+     */
+    public ResolvedWardResponse resolveWard(Integer wardCode) {
+        Ward ward = wards.findById(wardCode)
+            .orElseThrow(() -> new ResourceNotFoundException("Ward", wardCode));
+
+        Province province = provinces.findById(ward.getProvinceCode())
+            .orElseThrow(() -> new ResourceNotFoundException("Province", ward.getProvinceCode()));
+
+        Country country = countries.findById(province.getCountryCode())
+            .orElseThrow(() -> new ResourceNotFoundException("Country", province.getCountryCode()));
+
+        return new ResolvedWardResponse(
+            ward.getCode(), ward.getName(),
+            province.getCode(), province.getName(),
+            country.getCode(), country.getName());
     }
 }
