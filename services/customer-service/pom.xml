@@ -45,6 +45,15 @@
       <scope>runtime</scope>
     </dependency>
 
+    <!-- The starter, not raw spring-kafka: v5.8 records the fifth time Boot 4's
+         autoconfiguration split caught this. The raw artifact puts the library
+         on the classpath without KafkaAutoConfiguration, so KafkaTemplate has
+         no bean and the application fails to start. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

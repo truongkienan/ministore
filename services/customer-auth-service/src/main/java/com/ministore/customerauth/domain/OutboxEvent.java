@@ -1,5 +1,6 @@
 package com.ministore.customerauth.domain;
 
+import com.ministore.common.web.CorrelationId;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -42,7 +43,11 @@ public class OutboxEvent {
     @Column(name = "published_at")
     private Instant publishedAt;
 
+    @Column(name = "correlation_id", length = 64)
+    private String correlationId;
+
     protected OutboxEvent() {
+        // required by JPA
     }
 
     public OutboxEvent(String aggregateType, UUID aggregateId, String eventType, String payload) {
@@ -51,10 +56,25 @@ public class OutboxEvent {
         this.eventType = eventType;
         this.payload = payload;
         this.createdAt = Instant.now();
+        // Captured at write time, not publish time: the relay polls from a
+        // scheduler thread with no request context.
+        this.correlationId = CorrelationId.current();
+    }
+
+    public void markPublished() {
+        this.publishedAt = Instant.now();
     }
 
     public UUID getId() {
         return id;
+    }
+
+    public String getAggregateType() {
+        return aggregateType;
+    }
+
+    public UUID getAggregateId() {
+        return aggregateId;
     }
 
     public String getEventType() {
@@ -65,7 +85,15 @@ public class OutboxEvent {
         return payload;
     }
 
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     public Instant getPublishedAt() {
         return publishedAt;
+    }
+
+    public String getCorrelationId() {
+        return correlationId;
     }
 }
