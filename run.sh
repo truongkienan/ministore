@@ -33,8 +33,26 @@ set -a; source infra/.env; set +a
 PID=$(netstat -ano | grep -E ":$PORT +[0-9.:]+ +LISTENING" | awk '{print $NF}' | head -1)
 if [ -n "$PID" ]; then
   echo "freeing port $PORT (pid $PID)"
-  taskkill //PID "$PID" //F >/dev/null 2>&1
-  sleep 1
+  # Stop-Process, not taskkill. WMI is disabled on this machine
+  # (HRESULT 0x80070422, ERROR_SERVICE_DISABLED) and taskkill depends on it, so
+  # it fails with "The service cannot be started..." AND exits 0 — a kill that
+  # reports success while killing nothing.
+  powershell.exe -NoProfile -Command "Stop-Process -Id $PID -Force" >/dev/null 2>&1
+
+  # Wait for the socket to be released rather than assuming one second is
+  # enough. A JVM takes a moment to die, and spring-boot:run below would fail
+  # to bind while the old process kept serving.
+  waited=0
+  while [ "$waited" -lt 15 ]; do
+    netstat -ano | grep -qE ":$PORT +[0-9.:]+ +LISTENING" || break
+    sleep 1
+    waited=$((waited + 1))
+  done
+
+  if netstat -ano | grep -qE ":$PORT +[0-9.:]+ +LISTENING"; then
+    echo "port $PORT is still held by pid $PID after 15s — kill it manually"
+    exit 1
+  fi
 fi
 
 echo "starting $MODULE on $PORT"
