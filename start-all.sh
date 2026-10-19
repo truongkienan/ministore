@@ -31,7 +31,13 @@ free_port() {
     return 0
   fi
   echo "  freeing port $port (pid $pid)"
-  taskkill //PID "$pid" //F >/dev/null 2>&1
+  # Stop-Process, not taskkill. WMI is disabled on this machine
+  # (HRESULT 0x80070422, ERROR_SERVICE_DISABLED), and taskkill depends on it —
+  # so it fails with "The service cannot be started..." AND returns exit code 0.
+  # Every kill here was a silent no-op, which is why a following start kept
+  # colliding with a process that was reported as stopped.
+  # Stop-Process uses the native Win32 API and needs no WMI.
+  powershell.exe -NoProfile -Command "Stop-Process -Id $pid -Force" >/dev/null 2>&1
   while [ "$waited" -lt 15 ]; do
     netstat -ano | grep -qE ":$port +[0-9.:]+ +LISTENING" || return 0
     sleep 1
