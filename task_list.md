@@ -1395,11 +1395,12 @@ and puts everything in CI.
   - Expected result: currency selectable per product on the dashboard; a cart refuses mixed currencies; `orders.currency` and `payments.currency` inherit from the cart.
   - Status: Done (2026-09-22) — design only; implementation lands in Phase 6 and Phase 8
   
-  - **TASK-197 — Service token issuance and the client registry**
+- **TASK-197 — Service token issuance and the client registry**
   - Description: build the client-credentials mechanism `authentication.md` decided in TASK-048 and deliberately deferred to its first consumer. Add a `service_clients` table to `internal-identity-service` (client id, hashed secret, display name, allowed scopes, status, timestamps) — `database-design.md` defines none of this today — plus an issuance endpoint returning a token with `aud: ministore-internal` and `sub: svc:<name>`, a caller-side component that obtains and auto-renews it ahead of the 10-minute expiry, and a documented scheme for storing and rotating secrets without putting them in the repository. Design the registry against `cart-service` → `catalog-service` as the first real caller rather than guessing scopes. Append the schema and reasoning to `docs/database-design.md` and `docs/authentication.md`.
   - Dependencies: TASK-043, TASK-048, TASK-006
   - Expected result: `cart-service` calls `catalog-service`'s `ProductLookup` over gRPC with its own token and succeeds; the same call without a token still returns UNAUTHENTICATED; a guest cart works, because the token belongs to the service and not the shopper; the token auto-renews without a restart.
   - Status: Not started
+
 ---
 
 ## Open Questions (blocking decisions)
