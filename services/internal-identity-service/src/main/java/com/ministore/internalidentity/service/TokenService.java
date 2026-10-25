@@ -94,6 +94,36 @@ public class TokenService {
         return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
     }
 
+    /**
+     * A service token: aud ministore-internal, sub svc:{clientId}, typ service.
+     * authentication.md calls that audience "a third audience, ministore-internal,
+     * that neither app can obtain" — so a storefront or dashboard token can never
+     * be mistaken for one, and vice versa.
+     *
+     * The scope claim is carried as the document specifies, but no service maps
+     * it to authorities yet: every internal decoder returns no authorities unless
+     * typ is "access". That is deliberate for the first caller, whose target
+     * (catalog's ProductLookup) requires authentication and nothing more.
+     *
+     * No jti and no refresh token. At a 10-minute lifetime a revocation list
+     * would expire before it was useful, and the caller simply asks again.
+     */
+    public String issueServiceToken(String clientId, List<String> scopes) {
+        Instant now = Instant.now();
+
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+            .issuer(properties.issuer())
+            .audience(List.of(properties.internalAudience()))
+            .subject("svc:" + clientId)
+            .issuedAt(now)
+            .expiresAt(now.plus(properties.serviceTokenTtl()))
+            .claim("typ", "service")
+            .claim("scope", scopes)
+            .build();
+
+        return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
+    }
+
     /** The raw value is returned to the caller once and never stored. */
     public String generateRefreshToken() {
         byte[] bytes = new byte[REFRESH_TOKEN_BYTES];

@@ -157,10 +157,20 @@ class InternalSecurityTest extends AbstractIntegrationTest {
         return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
     }
 
-    /** Flips the last signature character. Base64url, so A and B are both valid. */
+    /**
+     * Flips the FIRST signature character, not the last.
+     *
+     * The last base64url char of a 256-byte signature carries only 2 significant
+     * bits — 256 mod 3 == 1, so the final group encodes one byte across two
+     * chars. 'A' and 'B' differ solely in the four bits that must be zero, so
+     * 'A' -> 'B' decodes to identical bytes and the token still verifies. That
+     * made this test pass or fail on the generated key, at a 1-in-4 failure rate.
+     * The first char's six bits are all significant.
+     */
     private static String tamper(String token) {
-        char last = token.charAt(token.length() - 1);
-        char replacement = (last == 'A') ? 'B' : 'A';
-        return token.substring(0, token.length() - 1) + replacement;
+        int signature = token.lastIndexOf('.') + 1;
+        char first = token.charAt(signature);
+        char replacement = (first == 'A') ? 'B' : 'A';
+        return token.substring(0, signature) + replacement + token.substring(signature + 1);
     }
 }

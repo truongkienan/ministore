@@ -17,7 +17,7 @@ the owner's API or through Kafka events.
 |---|---|---|
 | `api-gateway` | — | Nothing. Owning data would make it a business service. |
 | `customer-auth-service` | PostgreSQL | `customer_credentials`, `refresh_tokens`, `outbox_events` |
-| `internal-identity-service` | PostgreSQL | `internal_users`, `internal_refresh_tokens`, `roles`, `permissions`, `internal_user_roles`, `role_permissions`, `audit_logs` |
+| `internal-identity-service` | PostgreSQL | `internal_users`, `internal_refresh_tokens`, `roles`, `permissions`, `internal_user_roles`, `role_permissions`, `audit_logs`, `service_clients` |
 | `customer-service` | PostgreSQL | `customers`, `customer_addresses`, `outbox_events` |
 | `address-service` | PostgreSQL | `countries`, `provinces`, `wards` |
 | `catalog-service` | PostgreSQL | `categories`, `products`, `product_categories`, `units`, `product_images`, `product_variants`, `product_reviews`, `outbox_events` |
@@ -449,6 +449,52 @@ either block the deletion or cascade the history away — both wrong.
 
 **Why `resource_id` is VARCHAR:** audit entries point at orders (UUID), provinces (INT), and
 countries (CHAR(2)). No single typed column can hold all of them.
+
+### service_clients
+
+Added by TASK-197. The client registry `authentication.md` decided under TASK-048 and deferred
+to its first consumer; this document previously specified no `service_clients` table and no
+`client_id` or `client_secret` column anywhere, which was one of the two stated reasons the
+mechanism was not built. Holds the services permitted to obtain a service token — a machine
+identity, not a person, and deliberately in a separate table from `internal_users` so no query
+can confuse the two.
+
+| Column | Type | Notes |
+|---|---|---|
+| `client_id` | VARCHAR(64) | **PK** — the service's own name, e.g. `cart-service` |
+| `secret_hash` | VARCHAR(255) | NOT NULL — BCrypt cost 12, never the secret |
+| `display_name` | VARCHAR(100) | NOT NULL |
+| `scopes` | TEXT[] | NOT NULL, DEFAULT `'{}'` — e.g. `{product:read}` |
+| `status` | VARCHAR(20) | NOT NULL, DEFAULT `'ACTIVE'`, CHECK in (`ACTIVE`, `DISABLED`) |
+| `last_issued_at` | TIMESTAMPTZ | NULL until the client first obtains a token |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- No secondary index. The only lookup is by primary key, during issuance.
+
+**Why the primary key is the service name, not a UUID:** it becomes the token subject as
+`svc:{client_id}`, so an audit record reads "cart-service did this" rather than carrying an
+opaque id that has to be resolved against this table to mean anything.
+
+**Why `scopes` is `TEXT[]` and not a join table:** scopes are a short, read-only list consumed
+whole, once, to populate a claim — never filtered, joined or aggregated. A `service_client_scopes`
+table would add a join to the only query this table serves and buy nothing. This is the project's
+first PostgreSQL array column; it maps to a `String[]` through `@JdbcTypeCode(SqlTypes.ARRAY)`.
+Because `ddl-auto: none` validates no mapping at startup, the round trip is covered by a test
+rather than assumed.
+
+**Why `status` and not a `DELETE`:** revoking a service's access must be instant and reversible,
+and deleting the row would lose `last_issued_at` — the one field that answers "is anything still
+using this client?" before a rotation or removal.
+
+**Secret storage and rotation — no secret and no hash is ever committed.** The migration creates
+the table with **zero rows**: a secret or a BCrypt hash placed in a migration lives in git history
+permanently, where no later rotation can remove it. Each client is registered by hand, generating
+the secret and its hash in one step so the two cannot diverge, inserting only the hash. The
+plaintext goes to the consuming service's environment — `infra/.env`, which is git-ignored —
+while `infra/.env.example` carries `replace-me`, matching how every other credential in this
+project is handled. Rotation is an `UPDATE` of `secret_hash` plus the new plaintext in the
+consumer's environment; because the token lifetime is 10 minutes, the old secret stops working
+within one renewal cycle and no restart is needed to pick the change up.
 
 ### Effective permissions
 
@@ -1217,8 +1263,8 @@ stack were ever simplified, this is the first service to move.
 
 ## Coverage
 
-All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from TASK-007 and
-`product_reviews` from TASK-003 — 35 across eleven services.
+All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from TASK-007,
+`product_reviews` from TASK-003 and `service_clients` from TASK-197 — 36 across eleven services.
 
 | Service | Engine | Tables |
 |---|---|---|
@@ -1226,7 +1272,7 @@ All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from T
 | `address-service` | PostgreSQL | 4 |
 | `customer-auth-service` | PostgreSQL | 3 |
 | `customer-service` | PostgreSQL | 3 |
-| `internal-identity-service` | PostgreSQL | 8 |
+| `internal-identity-service` | PostgreSQL | 9 |
 | `catalog-service` | PostgreSQL + JSONB | 8 |
 | `inventory-service` | PostgreSQL | 4 |
 | `cart-service` | Redis + PostgreSQL | 4 |
