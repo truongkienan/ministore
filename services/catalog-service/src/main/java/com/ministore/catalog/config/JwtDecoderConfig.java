@@ -1,10 +1,10 @@
 package com.ministore.catalog.config;
 
+import com.ministore.common.security.AnyAudienceValidator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -28,6 +28,13 @@ import java.util.List;
 @Configuration
 public class JwtDecoderConfig {
 
+    /**
+     * Accepts the dashboard audience and the service audience, TASK-197 Stage 2.
+     *
+     * AnyAudienceValidator rather than two JwtAudienceValidators, because
+     * DelegatingOAuth2TokenValidator is AND: composing them rejects every token,
+     * since no token carries both audiences.
+     */
     @Bean
     public JwtDecoder jwtDecoder(InternalTokenProperties properties) throws Exception {
         RSAPublicKey publicKey = readPublicKey(properties.publicKeyPath());
@@ -35,17 +42,21 @@ public class JwtDecoderConfig {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(publicKey).build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
             JwtValidators.createDefaultWithIssuer(properties.issuer()),
-            new JwtAudienceValidator(properties.audience())));
+            new AnyAudienceValidator(properties.audience(), properties.serviceAudience())));
         return decoder;
     }
 
     /**
-     * Maps the perms claim to authorities verbatim, with no SCOPE_ prefix, so
-     * @PreAuthorize("hasAuthority('category:create')") names the same string the
-     * permissions table stores.
+     * Two token types, two claims, no SCOPE_ prefix on either — so
+     * @PreAuthorize names the same string the source of truth stores.
      *
-     * Only an access token grants anything. A password_change token authenticates
-     * but carries no authorities, so it satisfies no permission check.
+     * An access token's authorities come from `perms`, the permissions table.
+     * A service token's come from `scope`, the service_clients registry. They are
+     * deliberately disjoint sources: a service can never acquire a dashboard
+     * permission, and an employee can never acquire a service scope.
+     *
+     * Anything else — a password_change token, say — still gets nothing. That is
+     * what lets one JwtDecoder serve every caller safely.
      */
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
@@ -53,12 +64,22 @@ public class JwtDecoderConfig {
         perms.setAuthoritiesClaimName("perms");
         perms.setAuthorityPrefix("");
 
+        JwtGrantedAuthoritiesConverter scopes = new JwtGrantedAuthoritiesConverter();
+        scopes.setAuthoritiesClaimName("scope");
+        scopes.setAuthorityPrefix("");
+
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            if (!"access".equals(jwt.getClaimAsString("typ"))) {
+            String typ = jwt.getClaimAsString("typ");
+            JwtGrantedAuthoritiesConverter source =
+                "access".equals(typ) ? perms
+                    : "service".equals(typ) ? scopes
+                    : null;
+
+            if (source == null) {
                 return List.<GrantedAuthority>of();
             }
-            Collection<GrantedAuthority> authorities = perms.convert(jwt);
+            Collection<GrantedAuthority> authorities = source.convert(jwt);
             return authorities == null ? List.<GrantedAuthority>of() : authorities;
         });
         return converter;

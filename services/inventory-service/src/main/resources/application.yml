@@ -67,6 +67,7 @@ ministore:
   internal-token:
     issuer: ${INTERNAL_AUTH_ISSUER}
     audience: ${INTERNAL_AUTH_AUDIENCE}
+    service-audience: ${INTERNAL_AUTH_INTERNAL_AUDIENCE}
     public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
   outbox:
     poll-interval-ms: ${INVENTORY_OUTBOX_POLL_MS:1000}

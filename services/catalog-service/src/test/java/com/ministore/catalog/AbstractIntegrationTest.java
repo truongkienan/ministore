@@ -16,6 +16,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
 import java.util.Base64;
 
 /**
@@ -52,6 +54,13 @@ public abstract class AbstractIntegrationTest {
 
     private static Path publicKeyPath;
 
+    /**
+     * Kept rather than discarded, TASK-197 Stage 2. Only the public half reaches
+     * the application, but a test that needs to present a token has to sign one,
+     * and the private half is the only thing that can.
+     */
+    private static KeyPair keyPair;
+
     @Autowired
     protected JdbcTemplate jdbc;
 
@@ -60,10 +69,19 @@ public abstract class AbstractIntegrationTest {
         if (publicKeyPath == null) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048);
-            KeyPair pair = generator.generateKeyPair();
-            publicKeyPath = writePem("PUBLIC KEY", pair.getPublic().getEncoded());
+            keyPair = generator.generateKeyPair();
+            publicKeyPath = writePem("PUBLIC KEY", keyPair.getPublic().getEncoded());
         }
         registry.add("ministore.internal-token.public-key-path", () -> publicKeyPath.toString());
+    }
+
+    /** The pair the application's decoder trusts. */
+    protected static RSAPublicKey testPublicKey() {
+        return (RSAPublicKey) keyPair.getPublic();
+    }
+
+    protected static RSAPrivateKey testPrivateKey() {
+        return (RSAPrivateKey) keyPair.getPrivate();
     }
 
     /**

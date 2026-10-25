@@ -27,7 +27,13 @@ spring:
 ministore:
   internal-token:
     issuer: https://auth.test.local/internal
-    audience: ministore-internal-test
+    # Renamed from ministore-internal-test by TASK-197 Stage 2. This slot is the
+    # DASHBOARD audience, and the old value now collides with the service
+    # audience below — a test asserting "the dashboard token is accepted" against
+    # a value reading "internal" would be actively misleading. Matches
+    # internal-identity-service's test yml. No test referenced the old value.
+    audience: ministore-dashboard-test
+    service-audience: ministore-internal-test
     public-key-path: set-by-AbstractIntegrationTest
 
   storage:
