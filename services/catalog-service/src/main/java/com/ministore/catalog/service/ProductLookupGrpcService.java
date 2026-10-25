@@ -13,6 +13,7 @@ import io.grpc.stub.StreamObserver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.grpc.server.service.GrpcService;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.RoundingMode;
@@ -51,7 +52,21 @@ public class ProductLookupGrpcService extends ProductLookupGrpc.ProductLookupImp
         this.products = products;
     }
 
+    /**
+     * Requires the product:read scope, TASK-197 Stage 2.
+     *
+     * Authentication alone used to be enough here, which meant any holder of a
+     * valid internal token could call this. Now the service_clients registry's
+     * scopes are enforced rather than decorative: cart-service holds
+     * {product:read} and nothing else, so a future gRPC method added to this
+     * server is closed to it by default instead of silently open.
+     *
+     * A dashboard access token does NOT satisfy this, because its authorities
+     * come from `perms` and not `scope`. That is intended — this edge exists for
+     * services, and no dashboard caller uses gRPC.
+     */
     @Override
+    @PreAuthorize("hasAuthority('product:read')")
     @Transactional(readOnly = true)
     public void getVariants(GetVariantsRequest request,
                             StreamObserver<GetVariantsResponse> responseObserver) {

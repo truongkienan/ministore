@@ -255,15 +255,63 @@ it reaches the advice before `ExceptionTranslationFilter` can convert it. Any
 service throwing a Spring Security exception from inside a controller will hit
 this. The fix is a `BusinessException` subclass carrying the status and code.
 
-**What is not done yet.** No resource server accepts `ministore-internal`.
-`api-gateway`, `catalog-service` and `inventory-service` each validate
-`ministore-dashboard` alone, so a service token is currently rejected everywhere —
-including by `internal-identity-service`'s own decoder, which refuses a token it
-just issued. Accepting both audiences needs a custom `OAuth2TokenValidator<Jwt>`:
-`JwtAudienceValidator` takes a single audience, and `DelegatingOAuth2TokenValidator`
-is AND, not OR, so composing two audience validators rejects every token. The
-renewing client in `cart-service` is also outstanding. Until both land, the
-mechanism issues tokens that nothing will accept.
+**What Stage 1 left undone** was acceptance: no resource server recognised
+`ministore-internal`, so a service token was rejected everywhere, including by
+`internal-identity-service`'s own decoder. Stage 2 fixes that.
+
+#### Stage 2 — who accepts a service token, and what it may do
+
+**`AnyAudienceValidator` in `common`.** Spring ships no OR-combining audience
+validator, and neither obvious construction works: `JwtAudienceValidator` takes a
+single audience, and `DelegatingOAuth2TokenValidator` is AND — so composing two
+audience validators rejects *every* token, since no token carries both. The class
+accepts a token whose `aud` matches any configured audience, drops null and blank
+audiences so a service can pass an optional one unguarded, and throws at
+construction if nothing usable remains rather than silently rejecting everything
+at runtime.
+
+It is a plain class, not a bean. A bean in `common` would exist wherever `common`
+is on the classpath and collide with the `JwtDecoder` each service already
+defines; each service constructs it with the audiences *it* accepts.
+
+**`catalog-service` and `inventory-service` accept both audiences. The gateway
+does not.** No service-to-service call routes through `api-gateway` — the one that
+exists (`customer-service` → `address-service`) goes direct, and
+`cart-service` → `catalog-service` is direct gRPC. A service token arriving at the
+external ingress is therefore never legitimate, so accepting it there would widen
+the surface for no gain.
+
+`cart-service` and `customer-service` are untouched and need no change: they
+verify with the *customer* key, so an internal-signed service token fails their
+signature check before any claim is read.
+
+**Authorities come from different claims for different token types.** An access
+token's come from `perms`, the permissions table. A service token's come from
+`scope`, the `service_clients` registry. Neither can borrow the other's rights by
+adding a claim, and this is asserted in both directions. Anything else — a
+`password_change` token, say — still receives nothing.
+
+**Scopes are enforced, not decorative.** `ProductLookup.getVariants` now requires
+`hasAuthority('product:read')`. Authentication alone used to suffice, which meant
+any holder of a valid internal token could call it; worse, a gRPC method added to
+that server later would have been open to every service by default. Now
+`cart-service` holds `{product:read}` and nothing more. A dashboard access token
+does **not** satisfy the check, because its authorities come from `perms` — intended,
+since this edge exists for services and no dashboard caller uses gRPC.
+
+No inventory method requires a scope yet, as inventory has no service caller. Its
+converter matches catalog's anyway, so the rule does not differ by service.
+
+**A Spring Security 7 behaviour worth knowing.** `JwtAuthenticationConverter`
+appends a `FactorGrantedAuthority` recording *how* the caller authenticated —
+`FACTOR_BEARER` for a bearer token, alongside `FACTOR_PASSWORD`, `FACTOR_WEBAUTHN`,
+`FACTOR_X509` and others. So the authority list is never empty, even for a token
+granted nothing. Harmless for `@PreAuthorize`, which asks whether a specific
+authority is present, but it breaks any assertion written as `containsExactly(...)`
+or `isEmpty()` against Spring Security 6.
+
+**Still outstanding:** Stage 3, the renewing client in `cart-service`, and with it
+the first end-to-end proof over the wire.
 
 ## Sequence — register
 
