@@ -216,6 +216,55 @@ The first genuine service-to-service call is `cart-service` → `catalog-service
 for pricing, in Phase 8. That is the point at which issuance should be built, with
 the registry designed against a caller that actually exists.
 
+#### Built in TASK-197 — the registry and the issuance endpoint
+
+The deferral above is now resolved; it is kept as the record of why the mechanism
+waited. Phase 8 reached that call, and `cart-service` is the caller the registry
+was designed against.
+
+**The registry.** `service_clients` in `internal-identity-service`, specified in
+`database-design.md`. The primary key is the service's own name, so it becomes the
+token subject directly. Scopes are a `TEXT[]`, chosen per client rather than
+guessed: `cart-service` holds `{product:read}` and nothing else.
+
+**The endpoint.** `POST /api/v1/auth/internal/service-token`, taking `clientId`
+and `clientSecret` and returning `accessToken`, `tokenType` and `expiresIn`. It
+sits under the already-public `/api/v1/auth/internal/**` prefix, correct for the
+same reason it is correct for `/login`: a caller with no token is exactly who the
+endpoint exists to serve, and the credentials in the body are the authentication.
+
+**No refresh token is issued, deliberately.** A human session needs one because
+the password is not available to re-present. A service always holds its own
+credentials, so renewal is simply re-authentication — which is also why a 10-minute
+lifetime costs nothing.
+
+**Every failure answers identically.** An unknown client, a wrong secret and a
+disabled client all return `401` with code `INVALID_CLIENT` and the same message.
+Distinguishing them would let a caller enumerate which service clients exist. The
+BCrypt comparison also runs against a dummy cost-12 hash when the client is
+unknown, so response timing does not leak the same fact that the status code was
+careful not to.
+
+**One trap worth recording.** The service first signalled refusal with Spring
+Security's `BadCredentialsException`. That matches no handler in
+`GlobalExceptionHandler`, so it fell through to the `Exception` catch-all: a wrong
+client secret answered **500** and was logged at ERROR with a stack trace, making
+routine bad credentials look like a crash. It is the same mechanism the handler's
+own `AccessDeniedException` note describes — thrown inside the DispatcherServlet,
+it reaches the advice before `ExceptionTranslationFilter` can convert it. Any
+service throwing a Spring Security exception from inside a controller will hit
+this. The fix is a `BusinessException` subclass carrying the status and code.
+
+**What is not done yet.** No resource server accepts `ministore-internal`.
+`api-gateway`, `catalog-service` and `inventory-service` each validate
+`ministore-dashboard` alone, so a service token is currently rejected everywhere —
+including by `internal-identity-service`'s own decoder, which refuses a token it
+just issued. Accepting both audiences needs a custom `OAuth2TokenValidator<Jwt>`:
+`JwtAudienceValidator` takes a single audience, and `DelegatingOAuth2TokenValidator`
+is AND, not OR, so composing two audience validators rejects every token. The
+renewing client in `cart-service` is also outstanding. Until both land, the
+mechanism issues tokens that nothing will accept.
+
 ## Sequence — register
 
 ```mermaid

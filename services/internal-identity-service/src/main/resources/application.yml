@@ -39,10 +39,12 @@ ministore:
   auth:
     issuer: ${INTERNAL_AUTH_ISSUER}
     audience: ${INTERNAL_AUTH_AUDIENCE}
+    internal-audience: ${INTERNAL_AUTH_INTERNAL_AUDIENCE}
     private-key-path: ${INTERNAL_AUTH_PRIVATE_KEY_PATH}
     public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
     access-token-ttl: ${INTERNAL_ACCESS_TOKEN_TTL}
     refresh-token-ttl: ${INTERNAL_REFRESH_TOKEN_TTL}
+    service-token-ttl: ${INTERNAL_SERVICE_TOKEN_TTL}
     password-min-length: ${INTERNAL_PASSWORD_MIN_LENGTH:12}
   bootstrap-admin:
     enabled: ${BOOTSTRAP_ADMIN_ENABLED:false}

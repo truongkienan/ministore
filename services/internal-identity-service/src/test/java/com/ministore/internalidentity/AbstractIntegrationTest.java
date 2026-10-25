@@ -72,6 +72,7 @@ public abstract class AbstractIntegrationTest {
         jdbc.update("DELETE FROM internal_refresh_tokens");
         jdbc.update("DELETE FROM internal_user_roles");
         jdbc.update("DELETE FROM internal_users");
+        jdbc.update("DELETE FROM service_clients");
     }
 
     private static void generateKeyPair() throws Exception {

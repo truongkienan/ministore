@@ -13,8 +13,10 @@ ministore:
   auth:
     issuer: https://auth.test.local/internal
     audience: ministore-dashboard-test
+    internal-audience: ministore-internal-test
     access-token-ttl: PT15M
     refresh-token-ttl: PT12H
+    service-token-ttl: PT10M
     password-min-length: 12
   bootstrap-admin:
     enabled: false

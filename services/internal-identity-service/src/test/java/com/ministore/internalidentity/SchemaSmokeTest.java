@@ -21,23 +21,23 @@ class SchemaSmokeTest extends AbstractIntegrationTest {
     private BootstrapAdminProperties bootstrapAdmin;
 
     @Test
-    void bothMigrationsApplied() {
+    void allMigrationsApplied() {
         List<String> versions = jdbc.queryForList(
             "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
             String.class);
 
-        assertThat(versions).containsExactly("1", "2");
+        assertThat(versions).containsExactly("1", "2", "3");
     }
 
     @Test
-    void allSevenTablesExist() {
+    void allEightTablesExist() {
         List<String> tables = jdbc.queryForList(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
             String.class);
 
         assertThat(tables).contains(
             "audit_logs", "internal_refresh_tokens", "internal_user_roles",
-            "internal_users", "permissions", "role_permissions", "roles");
+            "internal_users", "permissions", "role_permissions", "roles", "service_clients");
     }
 
     @Test
