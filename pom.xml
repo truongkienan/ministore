@@ -26,6 +26,7 @@
     </properties>
 
     <modules>
+         <module>services/contracts</module>
          <module>services/common</module>
          <module>services/api-gateway</module>
          <module>services/customer-auth-service</module>

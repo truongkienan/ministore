@@ -16,6 +16,15 @@
   <description>Carts in Redis, wishlists in PostgreSQL. Two engines on purpose — Q-006.</description>
 
   <dependencies>
+    <!-- Generated gRPC stubs and messages, TASK-199. One copy of each .proto in
+     the system; protobuf-java, grpc-stub and grpc-protobuf arrive
+     transitively because contracts declares them at compile scope. -->
+    <dependency>
+      <groupId>com.ministore</groupId>
+      <artifactId>contracts</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
     <!-- Brings starter-web, validation, actuator and oauth2-resource-server. -->
     <dependency>
       <groupId>com.ministore</groupId>
@@ -132,35 +141,6 @@
         <artifactId>spring-boot-maven-plugin</artifactId>
       </plugin>
 
-      <!-- Generates the client stubs from the copied proto. Same configuration as
-           catalog-service's: sourceDirectories is stated explicitly because the
-           plugin's default is not clearly documented, and a wrong guess generates
-           nothing and surfaces later as "cannot find symbol" on the stubs. -->
-      <plugin>
-        <groupId>io.github.ascopes</groupId>
-        <artifactId>protobuf-maven-plugin</artifactId>
-        <configuration>
-          <protoc>${protobuf-java.version}</protoc>
-
-          <sourceDirectories>
-            <sourceDirectory>${project.basedir}/src/main/proto</sourceDirectory>
-          </sourceDirectories>
-
-          <plugins>
-            <plugin kind="binary-maven">
-              <groupId>io.grpc</groupId>
-              <artifactId>protoc-gen-grpc-java</artifactId>
-              <version>${grpc-java.version}</version>
-            </plugin>
-          </plugins>
-        </configuration>
-        <executions>
-          <execution>
-            <goals>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
     </plugins>
   </build>
 </project>

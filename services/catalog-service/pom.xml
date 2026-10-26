@@ -16,6 +16,15 @@
   <description>Categories, products, variants, images, units and reviews. Owns no stock levels.</description>
 
   <dependencies>
+    <!-- Generated gRPC stubs and messages, TASK-199. One copy of each .proto in
+     the system; protobuf-java, grpc-stub and grpc-protobuf arrive
+     transitively because contracts declares them at compile scope. -->
+    <dependency>
+      <groupId>com.ministore</groupId>
+      <artifactId>contracts</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
     <dependency>
       <groupId>com.ministore</groupId>
       <artifactId>common</artifactId>
@@ -125,38 +134,6 @@
         <artifactId>spring-boot-maven-plugin</artifactId>
       </plugin>
 
-      <plugin>
-        <groupId>io.github.ascopes</groupId>
-        <artifactId>protobuf-maven-plugin</artifactId>
-        <configuration>
-          <!-- protoc is pulled from Maven Central; the platform classifier
-               is derived automatically, so no local protoc install. -->
-          <protoc>${protobuf-java.version}</protoc>
-
-          <!-- Stated explicitly. The plugin's default directory is not
-               clearly documented, and a wrong guess generates nothing
-               and fails later as "cannot find symbol" on the stubs. -->
-          <sourceDirectories>
-            <sourceDirectory>${project.basedir}/src/main/proto</sourceDirectory>
-          </sourceDirectories>
-
-          <!-- protoc alone emits messages. The gRPC service base class and
-               stub come from this generator plugin. -->
-          <plugins>
-            <plugin kind="binary-maven">
-              <groupId>io.grpc</groupId>
-              <artifactId>protoc-gen-grpc-java</artifactId>
-              <version>${grpc-java.version}</version>
-            </plugin>
-          </plugins>
-        </configuration>
-        <executions>
-          <execution>
-            <goals>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
     </plugins>
   </build>
 
