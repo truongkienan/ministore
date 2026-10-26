@@ -310,8 +310,53 @@ granted nothing. Harmless for `@PreAuthorize`, which asks whether a specific
 authority is present, but it breaks any assertion written as `containsExactly(...)`
 or `isEmpty()` against Spring Security 6.
 
-**Still outstanding:** Stage 3, the renewing client in `cart-service`, and with it
-the first end-to-end proof over the wire.
+#### Stage 3 — the caller
+
+`cart-service` holds its own credentials in the environment and obtains a token
+through `ServiceTokenClient`, which caches it and renews a minute before expiry.
+
+**Lazy, not scheduled.** There is no background thread to manage or to reason
+about during shutdown, and the token is only needed on the path that uses it. The
+cost is that the first call after an expiry pays the issuance latency — for a
+ten-minute token, roughly once per ten minutes. The read path is lock-free: a
+volatile field is checked and returned, and only a renewal synchronises, with a
+re-read inside the lock so a burst of concurrent cart renders produces one
+issuance request rather than a burst of them.
+
+**The token is attached by `BearerTokenAuthenticationInterceptor`**, which
+spring-grpc already provides, constructed with a `TokenSupplier` rather than a
+token. That is what makes renewal need no scheduler: the supplier is consulted on
+every call, so `ServiceTokenClient` decides then whether the cached token is still
+fresh. A token captured once at startup would work for ten minutes and then fail
+permanently.
+
+**Every dependency failure becomes 503, never a stale or partial answer.** A cart
+shown with stale prices is worse than one that fails, because `order-service`
+snapshots price at checkout — so a stale display price differs from what the
+shopper is charged. A gRPC `StatusRuntimeException` is translated rather than
+allowed to escape; left alone it would reach `GlobalExceptionHandler`'s `Exception`
+catch-all and be reported as 500, the same trap Stage 1 hit. `UNAUTHENTICATED` and
+`PERMISSION_DENIED` are logged as operator errors, since no retry fixes a wrong
+secret or a missing scope, but the shopper is told only that a dependency is
+unavailable.
+
+**The proto is a copy, not a shared module.** `cart-service` holds a byte-identical
+`product_lookup.proto`, generating client stubs into `com.ministore.catalog.grpc` —
+the package names the contract's owner, not the generating module. A shared
+contracts module is the better design for a wire contract and is recorded as
+TASK-199; doing it here would mean refactoring both catalog and inventory inside a
+cart task. The duplication is safe for now because the tests exercise the real
+server, which is what catches incompatible drift.
+
+**What is proven, and how.** The literal end-to-end call cannot be made yet:
+`cart-service` has no endpoint that triggers a cart render until TASK-084, so the
+proof is in two halves that together leave nothing untested. An in-process gRPC
+test shows cart's token arriving as a Bearer credential, being reused while fresh,
+being renewed inside the window, and every failure becoming 503. Live checks
+against running services show catalog accepting `ministore-internal`, refusing a
+missing token with `UNAUTHENTICATED`, and refusing a service token without
+`product:read` with `PERMISSION_DENIED`. That last one matters most: without it, a
+successful call was equally consistent with the scope check doing nothing.
 
 ## Sequence — register
 
