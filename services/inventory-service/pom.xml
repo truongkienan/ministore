@@ -59,6 +59,14 @@
       <scope>test</scope>
     </dependency>
 
+    <!-- @WithMockUser, for testing the @PreAuthorize on the gRPC stock check.
+         catalog already has this; inventory did not need it until TASK-085 made
+         checkAvailability require a scope. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-security-test</artifactId>
+      <scope>test</scope>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>

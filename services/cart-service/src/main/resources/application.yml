@@ -46,6 +46,8 @@ spring:
       channels:
         catalog:
           target: static://localhost:${CATALOG_GRPC_PORT:9094}
+        inventory:
+          target: static://localhost:${INVENTORY_GRPC_PORT:9095}
 
 management:
   endpoints:

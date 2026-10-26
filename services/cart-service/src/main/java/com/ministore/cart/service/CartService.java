@@ -14,10 +14,19 @@ import com.ministore.common.security.CurrentUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import com.ministore.cart.client.StockCheckClient;
+import com.ministore.catalog.grpc.GetVariantsResponse;
+import com.ministore.inventory.grpc.LineAvailability;
+import com.ministore.cart.exception.UpstreamUnavailableException;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Collection;
 
 /**
  * Carts are owned, never addressed. Every method resolves the key from the
@@ -37,10 +46,14 @@ public class CartService {
 
     private final CartRedisRepository carts;
     private final ProductLookupClient catalog;
+    private final StockCheckClient inventory;
 
-    public CartService(CartRedisRepository carts, ProductLookupClient catalog) {
+    public CartService(CartRedisRepository carts,
+                       ProductLookupClient catalog,
+                       StockCheckClient inventory) {
         this.carts = carts;
         this.catalog = catalog;
+        this.inventory = inventory;
     }
 
     public CartResponse get() {
@@ -149,12 +162,147 @@ public class CartService {
         }
     }
 
+    /**
+     * The enriched read, TASK-085.
+     *
+     * catalog is fatal, inventory is not. A cart without prices is unusable, so
+     * a catalog failure propagates as 503 from ProductLookupClient. A cart
+     * without stock warnings is complete and correct — the warning is advisory
+     * and stock is enforced at checkout — so StockCheckClient returns an empty
+     * map and the cart is served with availabilityKnown false.
+     *
+     * Note every mutation ends here too, so add/update/remove each now make two
+     * gRPC calls to return the enriched cart. The add path additionally looks up
+     * its one variant for the currency rule, so it calls catalog twice. Both are
+     * deliberate: the client wants the whole cart back, and a second batched call
+     * is cheaper than making the client refetch.
+     */
     private CartResponse toResponse(String key) {
         Map<UUID, Integer> items = carts.items(key);
-        List<CartLineResponse> lines = items.entrySet().stream()
-            .map(entry -> new CartLineResponse(entry.getKey(), entry.getValue()))
+        if (items.isEmpty()) {
+            return new CartResponse(List.of(), List.of(), null, 0, 0, "0.0000", true);
+        }
+
+        GetVariantsResponse detail = catalog.getVariants(
+            items.keySet().stream().map(UUID::toString).toList());
+
+        Map<String, VariantDetail> byVariantId = new LinkedHashMap<>();
+        for (VariantDetail variant : detail.getVariantsList()) {
+            byVariantId.put(variant.getVariantId(), variant);
+        }
+
+        // Surfaced, not dropped. A cart can hold a variant whose product was
+        // archived or deleted, and the client needs to offer removal rather than
+        // watch the item disappear unexplained.
+        List<UUID> unknown = detail.getMissingVariantIdsList().stream()
+            .map(UUID::fromString)
             .toList();
 
-        return CartResponse.of(lines, carts.currency(key));
+        Map<String, Integer> quantities = new LinkedHashMap<>();
+        items.forEach((variantId, quantity) -> {
+            if (byVariantId.containsKey(variantId.toString())) {
+                quantities.put(variantId.toString(), quantity);
+            }
+        });
+
+        Map<String, LineAvailability> stock = inventory.check(quantities);
+
+        // Vacuously true when there was nothing to ask: every variant in the
+        // cart was unknown to catalog, so no stock question existed.
+        boolean availabilityKnown = quantities.isEmpty() || !stock.isEmpty();
+
+        List<CartLineResponse> lines = new ArrayList<>(quantities.size());
+        BigDecimal total = BigDecimal.ZERO;
+        int totalQuantity = 0;
+
+        for (Map.Entry<UUID, Integer> entry : items.entrySet()) {
+            VariantDetail variant = byVariantId.get(entry.getKey().toString());
+            if (variant == null) {
+                continue;
+            }
+            int quantity = entry.getValue();
+            BigDecimal unitPrice = priceOf(variant);
+            BigDecimal lineTotal = unitPrice
+                .multiply(BigDecimal.valueOf(quantity))
+                .setScale(4, RoundingMode.HALF_UP);
+
+            LineAvailability availability = stock.get(entry.getKey().toString());
+
+            lines.add(new CartLineResponse(
+                entry.getKey(),
+                quantity,
+                variant.getProductName(),
+                variant.getVariantName(),
+                variant.getSku(),
+                variant.getUnitCode(),
+                variant.getProductSlug(),
+                variant.getImageUrl(),
+                variant.getImageAlt(),
+                unitPrice.toPlainString(),
+                lineTotal.toPlainString(),
+                variant.getPurchasable(),
+                availability == null ? null : availability.getAvailable(),
+                availability == null ? null : availability.getSufficient()));
+
+            total = total.add(lineTotal);
+            totalQuantity += quantity;
+        }
+
+        String currency = carts.currency(key);
+        warnOnCurrencyDrift(currency, byVariantId.values());
+
+        return new CartResponse(
+            lines,
+            unknown,
+            currency,
+            lines.size(),
+            totalQuantity,
+            total.setScale(4, RoundingMode.HALF_UP).toPlainString(),
+            availabilityKnown);
+    }
+
+    /**
+     * A blank price is a contract violation, not a zero.
+     *
+     * proto3 has no null, so an unset string arrives as "". A variant's price
+     * column is NOT NULL, so this should be unreachable — but treating it as
+     * zero would show the shopper a wrong total and charge them a different one,
+     * which is exactly what the never-price rule exists to prevent. Failing is
+     * the lesser harm, and 503 invites the retry that may well succeed.
+     */
+    private BigDecimal priceOf(VariantDetail variant) {
+        String price = variant.getPrice();
+        if (price == null || price.isBlank()) {
+            log.error("catalog returned no price for variant {} — refusing to render "
+                + "a cart with a fabricated total", variant.getVariantId());
+            throw new UpstreamUnavailableException(
+                "Product information is unavailable; please try again shortly.");
+        }
+        try {
+            return new BigDecimal(price);
+        } catch (NumberFormatException ex) {
+            log.error("catalog returned an unparseable price {} for variant {}",
+                price, variant.getVariantId());
+            throw new UpstreamUnavailableException(
+                "Product information is unavailable; please try again shortly.");
+        }
+    }
+
+    /**
+     * Logged, not enforced. TASK-084 refuses a second currency at write time, so
+     * a mismatch here means a variant's currency CHANGED after it was added —
+     * rare, operational, and not something to fail a cart render over. The total
+     * is already in the cart's currency; this is how an operator finds out.
+     */
+    private void warnOnCurrencyDrift(String cartCurrency, Collection<VariantDetail> variants) {
+        if (cartCurrency == null) {
+            return;
+        }
+        variants.stream()
+            .filter(variant -> !variant.getCurrency().isBlank())
+            .filter(variant -> !cartCurrency.equals(variant.getCurrency()))
+            .forEach(variant -> log.warn(
+                "Variant {} is now priced in {} but sits in a {} cart",
+                variant.getVariantId(), variant.getCurrency(), cartCurrency));
     }
 }

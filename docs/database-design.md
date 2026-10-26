@@ -674,6 +674,28 @@ differs from its siblings.
 - INDEX `(product_id, display_order)`
 - UNIQUE `(product_id) WHERE is_primary`
 
+**Which image a cart line shows (TASK-085).** The variant's own lowest
+`display_order` image if it has one, otherwise the product's primary, otherwise none.
+
+This follows from two facts above that are easy to miss together. `variant_id` is
+**nullable**, so an image is either variant-specific or product-level. And `is_primary` is
+unique per **product**, not per variant — so a variant-specific image is *never* flagged
+primary, and `display_order` is the only ordering available for it.
+
+The consequence is a real trap: an implementation that selected images by filtering on
+`is_primary` would silently ignore every variant image and show the product shot on every
+line. `ProductLookupTest` covers that case specifically, with a variant image whose
+`is_primary` is false beating a product primary whose is true.
+
+An empty result is not an error. `product_lookup.proto` carries `image_url` and `image_alt`
+as plain strings, and proto3 has no null — absent means the empty string, which the
+storefront renders as a placeholder. Failing a cart render over a missing thumbnail would be
+absurd.
+
+`image_alt` travels with the URL rather than being fetched separately: `alt_text` is already
+in this table and the storefront needs it, so omitting it would mean a second round trip for
+accessibility.
+
 ### product_reviews
 
 Added by TASK-003. Reviews live in `catalog-service` rather than a dedicated `review-service` —

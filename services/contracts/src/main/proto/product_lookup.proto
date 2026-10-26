@@ -53,4 +53,23 @@ message VariantDetail {
     // The product's status is ACTIVE. A cart holding an archived product's variant
     // must be told it can no longer be bought.
     bool purchasable = 10;
+
+    // Added by TASK-085. The cart page needs a thumbnail per line, and a second
+    // round trip to fetch it would undo the batching this edge exists for.
+    //
+    // Which image: the variant's own lowest display_order image if it has one,
+    // otherwise the product's primary. product_images.variant_id is nullable
+    // precisely so a variant can carry its own, and is_primary is unique per
+    // PRODUCT, so a variant image is never flagged primary — it is chosen by
+    // display_order instead.
+    //
+    // Empty when the product has no image at all. Not an error: the storefront
+    // shows a placeholder, and failing a cart render over a missing thumbnail
+    // would be absurd.
+    string image_url = 11;
+
+    // Carried with the URL rather than fetched later. alt_text exists in
+    // product_images and the storefront needs it; omitting it here would mean a
+    // second round trip for accessibility.
+    string image_alt = 12;
 }

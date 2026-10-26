@@ -10,9 +10,12 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import com.ministore.cart.client.StockCheckClient;
+import com.ministore.inventory.grpc.LineAvailability;
 
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -24,6 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.nullValue;
 
 /**
  * Cart behaviour against real Redis, TASK-084.
@@ -46,6 +50,7 @@ class CartApiTest extends AbstractIntegrationTest {
     @Autowired private MockMvc mvc;
 
     @MockitoBean private ProductLookupClient catalog;
+    @MockitoBean private StockCheckClient inventory;
 
     private final UUID customer = UUID.randomUUID();
     private final UUID variant = UUID.randomUUID();
@@ -107,6 +112,11 @@ class CartApiTest extends AbstractIntegrationTest {
         mvc.perform(addItem(dollarVariant, 1).with(asCustomer(customer)))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("CURRENCY_MISMATCH"));
+
+        // Re-stub before the read. Since TASK-085 the GET enriches every line
+        // through catalog, so the mock must return what is actually in the cart —
+        // the dollar stub from above would make the VND line look unknown.
+        catalogReturns(variant, "VND", true);
 
         // The refusal left the cart alone.
         mvc.perform(get(CART).with(asCustomer(customer)))
@@ -241,18 +251,119 @@ class CartApiTest extends AbstractIntegrationTest {
     }
 
     /**
-     * Change Log v8.0: totals are quantity, not money. Price, name and image
-     * arrive in TASK-085.
+     * Inverts the TASK-084 test of the same shape. v8.0 decided totals were
+     * quantity-only because the cart stores no price and coupling the read path
+     * to catalog belonged to TASK-085. This is TASK-085, so money is now
+     * expected — and as decimal STRINGS, since a JSON number is a double in most
+     * clients and a double cannot represent money exactly.
      */
     @Test
-    void theResponseCarriesNoMoney() throws Exception {
+    void theResponseCarriesMoneyAsDecimalStrings() throws Exception {
         catalogReturns(variant, "VND", true);
 
         mvc.perform(addItem(variant, 3).with(asCustomer(customer)))
-            .andExpect(jsonPath("$.lines[0].price").doesNotExist())
-            .andExpect(jsonPath("$.total").doesNotExist())
-            .andExpect(jsonPath("$.totalPrice").doesNotExist())
-            .andExpect(jsonPath("$.totalQuantity").value(3));
+            .andExpect(jsonPath("$.lines[0].unitPrice").value("10.00"))
+            .andExpect(jsonPath("$.lines[0].lineTotal").value("30.0000"))
+            .andExpect(jsonPath("$.total").value("30.0000"))
+            .andExpect(jsonPath("$.totalQuantity").value(3))
+            .andExpect(jsonPath("$.currency").value("VND"));
+    }
+
+    @Test
+    void aLineCarriesProductDetailAndItsImage() throws Exception {
+        catalogReturns(variant, "VND", true);
+
+        mvc.perform(addItem(variant, 1).with(asCustomer(customer)))
+            .andExpect(jsonPath("$.lines[0].productName").value("Test Product"))
+            .andExpect(jsonPath("$.lines[0].sku").value("SKU-1"))
+            .andExpect(jsonPath("$.lines[0].unitCode").value("kg"))
+            .andExpect(jsonPath("$.lines[0].imageUrl").value("https://img.test/1.jpg"))
+            .andExpect(jsonPath("$.lines[0].imageAlt").value("A test product"))
+            .andExpect(jsonPath("$.lines[0].purchasable").value(true));
+    }
+
+    /**
+     * The asymmetry this task introduced. catalog unreachable is a 503; inventory
+     * unreachable is a served cart with availability omitted. An empty map from
+     * StockCheckClient means "could not ask", never "nothing available".
+     */
+    @Test
+    void anUnreachableInventoryStillServesTheCartWithoutAvailability() throws Exception {
+        catalogReturns(variant, "VND", true);
+        given(inventory.check(any())).willReturn(Map.of());
+
+        mvc.perform(addItem(variant, 2).with(asCustomer(customer)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.availabilityKnown").value(false))
+            .andExpect(jsonPath("$.lines[0].available").value(nullValue()))
+            .andExpect(jsonPath("$.lines[0].sufficient").value(nullValue()))
+            // The parts that do not depend on inventory are all still there.
+            .andExpect(jsonPath("$.lines[0].unitPrice").value("10.00"))
+            .andExpect(jsonPath("$.total").value("20.0000"));
+    }
+
+    @Test
+    void anAnsweringInventoryPopulatesAvailabilityPerLine() throws Exception {
+        catalogReturns(variant, "VND", true);
+        inventoryReports(variant, 2, 7, true);
+
+        mvc.perform(addItem(variant, 2).with(asCustomer(customer)))
+            .andExpect(jsonPath("$.availabilityKnown").value(true))
+            .andExpect(jsonPath("$.lines[0].available").value(7))
+            .andExpect(jsonPath("$.lines[0].sufficient").value(true));
+    }
+
+    @Test
+    void anInsufficientLineIsFlaggedButTheCartStillRenders() throws Exception {
+        catalogReturns(variant, "VND", true);
+        inventoryReports(variant, 5, 2, false);
+
+        mvc.perform(addItem(variant, 5).with(asCustomer(customer)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lines[0].available").value(2))
+            .andExpect(jsonPath("$.lines[0].sufficient").value(false))
+            // Flagged, not removed and not repriced. Stock is enforced at
+            // checkout; the cart only warns.
+            .andExpect(jsonPath("$.lines[0].quantity").value(5))
+            .andExpect(jsonPath("$.total").value("50.0000"));
+    }
+
+    /**
+     * database-design.md: "A cart can legitimately hold a variant whose product
+     * was archived or whose variant no longer exists; the caller needs to know
+     * which lines to drop." Surfaced separately rather than as a null-filled
+     * line, mirroring the proto's own missing_variant_ids.
+     */
+    @Test
+    void aVariantUnknownToCatalogIsSurfacedAndExcludedFromTheTotal() throws Exception {
+        catalogReturns(variant, "VND", true);
+        mvc.perform(addItem(variant, 2).with(asCustomer(customer)));
+
+        // The variant vanishes from catalog between the add and the read.
+        given(catalog.getVariants(any())).willReturn(
+            GetVariantsResponse.newBuilder().addMissingVariantIds(variant.toString()).build());
+
+        mvc.perform(get(CART).with(asCustomer(customer)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lines").isEmpty())
+            .andExpect(jsonPath("$.unknownVariantIds[0]").value(variant.toString()))
+            .andExpect(jsonPath("$.lineCount").value(0))
+            .andExpect(jsonPath("$.total").value("0.0000"));
+    }
+
+    @Test
+    void anArchivedProductIsShownAsNotPurchasableRatherThanHidden() throws Exception {
+        catalogReturns(variant, "VND", true);
+        mvc.perform(addItem(variant, 1).with(asCustomer(customer)));
+
+        // Archived after it was added. add() refuses an unpurchasable variant,
+        // but a cart already holding one must still render it.
+        catalogReturns(variant, "VND", false);
+
+        mvc.perform(get(CART).with(asCustomer(customer)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lines[0].purchasable").value(false))
+            .andExpect(jsonPath("$.lineCount").value(1));
     }
 
     // --- helpers ---
@@ -273,12 +384,31 @@ class CartApiTest extends AbstractIntegrationTest {
     private void catalogReturns(UUID variantId, String currency, boolean purchasable) {
         VariantDetail detail = VariantDetail.newBuilder()
             .setVariantId(variantId.toString())
+            .setProductId(UUID.randomUUID().toString())
+            .setProductSlug("test-product")
+            .setSku("SKU-1")
+            .setProductName("Test Product")
+            .setVariantName("1kg")
+            .setUnitCode("kg")
+            .setPrice("10.00")
             .setCurrency(currency)
             .setPurchasable(purchasable)
-            .setPrice("10.00")
+            .setImageUrl("https://img.test/1.jpg")
+            .setImageAlt("A test product")
             .build();
 
         given(catalog.getVariants(any()))
             .willReturn(GetVariantsResponse.newBuilder().addVariants(detail).build());
+    }
+
+    private void inventoryReports(UUID variantId, int requested, int available, boolean sufficient) {
+        given(inventory.check(any())).willReturn(Map.of(
+            variantId.toString(),
+            LineAvailability.newBuilder()
+                .setVariantId(variantId.toString())
+                .setRequested(requested)
+                .setAvailable(available)
+                .setSufficient(sufficient)
+                .build()));
     }
 }
