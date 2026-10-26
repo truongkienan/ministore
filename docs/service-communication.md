@@ -196,3 +196,29 @@ The generated package names the contract's **owner**, not the module that genera
 `com.ministore.catalog.grpc` and `com.ministore.inventory.grpc`, both produced by `contracts`.
 A client importing `com.ministore.catalog.grpc` is reading catalog's contract, which is the
 fact worth making visible at the import site.
+## How these edges fail
+
+The matrix above says which transport each edge uses and why. It does not say what happens
+when the far side is unreachable, and that is a per-edge decision rather than a policy —
+TASK-085 is where two edges on one request first needed different answers.
+
+| Edge | Unreachable | Why |
+|---|---|---|
+| `cart-service` → `catalog-service` (`ProductLookup`) | **503** | A cart without prices is unusable. The shopper cannot decide anything, and `order-service` snapshots price at checkout — so a stale or absent price means showing one number and charging another. |
+| `cart-service` → `inventory-service` (`StockCheck`) | **Degrade** | A cart without stock warnings is complete and correct. The warning is advisory; stock is enforced at checkout regardless. Failing the page for a missing advisory trades a working cart for no cart. |
+| `customer-service` → `address-service` (ward validation) | 500 today | The intent recorded in `AddressHierarchyClient` is that an outage "must not look like bad customer input", but it throws `IllegalStateException`, which reaches the `Exception` catch-all. Should be 503. Known, not yet fixed. |
+
+Degrading means **returning no answer, never a fabricated one.** `StockCheckClient` returns
+an empty map on failure, and the cart response carries `availabilityKnown: false` with each
+line's `available` and `sufficient` as JSON `null`. Null means "could not ask", which is not
+the claim "none in stock" — a client must distinguish them, and asserting a fact we do not
+have would be worse than admitting we lack it.
+
+**A defect worth remembering from building this.** `StockCheckClient` originally caught only
+`StatusRuntimeException`, and that is not sufficient. The service token is fetched *inside*
+`BearerTokenAuthenticationInterceptor`, so a token failure arrives as
+`UpstreamUnavailableException` rather than as a gRPC status — escaping the catch and turning
+an advisory check into a 503. In production it was masked, because `ProductLookupClient`
+needs the same token and fails first, where a 503 *is* correct. A guarantee that holds only
+because of call ordering is not a guarantee. Any client that degrades must catch what its
+*interceptors* throw, not only what the RPC throws.

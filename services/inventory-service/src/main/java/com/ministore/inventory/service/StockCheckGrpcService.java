@@ -9,6 +9,7 @@ import io.grpc.stub.StreamObserver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.grpc.server.service.GrpcService;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -32,7 +33,24 @@ public class StockCheckGrpcService extends StockCheckGrpc.StockCheckImplBase {
         this.stockService = stockService;
     }
 
+    /**
+     * Requires the inventory:read scope, TASK-085.
+     *
+     * Until now this method required authentication only, which meant any holder
+     * of a valid internal token could call it — the default-open condition
+     * TASK-197 Stage 2 removed from catalog but left here, because inventory had
+     * no service caller yet. cart-service is that caller, so the asymmetry goes.
+     *
+     * The real gain is default-closed: a gRPC method added to this server later
+     * is shut to every service rather than silently open to all of them.
+     *
+     * inventory:read is a seeded permission ("View stock levels"), so the scope
+     * names the same string the permissions table uses — the same relationship
+     * product:read has to catalog. A dashboard access token does not satisfy it,
+     * because its authorities come from `perms` and not `scope`.
+     */
     @Override
+    @PreAuthorize("hasAuthority('inventory:read')")
     public void checkAvailability(CheckAvailabilityRequest request,
                                   StreamObserver<CheckAvailabilityResponse> responseObserver) {
 

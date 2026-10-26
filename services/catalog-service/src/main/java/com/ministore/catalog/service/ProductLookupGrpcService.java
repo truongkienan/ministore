@@ -15,6 +15,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.grpc.server.service.GrpcService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
+import com.ministore.catalog.domain.ProductImage;
+import com.ministore.catalog.repository.ProductImageRepository;
 
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -45,11 +47,14 @@ public class ProductLookupGrpcService extends ProductLookupGrpc.ProductLookupImp
 
     private final ProductVariantRepository variants;
     private final ProductRepository products;
+    private final ProductImageRepository images;
 
     public ProductLookupGrpcService(ProductVariantRepository variants,
-                                    ProductRepository products) {
+                                    ProductRepository products,
+                                    ProductImageRepository images) {
         this.variants = variants;
         this.products = products;
+        this.images = images;
     }
 
     /**
@@ -86,10 +91,32 @@ public class ProductLookupGrpcService extends ProductLookupGrpc.ProductLookupImp
         if (!ids.isEmpty()) {
             List<ProductVariant> found = variants.findAllById(ids);
 
-            Map<UUID, Product> byProductId = products
-                .findAllById(found.stream().map(ProductVariant::getProductId).distinct().toList())
+            List<UUID> productIds = found.stream()
+                .map(ProductVariant::getProductId).distinct().toList();
+
+            Map<UUID, Product> byProductId = products.findAllById(productIds)
                 .stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
+
+            // Four batch queries for any cart size, never one per line. A
+            // variant's own image wins; the product's primary is the fallback.
+            // product_images.variant_id is nullable precisely to allow both, and
+            // is_primary is unique per PRODUCT, so a variant image is never
+            // flagged primary and is chosen by display_order instead.
+            Map<UUID, ProductImage> byVariantId = images
+                .findByVariantIdInOrderByDisplayOrderAsc(
+                    found.stream().map(ProductVariant::getId).toList())
+                .stream()
+                // Ordered ascending, so the first per variant is the lowest
+                // display_order. mergeFunction keeps it rather than overwriting.
+                .collect(Collectors.toMap(ProductImage::getVariantId,
+                    Function.identity(), (first, later) -> first));
+
+            Map<UUID, ProductImage> primaryByProductId = images
+                .findByProductIdInAndPrimaryTrue(productIds)
+                .stream()
+                .collect(Collectors.toMap(ProductImage::getProductId,
+                    Function.identity(), (first, later) -> first));
 
             Set<UUID> resolved = new LinkedHashSet<>();
             List<VariantDetail> details = new ArrayList<>(found.size());
@@ -99,8 +126,12 @@ public class ProductLookupGrpcService extends ProductLookupGrpc.ProductLookupImp
                 if (product == null) {
                     continue;
                 }
+                ProductImage image = byVariantId.get(variant.getId());
+                if (image == null) {
+                    image = primaryByProductId.get(product.getId());
+                }
                 resolved.add(variant.getId());
-                details.add(toDetail(variant, product));
+                details.add(toDetail(variant, product, image));
             }
 
             response.addAllVariants(details);
@@ -118,7 +149,7 @@ public class ProductLookupGrpcService extends ProductLookupGrpc.ProductLookupImp
         responseObserver.onCompleted();
     }
 
-    private VariantDetail toDetail(ProductVariant variant, Product product) {
+    private VariantDetail toDetail(ProductVariant variant, Product product, ProductImage image) {
         VariantDetail.Builder detail = VariantDetail.newBuilder()
             .setVariantId(variant.getId().toString())
             .setProductId(product.getId().toString())
@@ -138,6 +169,18 @@ public class ProductLookupGrpcService extends ProductLookupGrpc.ProductLookupImp
         }
         if (variant.getCurrency() != null) {
             detail.setCurrency(variant.getCurrency().trim());
+        }
+
+        // A product with no image at all leaves both empty. Not an error — the
+        // storefront shows a placeholder, and failing a cart render over a
+        // missing thumbnail would be absurd.
+        if (image != null) {
+            if (image.getUrl() != null) {
+                detail.setImageUrl(image.getUrl());
+            }
+            if (image.getAltText() != null) {
+                detail.setImageAlt(image.getAltText());
+            }
         }
         return detail.build();
     }
