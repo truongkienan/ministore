@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.ministore</groupId>
+    <artifactId>ministore-parent</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>contracts</artifactId>
+  <name>MiniStore Contracts</name>
+  <description>Every .proto in the system, generated once — TASK-199.</description>
+
+  <dependencies>
+    <!-- What the GENERATED code actually references, read off the generated
+         sources rather than guessed: protobuf-java for the messages, grpc-stub
+         for AbstractStub and ClientCalls, grpc-protobuf for
+         ProtoUtils.marshaller. grpc-api arrives transitively through grpc-stub.
+
+         Compile scope, so every consumer inherits them and no service has to
+         restate what its own generated code needs. -->
+    <dependency>
+      <groupId>com.google.protobuf</groupId>
+      <artifactId>protobuf-java</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-stub</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-protobuf</artifactId>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <!-- No spring-boot-maven-plugin. This is a library jar, not an
+           application; repackaging it would produce an executable archive
+           nothing runs.
+
+           No <executions> block either. All three service poms carried one with
+           an empty <goals>, which binds nothing — the plugin's own default
+           binding is what runs it, under execution id `generate` rather than the
+           `default` an id-less execution would receive. Carrying that block
+           forward would preserve a misleading claim about why generation works. -->
+      <plugin>
+        <groupId>io.github.ascopes</groupId>
+        <artifactId>protobuf-maven-plugin</artifactId>
+        <configuration>
+          <!-- protoc comes from Maven Central; the platform classifier is
+               derived automatically, so no local protoc install. -->
+          <protoc>${protobuf-java.version}</protoc>
+
+          <!-- Stated explicitly. The plugin's default directory is not clearly
+               documented, and a wrong guess generates nothing and surfaces much
+               later as "cannot find symbol" on the stubs. -->
+          <sourceDirectories>
+            <sourceDirectory>${project.basedir}/src/main/proto</sourceDirectory>
+          </sourceDirectories>
+
+          <!-- protoc alone emits messages. The service base class and the client
+               stubs come from this generator plugin. -->
+          <plugins>
+            <plugin kind="binary-maven">
+              <groupId>io.grpc</groupId>
+              <artifactId>protoc-gen-grpc-java</artifactId>
+              <version>${grpc-java.version}</version>
+            </plugin>
+          </plugins>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>

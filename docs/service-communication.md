@@ -171,3 +171,28 @@ Two items previously listed here were resolved by TASK-007 and now live in `auth
 token validation happens at the gateway *and* again in each service, and service-to-service
 calls propagate the user's token for user-initiated work while using a dedicated service token
 for event-driven and background work (Q-003).
+
+## Where the protos live
+
+Every `.proto` in the system is in the `services/contracts` module, generated once and
+depended on by both the owning server and every client. TASK-199.
+
+The table above lists "Protobuf schemas, code generation" as a cost of choosing gRPC. This is
+the other half of that cost: a wire contract has two sides, and the only way they cannot
+disagree is for there to be one definition.
+
+It was not always so. TASK-197 Stage 3 copied `product_lookup.proto` into `cart-service`
+deliberately, because extracting it then would have meant refactoring `catalog-service` and
+`inventory-service` inside a task about carts. The trigger recorded for undoing that was a
+second client needing a proto that already existed elsewhere — which TASK-085 is, so the
+extraction happened before that task rather than after.
+
+**A copy is safe only while something exercises the real server.** Protobuf tolerates
+compatible drift silently; incompatible drift fails at runtime, not at compile time. That is
+why the verification for TASK-199 was not a green build but a live gRPC call returning
+byte-identical results, and why the same should be true of any future change to a contract.
+
+The generated package names the contract's **owner**, not the module that generates it:
+`com.ministore.catalog.grpc` and `com.ministore.inventory.grpc`, both produced by `contracts`.
+A client importing `com.ministore.catalog.grpc` is reading catalog's contract, which is the
+fact worth making visible at the import site.
