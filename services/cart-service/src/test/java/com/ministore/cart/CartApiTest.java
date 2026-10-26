@@ -12,6 +12,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import com.ministore.cart.client.StockCheckClient;
 import com.ministore.inventory.grpc.LineAvailability;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -55,13 +58,21 @@ class CartApiTest extends AbstractIntegrationTest {
     private final UUID customer = UUID.randomUUID();
     private final UUID variant = UUID.randomUUID();
 
+    /**
+     * Inverts the TASK-084 test of the same shape, which asserted 401 with the
+     * note "guest carts arrive in TASK-086". This is TASK-086.
+     *
+     * A read mints nothing: a guest with no token gets an empty cart and NO
+     * X-Cart-Token, because minting on a GET would hand one to every crawler,
+     * each creating a Redis key that then sits for its full 30-day TTL.
+     */
     @Test
-    void aCallWithNoCustomerTokenIsRefused() throws Exception {
-        // permitAll on the path, so Spring lets it through — the service refuses.
-        // Guest carts arrive in TASK-086; until then this is an error, not anonymity.
+    void aReadWithNoTokenAndNoCustomerIsAnEmptyCartAndMintsNothing() throws Exception {
         mvc.perform(get(CART))
-            .andExpect(status().isUnauthorized())
-            .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+            .andExpect(status().isOk())
+            .andExpect(header().doesNotExist("X-Cart-Token"))
+            .andExpect(jsonPath("$.lines").isEmpty())
+            .andExpect(jsonPath("$.lineCount").value(0));
     }
 
     @Test
@@ -366,6 +377,152 @@ class CartApiTest extends AbstractIntegrationTest {
             .andExpect(jsonPath("$.lineCount").value(1));
     }
 
+    /** A write has to land somewhere, and the shopper has demonstrably acted. */
+    @Test
+    void aGuestWriteMintsATokenAndReturnsItOnceOnly() throws Exception {
+        catalogReturns(variant, "VND", true);
+
+        String token = mvc.perform(addItem(variant, 2))
+            .andExpect(status().isOk())
+            .andExpect(header().exists("X-Cart-Token"))
+            .andExpect(jsonPath("$.lines[0].quantity").value(2))
+            .andReturn().getResponse().getHeader("X-Cart-Token");
+
+        assertThat(token).isNotNull().hasSize(43);
+
+        // Echoing it on every response would be noise the client must learn to
+        // ignore, and would leak the token into logs far more often than needed.
+        mvc.perform(addItem(variant, 1).header("X-Cart-Token", token))
+            .andExpect(header().doesNotExist("X-Cart-Token"))
+            .andExpect(jsonPath("$.lines[0].quantity").value(3));
+    }
+
+    @Test
+    void aGuestCartGetsTheThirtyDayTtlNotTheCustomerNinety() throws Exception {
+        catalogReturns(variant, "VND", true);
+
+        String token = mvc.perform(addItem(variant, 1))
+            .andReturn().getResponse().getHeader("X-Cart-Token");
+
+        // The bug this task fixed: touch() hardcoded customerTtl, so a guest
+        // cart would have silently received 90 days while guestTtl sat unused.
+        Long ttl = redis.getExpire("cart:guest:" + token, TimeUnit.SECONDS);
+        assertThat(ttl)
+            .isGreaterThan(java.time.Duration.ofDays(29).toSeconds())
+            .isLessThanOrEqualTo(java.time.Duration.ofDays(30).toSeconds());
+    }
+
+    @Test
+    void anAuthenticatedCallerIgnoresAPresentedGuestToken() throws Exception {
+        catalogReturns(variant, "VND", true);
+
+        String token = mvc.perform(addItem(variant, 5))
+            .andReturn().getResponse().getHeader("X-Cart-Token");
+
+        // Merging implicitly here would make a GET have side effects; the merge
+        // has its own endpoint. The customer's own cart is empty.
+        mvc.perform(get(CART).with(asCustomer(customer)).header("X-Cart-Token", token))
+            .andExpect(jsonPath("$.lines").isEmpty());
+
+        // And the guest cart is untouched.
+        mvc.perform(get(CART).header("X-Cart-Token", token))
+            .andExpect(jsonPath("$.lines[0].quantity").value(5));
+    }
+
+    /**
+     * MAX, not sum. database-design.md: "a guest who adds 2kg and whose saved
+     * cart already holds 2kg wants 2kg, not 4kg." Deliberately different from
+     * the add path, which sums, because two presses ARE two intentions.
+     */
+    @Test
+    void mergeTakesTheHigherQuantityAndRemovesTheGuestCart() throws Exception {
+        catalogReturns(variant, "VND", true);
+
+        // Saved cart: 2. Guest cart: 5.
+        mvc.perform(addItem(variant, 2).with(asCustomer(customer)));
+        String token = mvc.perform(addItem(variant, 5))
+            .andReturn().getResponse().getHeader("X-Cart-Token");
+
+        mvc.perform(merge(token).with(asCustomer(customer)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lines[0].quantity").value(5));
+
+        assertThat(redis.hasKey("cart:guest:" + token)).isFalse();
+    }
+
+    @Test
+    void mergeBringsAcrossVariantsTheCustomerCartDidNotHave() throws Exception {
+        UUID second = UUID.randomUUID();
+        catalogReturns(variant, "VND", true);
+        mvc.perform(addItem(variant, 1).with(asCustomer(customer)));
+
+        catalogReturns(second, "VND", true);
+        String token = mvc.perform(addItem(second, 4))
+            .andReturn().getResponse().getHeader("X-Cart-Token");
+
+        catalogReturnsBoth(variant, second, "VND");
+
+        mvc.perform(merge(token).with(asCustomer(customer)))
+            .andExpect(jsonPath("$.lineCount").value(2))
+            .andExpect(jsonPath("$.totalQuantity").value(5));
+    }
+
+    /** Idempotent by construction: the guest key is deleted last. */
+    @Test
+    void mergingTwiceIsANoOpTheSecondTime() throws Exception {
+        catalogReturns(variant, "VND", true);
+        String token = mvc.perform(addItem(variant, 3))
+            .andReturn().getResponse().getHeader("X-Cart-Token");
+
+        mvc.perform(merge(token).with(asCustomer(customer)))
+            .andExpect(jsonPath("$.lines[0].quantity").value(3));
+
+        mvc.perform(merge(token).with(asCustomer(customer)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lines[0].quantity").value(3));
+    }
+
+    /**
+     * Refused, not reconciled. "A cart holds exactly one currency" is an
+     * invariant, and TASK-084 already refuses a second at write time — merging
+     * into a mixed cart would break the rule by the back door. Nothing is
+     * written and the guest cart survives, so the client can offer a choice.
+     */
+    @Test
+    void mergeIsRefusedWhenTheTwoCartsDisagreeOnCurrency() throws Exception {
+        catalogReturns(variant, "VND", true);
+        mvc.perform(addItem(variant, 1).with(asCustomer(customer)));
+
+        UUID dollarVariant = UUID.randomUUID();
+        catalogReturns(dollarVariant, "USD", true);
+        String token = mvc.perform(addItem(dollarVariant, 1))
+            .andReturn().getResponse().getHeader("X-Cart-Token");
+
+        mvc.perform(merge(token).with(asCustomer(customer)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("CURRENCY_MISMATCH"));
+
+        // Nothing changed and nothing was lost.
+        assertThat(redis.hasKey("cart:guest:" + token)).isTrue();
+        catalogReturns(variant, "VND", true);
+        mvc.perform(get(CART).with(asCustomer(customer)))
+            .andExpect(jsonPath("$.currency").value("VND"))
+            .andExpect(jsonPath("$.lineCount").value(1));
+    }
+
+    @Test
+    void mergeRequiresAnAuthenticatedCustomer() throws Exception {
+        mvc.perform(merge("x".repeat(43)))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    }
+
+    @Test
+    void aMalformedGuestTokenIsRejectedBeforeItReachesRedis() throws Exception {
+        mvc.perform(merge("short").with(asCustomer(customer)))
+            .andExpect(status().isBadRequest());
+    }
+
     // --- helpers ---
 
     private RequestPostProcessor asCustomer(UUID customerId) {
@@ -382,7 +539,38 @@ class CartApiTest extends AbstractIntegrationTest {
     }
 
     private void catalogReturns(UUID variantId, String currency, boolean purchasable) {
-        VariantDetail detail = VariantDetail.newBuilder()
+        given(catalog.getVariants(any())).willReturn(GetVariantsResponse.newBuilder()
+            .addVariants(detail(variantId, currency, purchasable))
+            .build());
+    }
+
+    private void inventoryReports(UUID variantId, int requested, int available, boolean sufficient) {
+        given(inventory.check(any())).willReturn(Map.of(
+            variantId.toString(),
+            LineAvailability.newBuilder()
+                .setVariantId(variantId.toString())
+                .setRequested(requested)
+                .setAvailable(available)
+                .setSufficient(sufficient)
+                .build()));
+    }
+
+    private MockHttpServletRequestBuilder merge(String guestToken) {
+        return post(CART + "/merge")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"guestToken\":\"" + guestToken + "\"}");
+    }
+
+    /** For a merge that produces two lines, both of which then need enriching. */
+    private void catalogReturnsBoth(UUID first, UUID second, String currency) {
+        given(catalog.getVariants(any())).willReturn(GetVariantsResponse.newBuilder()
+            .addVariants(detail(first, currency, true))
+            .addVariants(detail(second, currency, true))
+            .build());
+    }
+
+    private VariantDetail detail(UUID variantId, String currency, boolean purchasable) {
+        return VariantDetail.newBuilder()
             .setVariantId(variantId.toString())
             .setProductId(UUID.randomUUID().toString())
             .setProductSlug("test-product")
@@ -396,19 +584,5 @@ class CartApiTest extends AbstractIntegrationTest {
             .setImageUrl("https://img.test/1.jpg")
             .setImageAlt("A test product")
             .build();
-
-        given(catalog.getVariants(any()))
-            .willReturn(GetVariantsResponse.newBuilder().addVariants(detail).build());
-    }
-
-    private void inventoryReports(UUID variantId, int requested, int available, boolean sufficient) {
-        given(inventory.check(any())).willReturn(Map.of(
-            variantId.toString(),
-            LineAvailability.newBuilder()
-                .setVariantId(variantId.toString())
-                .setRequested(requested)
-                .setAvailable(available)
-                .setSufficient(sufficient)
-                .build()));
     }
 }

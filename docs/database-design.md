@@ -896,7 +896,7 @@ There are no columns here. Redis needs a key layout, a value shape, and an expir
 
 | Key | Owner | TTL |
 |---|---|---|
-| `cart:guest:{guestToken}` | Anonymous shopper, token in an HTTP-only cookie | 30 days |
+| `cart:guest:{guestToken}` | Anonymous shopper, token in the `X-Cart-Token` header | 30 days |
 | `cart:customer:{customerId}` | Logged-in customer | 90 days |
 
 **Value** — one Redis Hash per cart:
@@ -939,8 +939,30 @@ and an abandoned one clears itself. No cleanup job exists or is needed.
 | Read whole cart | `HGETALL cart:...` |
 | Clear after checkout | `DEL cart:...` |
 
-**Merge on login** (the decision recorded below): read both Hashes; for every variant present
-in either, write `MAX(guest_qty, saved_qty)` into the customer key; then `DEL` the guest key.
+**Merge, triggered by the client after login** (the quantity rule is recorded below): read both
+Hashes; for every variant present in either, write `MAX(guest_qty, saved_qty)` into the customer
+key; then `DEL` the guest key.
+
+Originally written as "merge on login", which cannot work: the login happens in
+`customer-auth-service`, which knows nothing of a guest cart token, so a `CustomerLoggedIn`
+event could never name the cart to merge. The client is the only party holding both credentials
+at the same moment, so it calls `POST /api/v1/cart/merge` once after signing in. Change Log v8.4.
+
+Idempotent by construction, because the guest key is deleted **last** — a second call finds
+nothing and merges nothing, and a failure mid-merge leaves the guest cart intact and the call
+retryable. The reverse order could lose a cart. Not atomic across the two keys, which is
+accepted for a once-per-login operation where retry is already safe.
+
+**A currency conflict is refused, not reconciled.** If the guest cart and the saved cart hold
+different currencies the merge returns 409 `CURRENCY_MISMATCH`, writes nothing, and leaves the
+guest cart in place so the client can offer a choice. "A cart holds exactly one currency" is
+stated above as an invariant, and TASK-084 already refuses a second currency at write time —
+merging into a mixed cart would break the rule by the back door, and PayPal charges one currency
+per transaction so the result could never become a single payment.
+
+**A guest cart is unreachable if the client loses its token.** By design: the token *is* the
+identity, so there is nothing else to look it up by. An abandoned cart then occupies Redis until
+its TTL expires, which is what the sliding 30-day window is for — no sweep exists or is needed.
 
 Quantities are capped against available stock at checkout, not at merge time — stock may change
 between the two.

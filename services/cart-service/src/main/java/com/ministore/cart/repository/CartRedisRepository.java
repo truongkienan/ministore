@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Duration;
 
 /**
  * One Redis Hash per cart. `carts` and `cart_items` from the approved table list
@@ -40,6 +41,12 @@ public class CartRedisRepository {
     public static String customerKey(UUID customerId) {
         return "cart:customer:" + customerId;
     }
+
+    public static String guestKey(String guestToken) {
+        return "cart:guest:" + guestToken;
+    }
+
+    static final String GUEST_PREFIX = "cart:guest:";
 
     /** Insertion-ordered, so a cart renders in the order lines were added. */
     public Map<UUID, Integer> items(String key) {
@@ -106,14 +113,73 @@ public class CartRedisRepository {
     }
 
     /**
+     * Merges a guest cart into a customer's and deletes the guest key.
+     *
+     * Takes the HIGHER quantity per variant, not the sum — the rule
+     * database-design.md records with its reasoning: "Two records of the same
+     * intention are not two intentions: a guest who adds 2kg and whose saved
+     * cart already holds 2kg wants 2kg, not 4kg." Deliberately different from
+     * the add path, which sums, because two presses ARE two intentions.
+     *
+     * Not atomic across the two keys, and that is accepted. The guest key is
+     * deleted last, so a failure mid-merge leaves the guest cart intact and the
+     * merge retryable — which is why POST /cart/merge is idempotent by
+     * construction rather than by a guard. The opposite order could lose a cart.
+     *
+     * Returns the number of variants written, so the caller can tell a real
+     * merge from a no-op without a second read.
+     */
+    public int merge(String guestKey, String customerKey) {
+        Map<UUID, Integer> guest = items(guestKey);
+        if (guest.isEmpty()) {
+            // Nothing to merge. Still delete, in case the key holds only
+            // metadata from a cart whose lines were all removed.
+            redis.delete(guestKey);
+            return 0;
+        }
+
+        Map<UUID, Integer> existing = items(customerKey);
+
+        guest.forEach((variantId, guestQuantity) -> {
+            int keep = Math.max(guestQuantity, existing.getOrDefault(variantId, 0));
+            hash.put(customerKey, ITEM_PREFIX + variantId, Integer.toString(keep));
+        });
+
+        // The currency travels only if the customer cart has none. A conflict
+        // between two non-null currencies is refused in CartService BEFORE this
+        // is called — the repository is mechanical and performs no policy, so
+        // reaching here means the two are already compatible.
+        String guestCurrency = currency(guestKey);
+        if (guestCurrency != null) {
+            hash.putIfAbsent(customerKey, FIELD_CURRENCY, guestCurrency);
+        }
+
+        touch(customerKey);
+        redis.delete(guestKey);
+        return guest.size();
+    }
+
+    /**
      * Stamps timestamps and re-applies the sliding TTL. Called after every write,
      * never after a read: a read must not extend the life of an abandoned cart.
+     *
+     * The TTL is chosen from the key prefix, TASK-086. It was hardcoded to
+     * customerTtl, which was harmless while customer carts were the only kind —
+     * but the moment guest keys existed a guest cart would have received 90 days
+     * instead of 30, with guestTtl staying unused while appearing configured.
+     * Deciding it here keeps the choice in the one place that applies it.
      */
     private void touch(String key) {
         String now = Instant.now().toString();
         hash.putIfAbsent(key, FIELD_CREATED_AT, now);
         hash.put(key, FIELD_UPDATED_AT, now);
-        redis.expire(key, properties.customerTtl());
+        redis.expire(key, ttlFor(key));
+    }
+
+    private Duration ttlFor(String key) {
+        return key.startsWith(GUEST_PREFIX)
+            ? properties.guestTtl()
+            : properties.customerTtl();
     }
 
     public int maxQuantityPerLine() {
