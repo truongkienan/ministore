@@ -70,3 +70,8 @@ ministore:
     # the freshness check and then fails on arrival at catalog — a race that
     # surfaces as rare, unreproducible 401s.
     renew-before: PT1M
+
+  cart:
+    customer-ttl: ${CART_CUSTOMER_TTL:P90D}
+    guest-ttl: ${CART_GUEST_TTL:P30D}
+    max-quantity-per-line: ${CART_MAX_QUANTITY_PER_LINE:999}
