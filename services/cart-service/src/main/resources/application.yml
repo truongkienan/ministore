@@ -39,6 +39,13 @@ spring:
   web:
     resources:
       add-mappings: false
+  # The project's first gRPC client. The property is `target`, not `address`, and
+  # the scheme matters — spring-grpc's own default is static://localhost:9090.
+  grpc:
+    client:
+      channels:
+        catalog:
+          target: static://localhost:${CATALOG_GRPC_PORT:9094}
 
 management:
   endpoints:
@@ -54,3 +61,12 @@ ministore:
     issuer: ${CUSTOMER_AUTH_ISSUER}
     audience: ${CUSTOMER_AUTH_AUDIENCE}
     public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
+
+  service-token:
+    base-url: ${INTERNAL_IDENTITY_URI:http://localhost:8092}
+    client-id: ${CART_SERVICE_CLIENT_ID:cart-service}
+    client-secret: ${CART_SERVICE_CLIENT_SECRET}
+    # Renew a minute early. Fetching a token with a second of life left passes
+    # the freshness check and then fails on arrival at catalog — a race that
+    # surfaces as rare, unreproducible 401s.
+    renew-before: PT1M

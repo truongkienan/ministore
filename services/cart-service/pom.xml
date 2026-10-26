@@ -58,6 +58,32 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+
+    <!-- An in-process gRPC server for the client tests. Split out of grpc-core
+         upstream, so it is not pulled in by the client starter. Version comes
+         from grpc-bom, which the Boot BOM imports. -->
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-inprocess</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- TASK-197 Stage 3. The project's first gRPC CLIENT; catalog and inventory
+         use starter-grpc-server. Version is managed by the Boot BOM. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-grpc-client</artifactId>
+    </dependency>
+
+    <!-- RestClient.Builder has no bean without this. Boot 4 split the starters
+         per technology, and spring-web supplies the CLASS, so omitting it
+         compiles and then fails at runtime with no such bean — the trap
+         customer-service already hit. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-restclient</artifactId>
+    </dependency>
+
   </dependencies>
 
   <build>
@@ -65,6 +91,36 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+
+      <!-- Generates the client stubs from the copied proto. Same configuration as
+           catalog-service's: sourceDirectories is stated explicitly because the
+           plugin's default is not clearly documented, and a wrong guess generates
+           nothing and surfaces later as "cannot find symbol" on the stubs. -->
+      <plugin>
+        <groupId>io.github.ascopes</groupId>
+        <artifactId>protobuf-maven-plugin</artifactId>
+        <configuration>
+          <protoc>${protobuf-java.version}</protoc>
+
+          <sourceDirectories>
+            <sourceDirectory>${project.basedir}/src/main/proto</sourceDirectory>
+          </sourceDirectories>
+
+          <plugins>
+            <plugin kind="binary-maven">
+              <groupId>io.grpc</groupId>
+              <artifactId>protoc-gen-grpc-java</artifactId>
+              <version>${grpc-java.version}</version>
+            </plugin>
+          </plugins>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>
