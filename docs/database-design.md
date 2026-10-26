@@ -923,6 +923,32 @@ in either, write `MAX(guest_qty, saved_qty)` into the customer key; then `DEL` t
 Quantities are capped against available stock at checkout, not at merge time — stock may change
 between the two.
 
+**API behaviour decided in TASK-084.** The rules above say what a cart *is*; these say
+how the endpoints behave, and all three are observable so they belong written down.
+
+| Behaviour | Decision | Why |
+|---|---|---|
+| `POST /items` with a variant already in the cart | **Adds** to the quantity | "Add to cart" pressed twice means two. `HSET` overwriting would silently discard the first press. Makes `POST` non-idempotent, which is normal for `POST`. |
+| `PATCH /items/{variantId}` with quantity `0` | **400**, not a removal | `DELETE` already removes a line. A client that computes its way to zero and finds the line gone is harder to reason about than one told the value is invalid. |
+| Totals in the response | **Quantity only** — `lineCount` and `totalQuantity` | The cart stores no price, so a money total could only come from calling catalog. Coupling the read path to catalog is TASK-085's job, with TASK-085's own decision about how to degrade. |
+
+Note the add rule and the merge rule differ deliberately: adding **sums**, merging takes
+**MAX**. Two deliberate presses are two intentions; two stored records of one intention are
+not.
+
+**Add is `HINCRBY`, not read-then-write**, and the per-line ceiling is therefore checked
+*after* the increment and clamped back. A rejected add consequently leaves the line at the
+ceiling rather than untouched — a visible side effect on a failed request, accepted because
+the alternative loses one of two concurrent adds from the same shopper on two tabs, and
+loses it silently. Fixing it properly needs a Lua script or a `WATCH` loop.
+
+**Only writes touch the TTL.** Every write re-applies `EXPIRE`; a read never does, so
+reading an abandoned cart does not keep it alive. Both halves of that are tested.
+
+**catalog is called on write only.** The add path calls `ProductLookup` to enforce the
+currency rule — only catalog knows a variant's currency — so a cart still renders while
+catalog is unreachable. TASK-085 introduces the read-path dependency deliberately.
+
 ### wishlists (PostgreSQL)
 
 | Column | Type | Notes |
