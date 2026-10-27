@@ -1,0 +1,64 @@
+# Containers supply the datasource through @ServiceConnection, so no url,
+# username or password here — anything written would be ignored or, worse,
+# point the tests at a real database.
+#
+# This file REPLACES src/main/resources/application.yml rather than merging with
+# it: Boot resolves classpath:/application.yml to the first match, and
+# target/test-classes precedes target/classes. Anything the application needs
+# must appear here too. That shadowing already cost this project two failed
+# debugging rounds when a kafka consumer block silently vanished in tests.
+
+spring:
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+  kafka:
+    # Unreachable on purpose, with listeners off. CustomerEventListener takes a
+    # raw JSON String and is invoked directly, so no broker is needed — and
+    # auto-startup false stops the container retrying a connection for the whole
+    # test run and burying the output.
+    bootstrap-servers: localhost:1
+    consumer:
+      group-id: customer-service.customer-events
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+    listener:
+      auto-startup: false
+      ack-mode: record
+    admin:
+      # Without this the admin client tries to create topics at startup and the
+      # context takes the full connection timeout to come up.
+      auto-create: false
+
+ministore:
+  customer-token:
+    issuer: https://auth.test.local/customer
+    audience: ministore-storefront-test
+    public-key-path: set-by-AbstractIntegrationTest
+
+  # Never called: AddressHierarchyClient is replaced with @MockitoBean, because
+  # the ward hierarchy is address-service's data and TASK-053 has not seeded it.
+  # Unreachable, so a test that forgets the mock fails loudly rather than hanging.
+  address-service:
+    base-url: http://localhost:1
+
+logging:
+  level:
+    org.testcontainers: WARN
+    com.github.dockerjava: WARN
+    org.apache.kafka: WARN

@@ -11,6 +11,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.springframework.jdbc.core.JdbcTemplate;
+import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -51,6 +53,14 @@ public abstract class AbstractIntegrationTest {
 
     private static Path publicKeyPath;
 
+    /**
+     * Kept, not discarded. Only the public half reaches the application, but a
+     * test that needs to present a token has to sign one — and the private half
+     * is the only thing that can. catalog's base class made the same change in
+     * TASK-197 Stage 2 for the same reason.
+     */
+    private static KeyPair keyPair;
+
     @Autowired
     protected StringRedisTemplate redis;
 
@@ -67,10 +77,19 @@ public abstract class AbstractIntegrationTest {
         if (publicKeyPath == null) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048);
-            KeyPair pair = generator.generateKeyPair();
-            publicKeyPath = writePem("PUBLIC KEY", pair.getPublic().getEncoded());
+            keyPair = generator.generateKeyPair();
+            publicKeyPath = writePem("PUBLIC KEY", keyPair.getPublic().getEncoded());
         }
         registry.add("ministore.customer-token.public-key-path", () -> publicKeyPath.toString());
+    }
+
+    /** The pair this service's decoder trusts. */
+    protected static RSAPublicKey testPublicKey() {
+        return (RSAPublicKey) keyPair.getPublic();
+    }
+
+    protected static RSAPrivateKey testPrivateKey() {
+        return (RSAPrivateKey) keyPair.getPrivate();
     }
 
     /**
