@@ -10,6 +10,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -53,6 +54,9 @@ public abstract class AbstractIntegrationTest {
     @Autowired
     protected StringRedisTemplate redis;
 
+    @Autowired
+    protected JdbcTemplate jdbc;
+
     /**
      * The decoder needs a key even though no test presents a real token — the
      * jwt() request post-processor bypasses decoding entirely. Without a readable
@@ -70,15 +74,24 @@ public abstract class AbstractIntegrationTest {
     }
 
     /**
-     * Every cart key, not a FLUSHALL. The container is shared across classes, and
-     * a blanket flush would be a wider blast radius than this needs.
+     * Both datastores. Carts live in Redis and wishlists in PostgreSQL — two
+     * engines in one service, deliberately, because they have opposite
+     * durability requirements (Q-006).
+     *
+     * Every cart key rather than a FLUSHALL: the container is shared across
+     * classes, and a blanket flush is a wider blast radius than this needs.
+     *
+     * wishlist_items before wishlists — the FK cascades, but deleting the child
+     * explicitly keeps the order readable rather than implied.
      */
     @BeforeEach
-    void clearCarts() {
+    void resetBothStores() {
         Set<String> keys = redis.keys("cart:*");
         if (keys != null && !keys.isEmpty()) {
             redis.delete(keys);
         }
+        jdbc.update("DELETE FROM wishlist_items");
+        jdbc.update("DELETE FROM wishlists");
     }
 
     private static Path writePem(String type, byte[] der) throws IOException {
