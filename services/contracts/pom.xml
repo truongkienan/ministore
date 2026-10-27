@@ -37,6 +37,22 @@
       <groupId>io.grpc</groupId>
       <artifactId>grpc-protobuf</artifactId>
     </dependency>
+
+    <!-- Just JUnit and AssertJ, not spring-boot-starter-test. This module has no
+         Spring in it at all — only protobuf and gRPC — and the starter would make
+         Spring its single largest dependency for two assertions. Versions come
+         from junit-bom and assertj-bom, which the Boot BOM imports. -->
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
