@@ -1005,6 +1005,19 @@ catalog is unreachable. TASK-085 introduces the read-path dependency deliberatel
 - INDEX `(customer_id)`
 - UNIQUE `(customer_id, name)`
 
+**TASK-087 exposes one implicit wishlist per customer.** The API has no wishlist id in any
+path and no create/rename/delete endpoints: `My Wishlist` is resolved from the authenticated
+subject, created on first save and never on a read — otherwise every visit to the page writes
+a row.
+
+The `name` column and `UNIQUE (customer_id, name)` are built anyway, because named lists need
+new endpoints rather than a migration when they arrive. Nothing in TASK-087 asked for them and
+the storefront template has one wishlist page, so endpoints would have shipped with no caller.
+
+Unlike the cart there is **no guest wishlist**. `customer_id` is NOT NULL, and saving something
+for later is meaningless without somewhere for "later" to find it — so `/api/v1/wishlist/**`
+falls under `anyRequest().authenticated()` while `/api/v1/cart/**` is deliberately `permitAll`.
+
 ### wishlist_items (PostgreSQL)
 
 | Column | Type | Notes |
@@ -1016,6 +1029,39 @@ catalog is unreachable. TASK-085 introduces the read-path dependency deliberatel
 - **PK** `(wishlist_id, variant_id)` — composite; makes duplicates impossible by construction
 - INDEX `(variant_id)` — "how many people saved this?"
 - No `updated_at` (documented exception): an entry is added or removed, never edited
+
+**A duplicate save is a no-op, not a 409** — the choice TASK-087 was asked to document. A
+wishlist is a **set**: "save this" asserted twice is the same assertion. Deliberately unlike
+the cart's add, which *sums*, because two presses of "add to cart" are two intentions while two
+presses of a heart icon are one. The composite primary key already makes the duplicate
+impossible; the API simply stops caring.
+
+**`itemCount` counts rendered lines**, so it excludes variants catalog no longer knows — those
+are surfaced in `unknownVariantIds` instead, exactly as the cart handles them. A saved variant
+whose product was deleted is reported rather than dropped, so the client can offer to remove it.
+
+**A variant archived after it was saved stays visible**, marked `purchasable: false`. Saving an
+unpurchasable variant is refused on the way in, but a shopper should be told that what they
+saved is unavailable rather than watch it disappear.
+
+### Move to cart — the only operation spanning both engines
+
+`POST /api/v1/wishlist/items/{variantId}/move-to-cart` writes to Redis and then deletes from
+PostgreSQL. **The order is the design, not an accident.**
+
+Adding to the cart first means a failure leaves the item still saved and the shopper can retry.
+The reverse order could delete it from the wishlist and then fail to add it, losing it entirely
+— the same reasoning that makes the guest-cart merge delete its source key *last*.
+
+**There is no transaction across the two engines, and there cannot be.** `@Transactional`
+covers the PostgreSQL side only, which is why the Redis write happens first rather than inside
+it. If the delete fails after the cart write succeeds, the item is in the cart **and** still in
+the wishlist — duplicated rather than lost, which is the direction worth failing in. A shopper
+removing the stale wishlist entry costs them a click; losing a saved item costs them the item.
+
+The currency rule and the purchasable check come from delegating to the cart's own add rather
+than reimplementing them, so a move into a differently-priced cart is refused for the same
+reason a direct add would be.
 
 ### Decision — guest cart merge on login
 
