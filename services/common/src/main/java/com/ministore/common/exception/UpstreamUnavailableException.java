@@ -1,6 +1,5 @@
-package com.ministore.cart.exception;
+package com.ministore.common.exception;
 
-import com.ministore.common.exception.BusinessException;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -13,7 +12,13 @@ import org.springframework.http.HttpStatus;
  * hit with BadCredentialsException.
  *
  * The message deliberately names no host and no upstream service. It reaches the
- * shopper, and the internal topology is not theirs to learn.
+ * end user, and the internal topology is not theirs to learn.
+ *
+ * Moved here from cart-service by TASK-200. ServiceTokenClient throws it, and
+ * common cannot reference com.ministore.cart — but the move is right on its own
+ * merits: "an upstream was unreachable" is as generic as the BadRequest,
+ * Conflict and ResourceNotFound alongside it, and order-service needs the same
+ * 503 for all four of its upstreams.
  */
 public class UpstreamUnavailableException extends BusinessException {
 

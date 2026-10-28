@@ -123,15 +123,6 @@
       <artifactId>spring-boot-starter-grpc-client</artifactId>
     </dependency>
 
-    <!-- RestClient.Builder has no bean without this. Boot 4 split the starters
-         per technology, and spring-web supplies the CLASS, so omitting it
-         compiles and then fails at runtime with no such bean — the trap
-         customer-service already hit. -->
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-restclient</artifactId>
-    </dependency>
-
   </dependencies>
 
   <build>

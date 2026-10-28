@@ -1,4 +1,4 @@
-package com.ministore.cart.client;
+package com.ministore.common.client;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -11,6 +11,11 @@ import java.time.Duration;
  * The secret arrives from the environment and is never written to a file in this
  * repository — `infra/.env` holds the value, `.env.example` holds `replace-me`,
  * and only its BCrypt hash exists in internal-identity's `service_clients`.
+ *
+ * Moved here by TASK-200. A consumer must name it explicitly with
+ * @EnableConfigurationProperties: @ConfigurationPropertiesScan on an application
+ * class scans that application's own package, and this one is not under it.
+ * Binding silently to all-null fields is the failure that would otherwise follow.
  */
 @ConfigurationProperties(prefix = "ministore.service-token")
 public record ServiceTokenProperties(

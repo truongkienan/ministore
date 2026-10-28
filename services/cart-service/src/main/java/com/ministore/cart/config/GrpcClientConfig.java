@@ -1,8 +1,10 @@
 package com.ministore.cart.config;
 
-import com.ministore.cart.client.ServiceTokenClient;
+import com.ministore.common.client.ServiceTokenClient;
+import com.ministore.common.client.ServiceTokenProperties;
 import com.ministore.catalog.grpc.ProductLookupGrpc;
 import io.grpc.ManagedChannel;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.grpc.client.GrpcChannelFactory;
@@ -23,9 +25,26 @@ import com.ministore.inventory.grpc.StockCheckGrpc;
  * Both stubs share one ServiceTokenClient: a single token carries every scope
  * cart-service holds, with authorization decided per server. That is the
  * registry's scope list doing its job rather than a credential per upstream.
+ *
+ * ServiceTokenClient and its properties moved to common in TASK-200, so both are
+ * declared here rather than component-scanned. @EnableConfigurationProperties is
+ * required for the same reason: CartApplication's @ConfigurationPropertiesScan
+ * covers com.ministore.cart, and the record now lives outside it. Without this,
+ * binding would not happen at all.
  */
 @Configuration
+@EnableConfigurationProperties(ServiceTokenProperties.class)
 public class GrpcClientConfig {
+
+    /**
+     * Not a @Component in common: a service component-scans its own package, so
+     * an annotated class there is never found. One line, because common owns the
+     * read timeout — see ServiceTokenClient.withDefaultTransport.
+     */
+    @Bean
+    public ServiceTokenClient serviceTokenClient(ServiceTokenProperties properties) {
+        return ServiceTokenClient.withDefaultTransport(properties);
+    }
 
     /**
      * BearerTokenAuthenticationInterceptor takes a Supplier, which is the whole
