@@ -5,7 +5,7 @@
 | Version | v1.6 |
 | Created | 2026-09-19 |
 | Updated | 2026-10-28 |
-| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens`; TASK-003 adds `product_reviews`; TASK-197 adds `service_clients`; TASK-090 adds `order_number_sequence` — 37 tables across eleven services |
+| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens`; TASK-003 adds `product_reviews`; TASK-197 adds `service_clients`; TASK-090 adds `order_number_sequence` — 38 tables across eleven services, counted from the ownership map |
 
 ## Ownership
 
@@ -29,11 +29,13 @@ the owner's API or through Kafka events.
 
 All 33 tables from TASK-006 are assigned, plus `internal_refresh_tokens` added by TASK-007 and
 `product_reviews` added by TASK-003, `service_clients` added by TASK-197 and `order_number_sequence`
-added by TASK-090 — 37 in total. No table appears twice.
+added by TASK-090, less the `districts` table dropped by address-service V2 in the two-tier
+reform — **38** in total. Counted from the map above rather than maintained by incrementing,
+because that chain had drifted. No table appears twice.
 
 ## Conventions
 
-Applies to all 37 tables unless a table documents an explicit exception.
+Applies to all 38 tables unless a table documents an explicit exception.
 
 **Primary keys — hybrid.**
 
@@ -1411,15 +1413,15 @@ stack were ever simplified, this is the first service to move.
 
 All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from TASK-007,
 `product_reviews` from TASK-003, `service_clients` from TASK-197 and `order_number_sequence` from
-TASK-090 — 37 across eleven services.
+TASK-090, less the `districts` table dropped by the two-tier reform — 38 across eleven services.
 
 | Service | Engine | Tables |
 |---|---|---|
 | `api-gateway` | — | 0 |
-| `address-service` | PostgreSQL | 4 |
+| `address-service` | PostgreSQL | 3 |
 | `customer-auth-service` | PostgreSQL | 3 |
 | `customer-service` | PostgreSQL | 3 |
-| `internal-identity-service` | PostgreSQL | 9 |
+| `internal-identity-service` | PostgreSQL | 8 |
 | `catalog-service` | PostgreSQL + JSONB | 8 |
 | `inventory-service` | PostgreSQL | 4 |
 | `cart-service` | Redis + PostgreSQL | 4 |
@@ -1427,7 +1429,7 @@ TASK-090 — 37 across eleven services.
 | `payment-service` | PostgreSQL | 4 |
 | `notification-service` | MongoDB | 1 |
 
-Counts include each service’s own `outbox_events`, which is why they exceed 37.
+Counts include each service’s own `outbox_events`, which is why they exceed 38.
 
 ---
 
