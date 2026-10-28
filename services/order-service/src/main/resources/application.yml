@@ -1,0 +1,57 @@
+server:
+  port: ${ORDER_PORT:8098}
+
+spring:
+  application:
+    name: order-service
+
+  # PostgreSQL only, and not negotiable: orders are money-adjacent, so they need
+  # real transactions. TASK-092's outbox writes the order and its event in ONE
+  # local transaction, which is the whole reason the pattern works.
+  datasource:
+    url: ${ORDER_DB_URL}
+    username: ${ORDER_DB_USER}
+    password: ${ORDER_DB_PASSWORD}
+
+  # No migrations until TASK-090. failOnMissingLocations defaults to false, so
+  # Flyway logs "No migrations found" and carries on — the same state cart-service
+  # sat in between TASK-082 and TASK-087.
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+ministore:
+  # BOTH token domains, which no other service needs — Change Log v8.9.
+  # Different key pairs, which is why there are two decoders rather than one
+  # accepting two audiences.
+  customer-token:
+    issuer: ${CUSTOMER_AUTH_ISSUER}
+    audience: ${CUSTOMER_AUTH_AUDIENCE}
+    public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
+
+  internal-token:
+    issuer: ${INTERNAL_AUTH_ISSUER}
+    audience: ${INTERNAL_AUTH_AUDIENCE}
+    service-audience: ${INTERNAL_AUTH_INTERNAL_AUDIENCE}
+    public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}

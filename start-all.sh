@@ -18,6 +18,7 @@ SERVICES=(
     "inventory:8095:services/inventory-service"
   "customer:8096:services/customer-service"
     "cart:8097:services/cart-service"
+      "order:8098:services/order-service"
 )
 
 # Waits for the socket to actually be released rather than assuming a fixed
@@ -130,5 +131,6 @@ if [ "$failed" -eq 0 ]; then
     echo "  inventory          http://localhost:8095"
       echo "  customer           http://localhost:8096"
     echo "  cart               http://localhost:8097"
+      echo "  order              http://localhost:8098"
 fi
 exit "$failed"

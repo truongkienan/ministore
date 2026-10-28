@@ -13,6 +13,7 @@ case "${1:-}" in
   inventory)                   MODULE=services/inventory-service;         PORT=8095 ;;
   customer)                    MODULE=services/customer-service;          PORT=8096 ;;
   cart)                        MODULE=services/cart-service;              PORT=8097 ;;
+  order)                       MODULE=services/order-service;             PORT=8098 ;;
   *)
     echo "Usage: ./run.sh <name>"
     echo
@@ -21,6 +22,10 @@ case "${1:-}" in
     echo "  internal   internal-identity-service  8092"
     echo "  address    address-service            8093"
     echo "  catalog    catalog-service            8094"
+    echo "  inventory  inventory-service          8095"
+    echo "  customer   customer-service           8096"
+    echo "  cart       cart-service               8097"
+    echo "  order      order-service              8098"
     exit 1 ;;
 esac
 
