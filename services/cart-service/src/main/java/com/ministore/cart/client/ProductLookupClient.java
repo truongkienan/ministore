@@ -1,6 +1,6 @@
 package com.ministore.cart.client;
 
-import com.ministore.cart.exception.UpstreamUnavailableException;
+import com.ministore.common.exception.UpstreamUnavailableException;
 import com.ministore.catalog.grpc.GetVariantsRequest;
 import com.ministore.catalog.grpc.GetVariantsResponse;
 import com.ministore.catalog.grpc.ProductLookupGrpc;

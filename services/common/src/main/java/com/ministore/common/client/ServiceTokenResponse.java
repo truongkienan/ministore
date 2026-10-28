@@ -1,4 +1,4 @@
-package com.ministore.cart.client;
+package com.ministore.common.client;
 
 /**
  * Mirrors internal-identity's ServiceTokenResponse. `tokenType` is read but

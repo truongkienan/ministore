@@ -1,9 +1,9 @@
 package com.ministore.cart;
 
 import com.ministore.cart.client.ProductLookupClient;
-import com.ministore.cart.client.ServiceTokenClient;
-import com.ministore.cart.client.ServiceTokenProperties;
-import com.ministore.cart.exception.UpstreamUnavailableException;
+import com.ministore.common.client.ServiceTokenClient;
+import com.ministore.common.client.ServiceTokenProperties;
+import com.ministore.common.exception.UpstreamUnavailableException;
 import com.ministore.catalog.grpc.GetVariantsRequest;
 import com.ministore.catalog.grpc.GetVariantsResponse;
 import com.ministore.catalog.grpc.ProductLookupGrpc;
@@ -29,7 +29,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.grpc.client.interceptor.security.BearerTokenAuthenticationInterceptor;
 import org.springframework.grpc.client.interceptor.security.TokenSupplier;
-import org.springframework.web.client.RestClient;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -216,7 +215,10 @@ class ServiceTokenFlowTest {
             "a-test-secret",
             renewBefore);
 
-        ServiceTokenClient tokens = new ServiceTokenClient(RestClient.builder(), properties);
+        // withDefaultTransport rather than the RestClient constructor: it is what
+        // GrpcClientConfig calls, so the factory and its 5s read timeout are on
+        // the tested path instead of being bypassed by the test's own wiring.
+        ServiceTokenClient tokens = ServiceTokenClient.withDefaultTransport(properties);
 
         // Built the same way CatalogGrpcConfig builds it, including the explicitly
         // typed supplier that disambiguates the interceptor's constructors.

@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 import com.ministore.cart.client.StockCheckClient;
 import com.ministore.catalog.grpc.GetVariantsResponse;
 import com.ministore.inventory.grpc.LineAvailability;
-import com.ministore.cart.exception.UpstreamUnavailableException;
+import com.ministore.common.exception.UpstreamUnavailableException;
 import com.ministore.cart.web.dto.MergeRequest;
 import java.util.Optional;
 
