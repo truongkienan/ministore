@@ -4,8 +4,8 @@
 |---|---|
 | Version | v1.6 |
 | Created | 2026-09-19 |
-| Updated | 2026-09-21 |
-| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens`; TASK-003 adds `product_reviews` — 35 tables across eleven services |
+| Updated | 2026-10-28 |
+| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens`; TASK-003 adds `product_reviews`; TASK-197 adds `service_clients`; TASK-090 adds `order_number_sequence` — 37 tables across eleven services |
 
 ## Ownership
 
@@ -23,16 +23,17 @@ the owner's API or through Kafka events.
 | `catalog-service` | PostgreSQL | `categories`, `products`, `product_categories`, `units`, `product_images`, `product_variants`, `product_reviews`, `outbox_events` |
 | `inventory-service` | PostgreSQL | `inventories`, `inventory_transactions`, `warehouses`, `outbox_events` |
 | `cart-service` | Redis **and** PostgreSQL | Redis: `carts`, `cart_items` — PostgreSQL: `wishlists`, `wishlist_items` |
-| `order-service` | PostgreSQL | `orders`, `order_items`, `order_status_history`, `outbox_events` |
+| `order-service` | PostgreSQL | `orders`, `order_items`, `order_status_history`, `order_number_sequence`, `outbox_events` |
 | `payment-service` | PostgreSQL | `payments`, `payment_transactions`, `payment_methods`, `outbox_events` |
 | `notification-service` | MongoDB | `notifications` |
 
 All 33 tables from TASK-006 are assigned, plus `internal_refresh_tokens` added by TASK-007 and
-`product_reviews` added by TASK-003 — 35 in total. No table appears twice.
+`product_reviews` added by TASK-003, `service_clients` added by TASK-197 and `order_number_sequence`
+added by TASK-090 — 37 in total. No table appears twice.
 
 ## Conventions
 
-Applies to all 35 tables unless a table documents an explicit exception.
+Applies to all 37 tables unless a table documents an explicit exception.
 
 **Primary keys — hybrid.**
 
@@ -1100,7 +1101,7 @@ customer saw at checkout is copied into the order and never read from another se
 | `customer_id` | UUID | NOT NULL — **cross-service, no FK** |
 | `customer_email` | VARCHAR(255) | NOT NULL — **snapshot** |
 | `customer_name` | VARCHAR(150) | NOT NULL — **snapshot** |
-| `status` | VARCHAR(30) | NOT NULL — PENDING / CONFIRMED / PAID / SHIPPED / DELIVERED / CANCELLED |
+| `status` | VARCHAR(30) | NOT NULL — PENDING / CONFIRMED / PAID / PROCESSING / SHIPPED / DELIVERED / CANCELLED / REFUNDED (Change Log v9.1 — eight values, not the six this row previously listed; TASK-093 names PROCESSING and REFUNDED) |
 | `payment_method` | VARCHAR(20) | NOT NULL — PAYPAL / COD |
 | `currency` | CHAR(3) | NOT NULL — inherited from the cart; every line shares it |
 | `subtotal_amount` | NUMERIC(19,4) | NOT NULL |
@@ -1155,6 +1156,35 @@ customer saw at checkout is copied into the order and never read from another se
 
 - INDEX `(order_id, created_at)`
 - Append-only: no `updated_at` (documented exception)
+
+### order_number_sequence
+
+Added by TASK-090 (Change Log v9.1). `order_number`'s format was specified — `VARCHAR(20)`,
+`MS-20260921-0001` — but nothing said what allocates the `0001`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `sequence_date` | DATE | **PK** — one row per day |
+| `last_value` | INT | NOT NULL, CHECK > 0 |
+| `updated_at` | TIMESTAMPTZ | NOT NULL |
+
+- No index beyond the primary key: the only access is by today's date
+- No `created_at` (documented exception): the primary key already carries the date
+
+Allocated with a single atomic statement inside the order's own transaction:
+
+```sql
+INSERT INTO order_number_sequence (sequence_date, last_value)
+VALUES (CURRENT_DATE, 1)
+ON CONFLICT (sequence_date) DO UPDATE
+  SET last_value = order_number_sequence.last_value + 1, updated_at = now()
+RETURNING last_value;
+```
+
+`SELECT MAX(order_number) + 1` would be a read-then-write, so two concurrent checkouts can read
+the same maximum and collide on `orders.order_number`'s unique index — the defect `HINCRBY` avoids
+in the cart. A global `SEQUENCE` is race-free but stops the number being a daily counter, which
+would let anyone read total order volume off their own order number.
 
 ### Why everything is snapshotted
 
@@ -1380,7 +1410,8 @@ stack were ever simplified, this is the first service to move.
 ## Coverage
 
 All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from TASK-007,
-`product_reviews` from TASK-003 and `service_clients` from TASK-197 — 36 across eleven services.
+`product_reviews` from TASK-003, `service_clients` from TASK-197 and `order_number_sequence` from
+TASK-090 — 37 across eleven services.
 
 | Service | Engine | Tables |
 |---|---|---|
@@ -1392,11 +1423,11 @@ All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from T
 | `catalog-service` | PostgreSQL + JSONB | 8 |
 | `inventory-service` | PostgreSQL | 4 |
 | `cart-service` | Redis + PostgreSQL | 4 |
-| `order-service` | PostgreSQL | 4 |
+| `order-service` | PostgreSQL | 5 |
 | `payment-service` | PostgreSQL | 4 |
 | `notification-service` | MongoDB | 1 |
 
-Counts include each service's own `outbox_events`, which is why they exceed 35.
+Counts include each service’s own `outbox_events`, which is why they exceed 37.
 
 ---
 
