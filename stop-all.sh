@@ -5,7 +5,7 @@ set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 
-PORTS=(8090 8091 8092 8093 8094 8095 8096 8097)
+PORTS=(8090 8091 8092 8093 8094 8095 8096 8097 8098)
 
 # Confirms the port is actually free afterwards rather than trusting the kill's
 # exit code. Two separate problems made that necessary: a kill that genuinely
