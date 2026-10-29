@@ -43,7 +43,7 @@ spring:
   # the scheme matters — spring-grpc's own default is static://localhost:9090.
   grpc:
     client:
-      channels:
+      channel:
         catalog:
           target: static://localhost:${CATALOG_GRPC_PORT:9094}
         inventory:
