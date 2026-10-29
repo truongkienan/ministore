@@ -55,3 +55,18 @@ ministore:
     audience: ${INTERNAL_AUTH_AUDIENCE}
     service-audience: ${INTERNAL_AUTH_INTERNAL_AUDIENCE}
     public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
+
+  # TASK-200's extracted client, order-service being its second consumer.
+  # order-service presents a service token to catalog and inventory because
+  # their decoders trust only the internal key pair — a propagated customer
+  # token fails at the signature, not at an audience check. Calls to
+  # cart-service and customer-service propagate the customer's own token
+  # instead, per Q-003.
+  service-token:
+    base-url: ${INTERNAL_IDENTITY_URI:http://localhost:8092}
+    client-id: ${ORDER_SERVICE_CLIENT_ID:order-service}
+    client-secret: ${ORDER_SERVICE_CLIENT_SECRET}
+    # Renew a minute early. Fetching a token with a second of life left passes
+    # the freshness check and then fails on arrival — a race that surfaces as
+    # rare, unreproducible 401s.
+    renew-before: PT1M
