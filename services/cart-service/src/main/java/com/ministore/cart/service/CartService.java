@@ -1,7 +1,7 @@
 package com.ministore.cart.service;
 
 import com.ministore.cart.client.ProductLookupClient;
-import com.ministore.cart.exception.AuthenticationRequiredException;
+import com.ministore.common.exception.AuthenticationRequiredException;
 import com.ministore.cart.repository.CartRedisRepository;
 import com.ministore.cart.web.dto.AddItemRequest;
 import com.ministore.cart.web.dto.CartLineResponse;
@@ -157,7 +157,8 @@ public class CartService {
      * guest carts TASK-086 will add.
      */
     private String currentCartKey() {
-        UUID customerId = CurrentUser.id().orElseThrow(AuthenticationRequiredException::new);
+        UUID customerId = CurrentUser.id().orElseThrow(
+            () -> new AuthenticationRequiredException("Sign in to use your cart."));
         return CartRedisRepository.customerKey(customerId);
     }
 

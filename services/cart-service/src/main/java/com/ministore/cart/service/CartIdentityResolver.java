@@ -1,5 +1,6 @@
 package com.ministore.cart.service;
 
+import com.ministore.common.exception.AuthenticationRequiredException;
 import com.ministore.common.security.CurrentUser;
 import org.springframework.stereotype.Component;
 
@@ -59,7 +60,7 @@ public class CartIdentityResolver {
      */
     public UUID requireCustomerId() {
         return CurrentUser.id().orElseThrow(
-            com.ministore.cart.exception.AuthenticationRequiredException::new);
+            () -> new AuthenticationRequiredException("Sign in to use your cart."));
     }
 
     private static String mintToken() {

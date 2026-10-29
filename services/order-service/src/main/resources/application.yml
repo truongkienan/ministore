@@ -32,6 +32,17 @@ spring:
     resources:
       add-mappings: false
 
+  # TASK-091. The property is `target`, not `address`, and the scheme is
+  # mandatory — spring-grpc's own default is static://localhost:9090, so a bare
+  # host:port silently resolves to nothing.
+  grpc:
+    client:
+      channel:
+        catalog:
+          target: static://localhost:${CATALOG_GRPC_PORT:9094}
+        inventory:
+          target: static://localhost:${INVENTORY_GRPC_PORT:9095}
+
 management:
   endpoints:
     web:
@@ -55,6 +66,18 @@ ministore:
     audience: ${INTERNAL_AUTH_AUDIENCE}
     service-audience: ${INTERNAL_AUTH_INTERNAL_AUDIENCE}
     public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
+
+  # TASK-091's two REST upstreams. Both are called with the CUSTOMER's own
+  # propagated token, not a service token, per Q-003 — they are user-initiated
+  # reads of the caller's own data, and both services' decoders trust the
+  # customer key pair. catalog and inventory are the opposite case and need the
+  # service token above, because their decoders trust only the internal pair.
+  upstream:
+    cart-base-url: ${CART_URI:http://localhost:8097}
+    customer-base-url: ${CUSTOMER_URI:http://localhost:8096}
+    # A customer is waiting on checkout, so these fail fast rather than holding
+    # the request thread. Matches the gRPC clients' deadline.
+    timeout: PT3S
 
   # TASK-200's extracted client, order-service being its second consumer.
   # order-service presents a service token to catalog and inventory because

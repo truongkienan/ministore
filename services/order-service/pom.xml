@@ -48,9 +48,73 @@
       <scope>runtime</scope>
     </dependency>
 
+    <!-- TASK-091. The shared proto module from TASK-199, so order-service
+         compiles against the same generated stubs catalog and inventory serve
+         rather than a fourth copy of each contract. -->
+    <dependency>
+      <groupId>com.ministore</groupId>
+      <artifactId>contracts</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <!-- Checkout calls catalog (ProductLookup) and inventory (StockCheck).
+         Client, not server: order-service serves no gRPC of its own. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-grpc-client</artifactId>
+    </dependency>
+
+    <!-- RestClient.Builder has no BEAN without this. Boot 4 split the starters
+         per technology and spring-web supplies only the class, so omitting it
+         compiles and then fails at runtime with no such bean.
+         Genuinely needed here, unlike in cart-service after TASK-200: calls to
+         cart-service and customer-service propagate the customer's token, which
+         means an injected Builder carrying an interceptor — not the static
+         RestClient.builder() that common uses for its own transport. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-restclient</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- Real PostgreSQL, not H2. Every defect the other suites uncovered was
+         invisible without it: the citext cast direction, INET refusing a varchar
+         parameter, JSONB double-encoding, partial unique indexes. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- Boot 4 split the test starters per technology too: @AutoConfigureMockMvc
+         needs webmvc-test, and MockMvc only sees the security filter chain with
+         security-test. Omitting either compiles and then fails at runtime. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-security-test</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>

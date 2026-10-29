@@ -56,11 +56,12 @@ domains — they share no table, no token audience, and no call path.
 
 ### Internal synchronous — gRPC
 
-Two edges only. Both sit on the checkout critical path, where a customer is waiting.
+Three edges. All sit on the checkout critical path, where a customer is waiting.
 
 | From | To | Purpose | Why gRPC |
 |---|---|---|---|
 | `cart-service` | `catalog-service` | Price and product detail lookup | Called on every cart render; the cart stores only `variant_id` and quantity, so price must be fetched live. Latency is visible to the customer. |
+| `order-service` | `catalog-service` | Authoritative price and product detail at checkout | The only source of money on the order. `order_items` snapshots sku, product name, variant name, unit code and price from this one call — `product_lookup.proto` carries all five precisely so it can. Added by TASK-091: this edge was missing from the table even though the absent-edges section below says order-service never calls catalog *"after placement"*, which only makes sense if it calls it during checkout. |
 | `order-service` | `inventory-service` | Stock availability check | Called during checkout validation. Must answer before the order is accepted. |
 
 Everywhere else internal, REST is enough — the call is rare, or nobody is waiting on it.
@@ -72,6 +73,7 @@ Everywhere else internal, REST is enough — the call is rare, or nobody is wait
 | `customer-service` | `address-service` | Validate `ward_code` when an address is saved | Addresses are written rarely. Not a hot path. |
 | `order-service` | `customer-service` | Fetch the resolved address to snapshot at checkout | Once per order, not per page view. |
 | `order-service` | `cart-service` | Read the cart contents at checkout | Once per order. |
+| `order-service` | `customer-service` | Fetch the caller's own profile for the `customer_email` and `customer_name` snapshots | Once per order. In no plan before TASK-091 — the access token carries an `email` claim but no name, and a claim is only accurate as of issue, so an email changed minutes earlier would be snapshotted stale onto a permanent financial record. One call gives both fields, both current. This makes checkout a FIVE-call path, not four. |
 
 ### Asynchronous — Kafka
 
