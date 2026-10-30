@@ -2,8 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Version | v1.0 |
+| Version | v1.1 |
 | Created | 2026-09-21 |
+| Updated | 2026-10-30 — TASK-093 removed RESERVED and CANCELLING; see the note below the sequence |
 | Covers | TASK-010 — saga design, outbox usage, compensating actions |
 
 ## Operations that span services
@@ -57,14 +58,41 @@ sequenceDiagram
     O->>I: OrderCreated (Kafka)
     I->>I: reserve stock, hold 15 min
     I-->>O: InventoryReserved
-    O->>O: status RESERVED
+    Note over O: status unchanged — see the note below
     O->>P: OrderCreated consumed, payment record created
     C->>P: completes payment at PayPal
     P-->>O: PaymentSucceeded
-    O->>O: status PAID then CONFIRMED
+    O->>O: status PAID, then CONFIRMED
     O->>N: OrderConfirmed
     N->>C: confirmation email
 ```
+
+**Two statuses this document used no longer exist, and TASK-093 is why.**
+
+`RESERVED` and `CANCELLING` were never among the eight values `ck_orders_status`
+permits — PENDING, CONFIRMED, PAID, PROCESSING, SHIPPED, DELIVERED, CANCELLED,
+REFUNDED — so writing either would have failed at the database. The eight were
+taken as authoritative, being already in a shipped migration.
+
+`CANCELLING` is simply gone: it existed to cover a window the outbox closes. The
+status and its `OrderCancelled` event commit in one transaction, so there is no
+moment when one has happened and the other has not.
+
+`RESERVED` is gone with a consequence worth stating plainly. **Nothing now marks
+"stock is held."** An order stays PENDING from creation until payment settles, so
+`InventoryReserved` advances no status — TASK-099 acts on payment events only —
+and the storefront cannot distinguish "stock confirmed" from "stock pending" by
+status alone. That followed from choosing `PAID → CONFIRMED`: folding RESERVED
+into CONFIRMED would have required CONFIRMED to come first, which is the opposite
+ordering.
+
+This document had the order as "PAID then CONFIRMED" while TASK-097's expected
+result says "PENDING to CONFIRMED to PAID". **`PAID → CONFIRMED` won**, because
+payment settling is what causes confirmation rather than following it, so
+TASK-097's expected result is the text now superseded.
+
+`PROCESSING` gets a meaning here for the first time: the warehouse is picking.
+It is among the eight and appeared in no flow in any document.
 
 ### Steps and compensations
 
@@ -97,7 +125,7 @@ second `RELEASE` insert fails and is ignored.
 ### COD skips payment capture
 
 Cash on delivery has nothing to capture online. `payment_methods.requires_online_capture` is
-false, so the saga goes PENDING → RESERVED → CONFIRMED directly, with a `payments` row created
+false, so the saga goes PENDING → CONFIRMED directly, with a `payments` row created
 in status PENDING that settles when the courier collects.
 
 This is why that column exists rather than the flow branching on a hard-coded `"COD"` string.
@@ -110,14 +138,14 @@ order got.
 | Order status when cancelled | Compensations required |
 |---|---|
 | PENDING | None. Set CANCELLED. |
-| RESERVED | Release the stock hold. |
+| PENDING, with stock already held | Release the stock hold. |
 | PAID / CONFIRMED | Release the hold **and refund the payment**. |
 | SHIPPED / DELIVERED | **Cancellation refused.** Returns are a separate business process, out of scope. |
 
 | # | Step | Owner | On failure |
 |---|---|---|---|
 | 1 | Validate the status permits cancellation | `order-service` | Reject with 409. |
-| 2 | Set status CANCELLING, emit `OrderCancelled` | `order-service` | Retried; status and outbox row commit together. |
+| 2 | Set status CANCELLED, emit `OrderCancelled` | `order-service` | Retried; status and outbox row commit together. |
 | 3 | Release stock | `inventory-service` | Retried, then dead-lettered. Stock is recoverable by hand. |
 | 4 | Refund | `payment-service` | **Retried, then dead-lettered and alerted.** |
 | 5 | Set status CANCELLED | `order-service` | Retried. |
@@ -167,7 +195,7 @@ in `kafka-events.md` is backed by a database constraint.
 ## Eventual consistency, and where it is visible
 
 Between `InventoryReserved` being published and `order-service` consuming it, the order is
-RESERVED in one service and merely reserved-pending in another. The window is milliseconds
+held in one service and merely reserved-pending in another. The window is milliseconds
 normally and minutes if a consumer is down.
 
 Where the customer can see it:

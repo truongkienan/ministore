@@ -1,0 +1,109 @@
+package com.ministore.order.service;
+
+import com.ministore.common.exception.ConflictException;
+import com.ministore.common.exception.ResourceNotFoundException;
+import com.ministore.order.domain.Order;
+import com.ministore.order.domain.OrderStatus;
+import com.ministore.order.domain.OrderStatusHistory;
+import com.ministore.order.domain.OrderTransition;
+import com.ministore.order.repository.OrderRepository;
+import com.ministore.order.repository.OrderStatusHistoryRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.StringJoiner;
+import java.util.UUID;
+
+/**
+ * The only way an order's status changes, TASK-093.
+ *
+ * TASK-096's dashboard endpoints, TASK-097's saga and TASK-098's cancellation
+ * all go through here. Nothing else calls Order.changeStatusTo — that method
+ * performs a transition, this class decides whether one is permitted.
+ *
+ * "An illegal transition returns 409 and writes no history row" is the expected
+ * result, and the SHAPE of transition() is what makes the second half true
+ * rather than careful: the guard throws before either write, and both writes
+ * share one transaction, so there is no ordering in which a history row survives
+ * a rejected change.
+ */
+@Service
+public class OrderStatusService {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderStatusService.class);
+
+    private final OrderRepository orders;
+    private final OrderStatusHistoryRepository history;
+
+    public OrderStatusService(OrderRepository orders, OrderStatusHistoryRepository history) {
+        this.orders = orders;
+        this.history = history;
+    }
+
+    /**
+     * Moves an order to `to`, recording one history row.
+     *
+     * @param changedBy an internal user id, or SYSTEM, or CUSTOMER — the schema
+     *                  accepts all three because two of them are not ids
+     * @return the order, whether it moved or was already there
+     * @throws ConflictException if the transition is not permitted
+     */
+    @Transactional
+    public Order transition(UUID orderId, OrderStatus to, String reason, String changedBy) {
+        Order order = orders.findById(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+
+        OrderStatus from = order.getStatus();
+
+        // Already there. NOT an error and NOT a second history row — this is the
+        // redelivery kafka-events.md describes as "PAID → PAID is a no-op".
+        // Returning early rather than falling through to the guard is what keeps
+        // a duplicate event from looking like an illegal transition.
+        if (OrderTransition.isNoOp(from, to)) {
+            log.debug("Order {} is already {}; nothing to do", order.getOrderNumber(), to);
+            return order;
+        }
+
+        if (!OrderTransition.isAllowed(from, to)) {
+            // Thrown BEFORE either write. There is no path where the history row
+            // is written and then undone, which is what the expected result
+            // asks for.
+            log.warn("Refused {} → {} for order {}", from, to, order.getOrderNumber());
+
+            throw new ConflictException("ILLEGAL_STATUS_TRANSITION",
+                "An order that is %s cannot become %s.%s"
+                    .formatted(from, to, describeAlternatives(from)));
+        }
+
+        order.changeStatusTo(to);
+
+        // One row per change, in the same transaction as the change itself. The
+        // two cannot disagree: either both commit or the status never moved.
+        history.save(new OrderStatusHistory(orderId, from, to, reason, changedBy));
+
+        log.info("Order {} moved {} → {} by {}", order.getOrderNumber(), from, to, changedBy);
+
+        return order;
+    }
+
+    /**
+     * Appended to the 409's message so a client is told what WOULD work.
+     *
+     * An error that says only "no" sends the caller to the source to find the
+     * table; this one carries it. Terminal statuses say so explicitly rather
+     * than listing nothing, because an empty list reads like a bug.
+     */
+    private static String describeAlternatives(OrderStatus from) {
+        var allowed = OrderTransition.allowedFrom(from);
+
+        if (allowed.isEmpty()) {
+            return " %s is final.".formatted(from);
+        }
+
+        StringJoiner joiner = new StringJoiner(", ");
+        allowed.forEach(status -> joiner.add(status.name()));
+        return " It can only become: %s.".formatted(joiner);
+    }
+}
