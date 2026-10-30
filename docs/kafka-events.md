@@ -16,7 +16,7 @@ Five topics, one per aggregate. Not one per event type — Kafka guarantees orde
 | `customer-events` | `customerId` | `customer-auth-service` | `customer-service`, `notification-service` | 3 | 7 days |
 | `product-events` | `productId` | `catalog-service` | `inventory-service` | 3 | 7 days |
 | `inventory-events` | `variantId` | `inventory-service` | `order-service` | 3 | 7 days |
-| `order-events` | `orderId` | `order-service` | `inventory-service`, `payment-service`, `notification-service` | 6 | 30 days |
+| `order-events` | `orderId` | `order-service` | `inventory-service`, `payment-service`, `notification-service`, `cart-service` | 6 | 30 days |
 | `payment-events` | `orderId` | `payment-service` | `order-service`, `notification-service` | 6 | 30 days |
 
 **Why `payment-events` is keyed by `orderId`, not `paymentId`:** every payment attempt for an
@@ -180,8 +180,10 @@ still sent, so a consumer that missed earlier events converges without a callbac
 }
 ```
 
-Consumed by `inventory-service` to reserve stock and by `payment-service` to create the payment
-record.
+Consumed by `inventory-service` to reserve stock, by `payment-service` to create the payment
+record, and by `cart-service` to clear the customer's cart — TASK-092 chose an event over a
+post-commit REST call from `order-service`, because the outbox already guarantees delivery
+whereas that call can fail and leave a placed order beside a full cart.
 
 **`OrderConfirmed`**
 
@@ -309,6 +311,7 @@ One group per service-and-topic pair, named `{service}.{topic}`.
 | `inventory-service.order-events` | `order-events` | `inventory-service` |
 | `payment-service.order-events` | `order-events` | `payment-service` |
 | `notification-service.order-events` | `order-events` | `notification-service` |
+| `cart-service.order-events` | `order-events` | `cart-service` |
 | `order-service.payment-events` | `payment-events` | `order-service` |
 | `notification-service.payment-events` | `payment-events` | `notification-service` |
 

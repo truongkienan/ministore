@@ -103,12 +103,28 @@
       <scope>test</scope>
     </dependency>
 
-    <!-- Boot 4 split the test starters per technology too: @AutoConfigureMockMvc
-         needs webmvc-test, and MockMvc only sees the security filter chain with
-         security-test. Omitting either compiles and then fails at runtime. -->
+    <!-- TASK-092's outbox relay. Producer only: order-service publishes
+   order-events and consumes inventory-events and payment-events later
+   (TASK-099), so the consumer config arrives with that task. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka</artifactId>
+    </dependency>
+
+  <!-- Boot 4 split the test starters per technology too: @AutoConfigureMockMvc
+       needs webmvc-test, and MockMvc only sees the security filter chain with
+       security-test. Omitting either compiles and then fails at runtime. -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- @EmbeddedKafka for OutboxRelayTest. Awaitility comes with
+     spring-boot-starter-test; this is the only addition. -->
+    <dependency>
+      <groupId>org.springframework.kafka</groupId>
+      <artifactId>spring-kafka-test</artifactId>
       <scope>test</scope>
     </dependency>
 
