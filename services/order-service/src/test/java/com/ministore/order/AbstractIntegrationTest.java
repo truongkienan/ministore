@@ -5,6 +5,9 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -42,7 +45,8 @@ public abstract class AbstractIntegrationTest {
 
     private static Path customerKeyPath;
     private static Path internalKeyPath;
-
+    @Autowired
+    protected JdbcTemplate jdbc;
     /**
      * Generated per run rather than committed, because .gitignore excludes
      * *.pem: a committed test key would be invisible to git and absent in CI.
@@ -80,6 +84,43 @@ public abstract class AbstractIntegrationTest {
         registry.add("ministore.upstream.cart-base-url", () -> "http://localhost:1");
         registry.add("ministore.upstream.customer-base-url", () -> "http://localhost:1");
         registry.add("ministore.upstream.timeout", () -> "PT3S");
+
+        // Kafka must NOT reach for a broker during a test context start.
+        //
+        // admin.auto-create=false is the load-bearing one: KafkaConfig declares
+        // a NewTopic bean, and KafkaAdmin would otherwise try to create the
+        // topic at startup and block until it gave up — turning every test in
+        // this module slow or red for a reason that has nothing to do with the
+        // test.
+        //
+        // bootstrap-servers and ministore.outbox.relay.enabled are deliberately
+        // NOT set here, and that is the point rather than an omission.
+        // @DynamicPropertySource registers ahead of @TestPropertySource, so a
+        // value set in this method cannot be overridden by a subclass — which
+        // silently left OutboxRelayTest's relay disabled and pointed at a dead
+        // port while its @TestPropertySource appeared to say otherwise. Both are
+        // set per test class instead.
+        registry.add("spring.kafka.admin.auto-create", () -> "false");
+        registry.add("spring.kafka.listener.auto-startup", () -> "false");
+        registry.add("ministore.outbox.poll-interval-ms", () -> "200");
+    }
+
+    /**
+     * Children first: order_items and order_status_history reference orders.
+     *
+     * The container is shared across classes, so without this a class inherits
+     * whatever the previous one left — and which class runs first is not
+     * something to depend on. order_number_sequence is included because a stale
+     * row would make a test asserting MS-…-0001 fail depending on what ran
+     * before it.
+     */
+    @BeforeEach
+    void resetOrderTables() {
+        jdbc.update("DELETE FROM order_items");
+        jdbc.update("DELETE FROM order_status_history");
+        jdbc.update("DELETE FROM outbox_events");
+        jdbc.update("DELETE FROM orders");
+        jdbc.update("DELETE FROM order_number_sequence");
     }
 
     private static KeyPair generate() throws Exception {

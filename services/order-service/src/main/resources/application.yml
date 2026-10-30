@@ -13,6 +13,17 @@ spring:
     username: ${ORDER_DB_USER}
     password: ${ORDER_DB_PASSWORD}
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+
   # No migrations until TASK-090. failOnMissingLocations defaults to false, so
   # Flyway logs "No migrations found" and carries on — the same state cart-service
   # sat in between TASK-082 and TASK-087.
@@ -60,6 +71,9 @@ ministore:
     issuer: ${CUSTOMER_AUTH_ISSUER}
     audience: ${CUSTOMER_AUTH_AUDIENCE}
     public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
+
+  outbox:
+    poll-interval-ms: ${ORDER_OUTBOX_POLL_MS:1000}
 
   internal-token:
     issuer: ${INTERNAL_AUTH_ISSUER}

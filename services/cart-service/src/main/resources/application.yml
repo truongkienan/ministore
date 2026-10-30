@@ -11,6 +11,17 @@ spring:
     username: ${CART_DB_USER}
     password: ${CART_DB_PASSWORD}
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: cart-service.order-events
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+
   data:
     # redis-STATE on 6380, NOT redis-cache on 6379 — the single most important
     # line in this file. caching.md: redis-cache runs allkeys-lru where

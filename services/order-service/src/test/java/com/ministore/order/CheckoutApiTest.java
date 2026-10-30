@@ -49,6 +49,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * only exists on a real request.
  */
 @AutoConfigureMockMvc
+@org.springframework.test.context.TestPropertySource(properties = {
+    // Set here rather than in AbstractIntegrationTest: @DynamicPropertySource
+    // outranks @TestPropertySource, so a value set there could never be
+    // overridden by OutboxRelayTest. Port 1 means an accidental send fails
+    // instantly rather than reaching the broker running in Docker and emitting
+    // genuine order-events from a test run.
+    "spring.kafka.bootstrap-servers=localhost:1",
+    "ministore.outbox.relay.enabled=false"
+})
 class CheckoutApiTest extends AbstractIntegrationTest {
 
     private static final String PREVIEW = "/api/v1/checkout/preview";
