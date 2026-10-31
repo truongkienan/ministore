@@ -1,6 +1,7 @@
 package com.ministore.order.service;
 
 import com.ministore.order.config.KafkaConfig;
+import com.ministore.order.domain.OutboxAggregate;
 import com.ministore.order.domain.OutboxEvent;
 import com.ministore.order.event.EventEnvelope;
 import com.ministore.order.repository.OutboxEventRepository;
@@ -68,7 +69,7 @@ public class OutboxRelay {
             try {
                 // Keyed by aggregate id — the order id — so every event for one
                 // order lands on one partition and is read in order.
-                kafka.send(KafkaConfig.ORDER_EVENTS,
+                kafka.send(topicFor(event),
                         event.getAggregateId().toString(),
                         objectMapper.writeValueAsString(EventEnvelope.of(event)))
                     .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -84,5 +85,36 @@ public class OutboxRelay {
         }
 
         log.info("Published {} outbox event(s)", pending.size());
+    }
+
+    /**
+     * Which topic this row belongs on, from its aggregate_type.
+     *
+     * THROWS on an unrecognised value rather than defaulting to order-events,
+     * and that is the whole point of routing here. A default would send an
+     * audit record — or anything a future task adds — to a topic where nobody is
+     * listening, and the row would be marked published with the data silently
+     * gone. Throwing stops the relay instead, which is loud and recoverable:
+     * the row stays unpublished and the next poll retries it.
+     *
+     * Stopping the relay on bad data is the same trade the catch above makes for
+     * a failed send. A stuck outbox is visible; a lost event is not.
+     */
+    private static String topicFor(OutboxEvent event) {
+        OutboxAggregate aggregate;
+        try {
+            aggregate = OutboxAggregate.valueOf(event.getAggregateType());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException(
+                "Outbox row " + event.getId() + " has aggregate_type '"
+                    + event.getAggregateType() + "', which maps to no topic", ex);
+        }
+
+        String topic = KafkaConfig.TOPIC_BY_AGGREGATE.get(aggregate);
+        if (topic == null) {
+            throw new IllegalStateException(
+                "No topic configured for aggregate " + aggregate);
+        }
+        return topic;
     }
 }

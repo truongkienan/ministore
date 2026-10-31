@@ -60,6 +60,17 @@ public class AuditLog {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /**
+     * The envelope eventId of the Kafka record that produced this row, NULL for
+     * rows this service writes for its own operations — TASK-096 Stage B.
+     *
+     * Uniquely indexed, so at-least-once delivery cannot produce a duplicate
+     * audit record. PostgreSQL permits many NULLs in a unique index, which is
+     * what lets locally-written rows stay unconstrained.
+     */
+    @Column(name = "source_event_id", updatable = false)
+    private UUID sourceEventId;
+
     protected AuditLog() {
         // required by JPA
     }
@@ -79,9 +90,50 @@ public class AuditLog {
         this.userAgent = userAgent;
     }
 
+    /**
+     * Only stamps createdAt when nothing has set it.
+     *
+     * A consumed row carries the moment the action HAPPENED, not the moment this
+     * service caught up — an unconditional now() here would make every audit row
+     * read as if the change occurred when the consumer processed it, which for a
+     * trail whose whole purpose is "when did this happen" is a quiet
+     * falsification. Locally-written rows set nothing and still get now().
+     */
+    /**
+     * An audit row built from a consumed event rather than a local operation.
+     *
+     * Takes occurredAt and sourceEventId, which the local constructor has no use
+     * for: a local write happens now by definition, and has no event to
+     * deduplicate against.
+     */
+    public static AuditLog fromEvent(UUID sourceEventId,
+                                     Instant occurredAt,
+                                     UUID actorId,
+                                     String actorUsername,
+                                     String action,
+                                     String resourceType,
+                                     String resourceId,
+                                     Map<String, Object> beforeState,
+                                     Map<String, Object> afterState,
+                                     String ipAddress,
+                                     String userAgent) {
+
+        AuditLog entry = new AuditLog(actorId, actorUsername, action, resourceType,
+            resourceId, beforeState, afterState, ipAddress, userAgent);
+        entry.sourceEventId = sourceEventId;
+        entry.createdAt = occurredAt;
+        return entry;
+    }
+
     @PrePersist
     void onInsert() {
-        this.createdAt = Instant.now();
+        if (this.createdAt == null) {
+            this.createdAt = Instant.now();
+        }
+    }
+
+    public UUID getSourceEventId() {
+        return sourceEventId;
     }
 
     public UUID getId() {

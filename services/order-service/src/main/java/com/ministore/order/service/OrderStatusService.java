@@ -6,6 +6,7 @@ import com.ministore.order.domain.Order;
 import com.ministore.order.domain.OrderStatus;
 import com.ministore.order.domain.OrderStatusHistory;
 import com.ministore.order.domain.OrderTransition;
+import com.ministore.order.domain.TrackingActor;
 import com.ministore.order.repository.OrderRepository;
 import com.ministore.order.repository.OrderStatusHistoryRepository;
 import org.slf4j.Logger;
@@ -36,10 +37,14 @@ public class OrderStatusService {
 
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository history;
+    private final AuditWriter audit;
 
-    public OrderStatusService(OrderRepository orders, OrderStatusHistoryRepository history) {
+    public OrderStatusService(OrderRepository orders,
+                              OrderStatusHistoryRepository history,
+                              AuditWriter audit) {
         this.orders = orders;
         this.history = history;
+        this.audit = audit;
     }
 
     /**
@@ -95,6 +100,25 @@ public class OrderStatusService {
         // One row per change, in the same transaction as the change itself. The
         // two cannot disagree: either both commit or the status never moved.
         history.save(new OrderStatusHistory(orderId, from, to, reason, internalNote, changedBy));
+
+        // AUDITED ONLY WHEN A PERSON ON STAFF DID IT, which is a judgement call
+        // worth stating. TASK-049 asks for an audit of "order status
+        // OVERRIDES", and a saga step or a payment consumer is not an override —
+        // order_status_history already records every transition with its actor,
+        // so auditing machine transitions would duplicate that table while
+        // adding nothing audit_logs is for. The value of audit_logs is the
+        // cross-resource question "what did this person do?", and a SYSTEM
+        // transition has no person.
+        //
+        // A customer cancelling their own order is likewise not an override.
+        //
+        // The check lives HERE rather than in TASK-096's controller so that any
+        // future staff path is audited by construction instead of by someone
+        // remembering to add the call.
+        if (TrackingActor.from(changedBy) == TrackingActor.STAFF) {
+            audit.orderStatusChanged(orderId, order.getOrderNumber(),
+                from.name(), to.name(), reason, internalNote);
+        }
 
         log.info("Order {} moved {} → {} by {}", order.getOrderNumber(), from, to, changedBy);
 

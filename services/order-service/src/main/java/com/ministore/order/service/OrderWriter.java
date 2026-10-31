@@ -3,6 +3,7 @@ package com.ministore.order.service;
 import com.ministore.order.domain.Order;
 import com.ministore.order.domain.OrderItem;
 import com.ministore.order.domain.OrderStatusHistory;
+import com.ministore.order.domain.OutboxAggregate;
 import com.ministore.order.domain.OutboxEvent;
 import com.ministore.order.event.OrderCreatedPayload;
 import com.ministore.order.repository.OrderRepository;
@@ -36,8 +37,13 @@ public class OrderWriter {
 
     private static final Logger log = LoggerFactory.getLogger(OrderWriter.class);
 
-    /** outbox_events.aggregate_type. Matches what consumers key their logs on. */
-    private static final String AGGREGATE = "ORDER";
+    /**
+     * outbox_events.aggregate_type, and from TASK-096 Stage B also the relay's
+     * routing key — an ORDER row goes to order-events, an AUDIT row to
+     * audit-events. The enum's name() is the same literal "ORDER" this held
+     * before, so no migration was needed.
+     */
+    private static final String AGGREGATE = OutboxAggregate.ORDER.name();
 
     private final CheckoutValidationService checkout;
     private final OrderNumberAllocator orderNumbers;

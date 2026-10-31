@@ -18,6 +18,7 @@ Five topics, one per aggregate. Not one per event type — Kafka guarantees orde
 | `inventory-events` | `variantId` | `inventory-service` | `order-service` | 3 | 7 days |
 | `order-events` | `orderId` | `order-service` | `inventory-service`, `payment-service`, `notification-service`, `cart-service` | 6 | 30 days |
 | `payment-events` | `orderId` | `payment-service` | `order-service`, `notification-service` | 6 | 30 days |
+| `audit-events` | `resourceId` | `order-service` | `internal-identity-service` | 3 | 365 days |
 
 **Why `payment-events` is keyed by `orderId`, not `paymentId`:** every payment attempt for an
 order then lands in one partition, so a retry after a failure is processed after the failure it
@@ -298,6 +299,54 @@ variant, because different products may be priced in different currencies. On `o
 order and its payment — holds exactly one currency. An amount without its currency is not a
 quantity of money; anywhere the two could drift apart, they are kept together.
 
+### audit-events
+
+**`OrderStatusChanged`**
+
+```json
+{
+  "actorId": "0f3a91c6-...",
+  "actorUsername": "an.truong",
+  "action": "order.status.change",
+  "resourceType": "ORDER",
+  "resourceId": "9f1c2e7a-...",
+  "beforeState": { "orderNumber": "MS-20260921-0001", "status": "CONFIRMED" },
+  "afterState": {
+    "orderNumber": "MS-20260921-0001", "status": "CANCELLED",
+    "reason": "We could not fulfil this order",
+    "internalNote": "Warehouse mis-picked, absorbed the cost"
+  },
+  "ipAddress": "203.0.113.7",
+  "userAgent": "Mozilla/5.0 ...",
+  "occurredAt": "2026-09-21T10:15:30.900Z"
+}
+```
+
+Consumed by `internal-identity-service`, which owns `audit_logs` and writes one row per event.
+
+**Why an event and not a call.** `audit_logs` belongs to `internal-identity-service`, and no
+other service may write to its database. A synchronous POST from `order-service` would be the
+dual-write the outbox exists to prevent: the status change commits, the audit call fails, and the
+action happened with no record of it — precisely what an audit trail is supposed to make
+impossible. A local audit table in `order-service` would be transactional but would split
+"exactly one audit record that is queryable" across two databases.
+
+**The field names mirror `audit_logs`' columns deliberately**, so the consumer maps the payload
+straight onto a row. `beforeState` and `afterState` are objects rather than JSON strings, because
+a string would be escaped on the way out and need unescaping on the way in — the double-encoding
+this document warns about for the envelope's own `payload`.
+
+**`occurredAt` is when the action happened, not when it was consumed.** The consumer must use it
+rather than `now()`, or every audit row would be stamped with whenever the consumer caught up.
+
+**Only staff actions appear here.** A saga step or a payment consumer advancing an order is not an
+override, and `order_status_history` already records every transition with its actor;
+`audit_logs` answers the cross-resource question "what did this person do?", which a machine
+transition cannot.
+
+**Retention is 365 days**, far longer than the 30 on `order-events`. An audit trail exists to
+answer the question nobody thought to ask at the time.
+
 ## Consumer groups
 
 One group per service-and-topic pair, named `{service}.{topic}`.
@@ -314,6 +363,7 @@ One group per service-and-topic pair, named `{service}.{topic}`.
 | `cart-service.order-events` | `order-events` | `cart-service` |
 | `order-service.payment-events` | `payment-events` | `order-service` |
 | `notification-service.payment-events` | `payment-events` | `notification-service` |
+| `internal-identity-service.audit-events` | `audit-events` | `internal-identity-service` |
 
 Separate groups mean each service keeps its own offset and its own copy of the stream. If
 `notification-service` falls an hour behind, `inventory-service` is unaffected — they are not
@@ -385,6 +435,7 @@ set does not survive a restart and is not shared across replicas.
 | `payment-service` ← `OrderCreated` | `UNIQUE (order_id)` on `payments` |
 | `order-service` ← `PaymentSucceeded` | Status transitions are guarded; PAID → PAID is a no-op |
 | `notification-service` ← any | Unique index on `sourceEventId`, which stores the envelope's `eventId` |
+| `internal-identity-service` ← `OrderStatusChanged` | Unique index on `audit_logs.source_event_id`, the same pattern — added by TASK-096's V4 |
 
 Every one of these constraints was specified in TASK-006 before this catalog existed. They were
 put there for exactly this.

@@ -55,6 +55,16 @@ public abstract class AbstractIntegrationTest {
         }
         registry.add("ministore.auth.private-key-path", () -> privateKeyPath.toString());
         registry.add("ministore.auth.public-key-path", () -> publicKeyPath.toString());
+
+        // TASK-096 Stage B put a Kafka consumer in this service. Nothing in
+        // the suite needs a broker: AuditEventConsumerTest invokes the
+        // listener directly. auto-startup=false stops the container
+        // retrying a connection in the background for the whole run, and
+        // port 1 means an accidental real call fails instantly rather than
+        // finding the broker running in Docker.
+        registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
+        registry.add("spring.kafka.listener.auto-startup", () -> "false");
+        registry.add("spring.kafka.admin.auto-create", () -> "false");
     }
 
     /**
