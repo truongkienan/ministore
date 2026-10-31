@@ -1,7 +1,7 @@
 package com.ministore.inventory.web;
 
 import com.ministore.inventory.service.StockService;
-import com.ministore.inventory.web.dto.PageResponse;
+import com.ministore.common.web.PageResponse;
 import com.ministore.inventory.web.dto.StockResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;

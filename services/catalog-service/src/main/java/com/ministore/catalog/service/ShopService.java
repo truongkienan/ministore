@@ -11,7 +11,7 @@ import com.ministore.catalog.repository.ProductVariantRepository;
 import com.ministore.catalog.web.dto.CategoryRefResponse;
 import com.ministore.catalog.web.dto.CategoryTreeNode;
 import com.ministore.catalog.web.dto.ImageResponse;
-import com.ministore.catalog.web.dto.PageResponse;
+import com.ministore.common.web.PageResponse;
 import com.ministore.catalog.web.dto.ShopProductCardResponse;
 import com.ministore.catalog.web.dto.ShopProductResponse;
 import com.ministore.catalog.web.dto.VariantResponse;

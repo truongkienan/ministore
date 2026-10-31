@@ -4,7 +4,7 @@ import com.ministore.inventory.domain.Inventory;
 import com.ministore.inventory.domain.Warehouse;
 import com.ministore.inventory.repository.InventoryRepository;
 import com.ministore.inventory.repository.WarehouseRepository;
-import com.ministore.inventory.web.dto.PageResponse;
+import com.ministore.common.web.PageResponse;
 import com.ministore.inventory.web.dto.StockResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
