@@ -7,6 +7,7 @@ import com.ministore.order.domain.OrderStatus;
 import com.ministore.order.service.OrderQueryService;
 import com.ministore.order.web.dto.OrderResponse;
 import com.ministore.order.web.dto.OrderSummaryResponse;
+import com.ministore.order.web.dto.OrderTrackingResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -64,6 +65,21 @@ public class CustomerOrderController {
     public ResponseEntity<OrderResponse> detail(@PathVariable UUID orderId) {
         return ResponseEntity.ok(
             OrderResponse.from(orders.findMine(currentCustomerId(), orderId)));
+    }
+
+    /**
+     * The tracking timeline, TASK-095.
+     *
+     * A sub-resource of the order rather than a top-level /tracking path,
+     * because a timeline has no identity of its own — it is a view of one order,
+     * and the ownership rule that guards the order guards this too.
+     *
+     * Same 403 as detail, for the same reason: an order that is not the
+     * caller's and one that does not exist must be indistinguishable.
+     */
+    @GetMapping("/{orderId}/tracking")
+    public ResponseEntity<OrderTrackingResponse> tracking(@PathVariable UUID orderId) {
+        return ResponseEntity.ok(orders.trackingFor(currentCustomerId(), orderId));
     }
 
     private static UUID currentCustomerId() {
