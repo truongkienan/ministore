@@ -5,7 +5,9 @@ import com.ministore.common.web.PageResponse;
 import com.ministore.order.domain.Order;
 import com.ministore.order.domain.OrderStatus;
 import com.ministore.order.repository.OrderRepository;
+import com.ministore.order.repository.OrderStatusHistoryRepository;
 import com.ministore.order.web.dto.OrderSummaryResponse;
+import com.ministore.order.web.dto.OrderTrackingResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -38,9 +40,11 @@ public class OrderQueryService {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final OrderRepository orders;
+    private final OrderStatusHistoryRepository history;
 
-    public OrderQueryService(OrderRepository orders) {
+    public OrderQueryService(OrderRepository orders, OrderStatusHistoryRepository history) {
         this.orders = orders;
+        this.history = history;
     }
 
     /**
@@ -90,6 +94,30 @@ public class OrderQueryService {
                 return new ForbiddenException("ORDER_NOT_OWNED",
                     "That order is not available on your account.");
             });
+    }
+
+    /**
+     * The tracking timeline for one of the caller's own orders, TASK-095.
+     *
+     * Ownership is resolved by reusing findMine rather than by a second scoped
+     * query. That costs one extra fetch of the order's lines, which the tracking
+     * response does not use — and it is worth it: a separate
+     * "does this customer own this order" query would be a second place the
+     * ownership rule lives, and the two could drift. One rule, one query.
+     *
+     * The history is read only AFTER ownership is established, so a caller who
+     * does not own the order never causes a history read at all.
+     *
+     * Oldest first, from the repository method name, using
+     * idx_order_status_history_order on (order_id, created_at) — so the ordering
+     * is the index rather than a sort step, and no caller can substitute it.
+     */
+    @Transactional(readOnly = true)
+    public OrderTrackingResponse trackingFor(UUID customerId, UUID orderId) {
+        Order order = findMine(customerId, orderId);
+
+        return OrderTrackingResponse.of(
+            order, history.findByOrderIdOrderByCreatedAtAsc(orderId));
     }
 
     /**
