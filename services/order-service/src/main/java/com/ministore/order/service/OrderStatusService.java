@@ -45,13 +45,26 @@ public class OrderStatusService {
     /**
      * Moves an order to `to`, recording one history row.
      *
+     * @param reason       CUSTOMER-FACING. TASK-095 publishes this verbatim on
+     *                     the tracking timeline, so anything passed here is read
+     *                     by the customer.
+     * @param internalNote STAFF-ONLY, null when there is nothing to say. Never
+     *                     reaches a customer-facing endpoint. The two are
+     *                     separate parameters rather than one because a single
+     *                     field serving both audiences is how a staff note about
+     *                     a customer ends up on that customer's tracking page —
+     *                     TASK-096 Stage A.
      * @param changedBy an internal user id, or SYSTEM, or CUSTOMER — the schema
      *                  accepts all three because two of them are not ids
      * @return the order, whether it moved or was already there
      * @throws ConflictException if the transition is not permitted
      */
     @Transactional
-    public Order transition(UUID orderId, OrderStatus to, String reason, String changedBy) {
+    public Order transition(UUID orderId,
+                            OrderStatus to,
+                            String reason,
+                            String internalNote,
+                            String changedBy) {
         Order order = orders.findById(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
 
@@ -81,7 +94,7 @@ public class OrderStatusService {
 
         // One row per change, in the same transaction as the change itself. The
         // two cannot disagree: either both commit or the status never moved.
-        history.save(new OrderStatusHistory(orderId, from, to, reason, changedBy));
+        history.save(new OrderStatusHistory(orderId, from, to, reason, internalNote, changedBy));
 
         log.info("Order {} moved {} → {} by {}", order.getOrderNumber(), from, to, changedBy);
 
