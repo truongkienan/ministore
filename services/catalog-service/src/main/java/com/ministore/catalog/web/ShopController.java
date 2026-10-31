@@ -2,7 +2,7 @@ package com.ministore.catalog.web;
 
 import com.ministore.catalog.service.ShopService;
 import com.ministore.catalog.web.dto.CategoryTreeNode;
-import com.ministore.catalog.web.dto.PageResponse;
+import com.ministore.common.web.PageResponse;
 import com.ministore.catalog.web.dto.ShopProductCardResponse;
 import com.ministore.catalog.web.dto.ShopProductResponse;
 import org.springframework.http.ResponseEntity;
