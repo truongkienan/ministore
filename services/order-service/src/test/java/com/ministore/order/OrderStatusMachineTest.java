@@ -70,7 +70,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
                 boolean allowed = OrderTransition.isAllowed(from, to);
 
                 try {
-                    statuses.transition(orderId, to, "graph sweep", "SYSTEM");
+                    statuses.transition(orderId, to, "graph sweep", null, "SYSTEM");
                     if (!allowed) {
                         wrong.add(from + " → " + to + " was accepted and should not be");
                     }
@@ -102,7 +102,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
 
                 UUID orderId = insertOrder(from);
 
-                assertThatThrownBy(() -> statuses.transition(orderId, to, "nope", "SYSTEM"))
+                assertThatThrownBy(() -> statuses.transition(orderId, to, "nope", null, "SYSTEM"))
                     .isInstanceOf(ConflictException.class);
 
                 assertThat(historyCount(orderId))
@@ -121,11 +121,11 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
     void theFullLifecycleWalksAndRecordsOneRowPerStep() {
         UUID orderId = insertOrder(OrderStatus.PENDING);
 
-        statuses.transition(orderId, OrderStatus.PAID, "PaymentSucceeded", "SYSTEM");
-        statuses.transition(orderId, OrderStatus.CONFIRMED, "Order accepted", "SYSTEM");
-        statuses.transition(orderId, OrderStatus.PROCESSING, "Picking", "internal-user-1");
-        statuses.transition(orderId, OrderStatus.SHIPPED, "Dispatched", "internal-user-1");
-        statuses.transition(orderId, OrderStatus.DELIVERED, "Signed for", "SYSTEM");
+        statuses.transition(orderId, OrderStatus.PAID, "PaymentSucceeded", null, "SYSTEM");
+        statuses.transition(orderId, OrderStatus.CONFIRMED, "Order accepted", null, "SYSTEM");
+        statuses.transition(orderId, OrderStatus.PROCESSING, "Picking", null, "internal-user-1");
+        statuses.transition(orderId, OrderStatus.SHIPPED, "Dispatched", null, "internal-user-1");
+        statuses.transition(orderId, OrderStatus.DELIVERED, "Signed for", null, "SYSTEM");
 
         assertThat(historyCount(orderId)).isEqualTo(5);
         assertThat(statusOf(orderId)).isEqualTo("DELIVERED");
@@ -147,7 +147,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
     void codSkipsPaidAndGoesStraightToConfirmed() {
         UUID orderId = insertOrder(OrderStatus.PENDING);
 
-        statuses.transition(orderId, OrderStatus.CONFIRMED, "COD — nothing to capture", "SYSTEM");
+        statuses.transition(orderId, OrderStatus.CONFIRMED, "COD — nothing to capture", null, "SYSTEM");
 
         assertThat(statusOf(orderId)).isEqualTo("CONFIRMED");
         assertThat(historyCount(orderId)).isEqualTo(1);
@@ -157,7 +157,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
     void aHistoryRowRecordsFromToReasonAndActor() {
         UUID orderId = insertOrder(OrderStatus.PENDING);
 
-        statuses.transition(orderId, OrderStatus.CANCELLED, "Customer changed their mind", "CUSTOMER");
+        statuses.transition(orderId, OrderStatus.CANCELLED, "Customer changed their mind", null, "CUSTOMER");
 
         assertThat(jdbc.queryForObject(
             "SELECT from_status FROM order_status_history WHERE order_id = ?",
@@ -187,8 +187,8 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
     void aRepeatedTransitionIsANoOpNotAnError() {
         UUID orderId = insertOrder(OrderStatus.PAID);
 
-        statuses.transition(orderId, OrderStatus.PAID, "duplicate PaymentSucceeded", "SYSTEM");
-        statuses.transition(orderId, OrderStatus.PAID, "duplicate PaymentSucceeded", "SYSTEM");
+        statuses.transition(orderId, OrderStatus.PAID, "duplicate PaymentSucceeded", null, "SYSTEM");
+        statuses.transition(orderId, OrderStatus.PAID, "duplicate PaymentSucceeded", null, "SYSTEM");
 
         assertThat(statusOf(orderId)).isEqualTo("PAID");
         assertThat(historyCount(orderId)).isZero();
@@ -202,7 +202,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
     void aPaymentEventAgainstAShippedOrderIsRefusedRatherThanIgnored() {
         UUID orderId = insertOrder(OrderStatus.SHIPPED);
 
-        assertThatThrownBy(() -> statuses.transition(orderId, OrderStatus.PAID, "late", "SYSTEM"))
+        assertThatThrownBy(() -> statuses.transition(orderId, OrderStatus.PAID, "late", null, "SYSTEM"))
             .isInstanceOf(ConflictException.class);
     }
 
@@ -218,7 +218,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
         UUID orderId = insertOrder(from);
 
         assertThatThrownBy(() ->
-            statuses.transition(orderId, OrderStatus.CANCELLED, "too late", "CUSTOMER"))
+            statuses.transition(orderId, OrderStatus.CANCELLED, "too late", null, "CUSTOMER"))
             .isInstanceOf(ConflictException.class);
 
         assertThat(historyCount(orderId)).isZero();
@@ -235,7 +235,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
         UUID orderId = insertOrder(from);
 
         assertThatThrownBy(() ->
-            statuses.transition(orderId, OrderStatus.REFUNDED, "refund", "SYSTEM"))
+            statuses.transition(orderId, OrderStatus.REFUNDED, "refund", null, "SYSTEM"))
             .isInstanceOf(ConflictException.class);
     }
 
@@ -243,7 +243,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
     void cancelledMayBecomeRefunded() {
         UUID orderId = insertOrder(OrderStatus.CANCELLED);
 
-        statuses.transition(orderId, OrderStatus.REFUNDED, "PayPal refund settled", "SYSTEM");
+        statuses.transition(orderId, OrderStatus.REFUNDED, "PayPal refund settled", null, "SYSTEM");
 
         assertThat(statusOf(orderId)).isEqualTo("REFUNDED");
     }
@@ -261,7 +261,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
         UUID orderId = insertOrder(OrderStatus.PENDING);
 
         assertThatThrownBy(() ->
-            statuses.transition(orderId, OrderStatus.DELIVERED, "no", "SYSTEM"))
+            statuses.transition(orderId, OrderStatus.DELIVERED, "no", null, "SYSTEM"))
             .isInstanceOf(ConflictException.class)
             .hasMessageContaining("PAID")
             .hasMessageContaining("CONFIRMED")
@@ -273,7 +273,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
         UUID orderId = insertOrder(OrderStatus.DELIVERED);
 
         assertThatThrownBy(() ->
-            statuses.transition(orderId, OrderStatus.PROCESSING, "no", "SYSTEM"))
+            statuses.transition(orderId, OrderStatus.PROCESSING, "no", null, "SYSTEM"))
             .isInstanceOf(ConflictException.class)
             .hasMessageContaining("final");
     }
@@ -281,7 +281,7 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
     @Test
     void anUnknownOrderIsNotFound() {
         assertThatThrownBy(() ->
-            statuses.transition(UUID.randomUUID(), OrderStatus.PAID, "x", "SYSTEM"))
+            statuses.transition(UUID.randomUUID(), OrderStatus.PAID, "x", null, "SYSTEM"))
             .isInstanceOf(ResourceNotFoundException.class);
     }
 

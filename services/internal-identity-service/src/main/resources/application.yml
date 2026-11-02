@@ -15,6 +15,25 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: false
 
+  # TASK-096 Stage B. Nested under `spring:`, NOT `management:` — catalog-service
+  # got that wrong and its bootstrap-servers binds to nothing, working locally
+  # only because the default happens to be right (TASK-201).
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: internal-identity-service.audit-events
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+    # No NewTopic bean anywhere in this service: order-service produces
+    # audit-events and declares it. A consumer that creates its producer's topic
+    # can silently create it with the wrong partition count.
+    admin:
+      auto-create: false
+
   jpa:
     hibernate:
       ddl-auto: none

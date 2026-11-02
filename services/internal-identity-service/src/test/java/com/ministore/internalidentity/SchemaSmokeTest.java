@@ -26,7 +26,10 @@ class SchemaSmokeTest extends AbstractIntegrationTest {
             "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
             String.class);
 
-        assertThat(versions).containsExactly("1", "2", "3");
+        // V4 added by TASK-096 Stage B: audit_logs.source_event_id, the
+        // idempotency key that lets a consumed audit event be recorded
+        // exactly once under at-least-once delivery.
+        assertThat(versions).containsExactly("1", "2", "3", "4");
     }
 
     @Test

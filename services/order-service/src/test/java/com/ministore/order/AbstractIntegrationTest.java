@@ -9,12 +9,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * order-service's test scaffolding, TASK-091.
@@ -43,8 +53,36 @@ public abstract class AbstractIntegrationTest {
         POSTGRES.start();
     }
 
+    /**
+     * The issuers and audiences, as CONSTANTS rather than literals repeated at
+     * the registry and again in a test. TASK-096 Stage D mints real tokens that
+     * the real decoder must accept, so a token minted with a different literal
+     * than the decoder was configured with fails as an invalid issuer — which
+     * looks exactly like the authorisation defect the test is hunting.
+     */
+    protected static final String CUSTOMER_ISSUER = "https://auth.ministore.test/customer";
+    protected static final String CUSTOMER_AUDIENCE = "ministore-client";
+    protected static final String INTERNAL_ISSUER = "https://auth.ministore.test/internal";
+    protected static final String INTERNAL_AUDIENCE = "ministore-dashboard";
+
     private static Path customerKeyPath;
     private static Path internalKeyPath;
+
+    /**
+     * The PRIVATE halves, retained — they used to be discarded the moment the
+     * public PEM was written.
+     *
+     * That discard is why no test in this project had ever exercised a real
+     * token. SecurityMockMvcRequestPostProcessors.jwt() installs an
+     * already-authenticated JwtAuthenticationToken and never calls the decoder,
+     * so a suite built on it cannot tell a working signature check from an
+     * absent one. Change Log v9.0 deferred "a token valid for one chain is
+     * rejected by the other" to TASK-096 for that reason: the claim is not
+     * testable without these.
+     */
+    private static KeyPair customerKeyPair;
+    private static KeyPair internalKeyPair;
+
     @Autowired
     protected JdbcTemplate jdbc;
     /**
@@ -54,19 +92,21 @@ public abstract class AbstractIntegrationTest {
     @DynamicPropertySource
     static void tokenKeys(DynamicPropertyRegistry registry) throws Exception {
         if (customerKeyPath == null) {
-            customerKeyPath = writePublicKeyPem(generate());
-            internalKeyPath = writePublicKeyPem(generate());
+            customerKeyPair = generate();
+            internalKeyPair = generate();
+            customerKeyPath = writePublicKeyPem(customerKeyPair);
+            internalKeyPath = writePublicKeyPem(internalKeyPair);
         }
 
-        registry.add("ministore.customer-token.issuer", () -> "https://auth.ministore.test/customer");
-        registry.add("ministore.customer-token.audience", () -> "ministore-client");
+        registry.add("ministore.customer-token.issuer", () -> CUSTOMER_ISSUER);
+        registry.add("ministore.customer-token.audience", () -> CUSTOMER_AUDIENCE);
         registry.add("ministore.customer-token.public-key-path", () -> customerKeyPath.toString());
 
         // A DIFFERENT pair, deliberately. Using one for both would make every
         // test pass while the cryptographic separation between the two account
         // domains was broken.
-        registry.add("ministore.internal-token.issuer", () -> "https://auth.ministore.test/internal");
-        registry.add("ministore.internal-token.audience", () -> "ministore-dashboard");
+        registry.add("ministore.internal-token.issuer", () -> INTERNAL_ISSUER);
+        registry.add("ministore.internal-token.audience", () -> INTERNAL_AUDIENCE);
         registry.add("ministore.internal-token.service-audience", () -> "ministore-internal");
         registry.add("ministore.internal-token.public-key-path", () -> internalKeyPath.toString());
 
@@ -121,6 +161,69 @@ public abstract class AbstractIntegrationTest {
         jdbc.update("DELETE FROM outbox_events");
         jdbc.update("DELETE FROM orders");
         jdbc.update("DELETE FROM order_number_sequence");
+    }
+
+    // ------------------------------------------------- real tokens, TASK-096 D
+
+    /**
+     * A genuinely signed customer token, for the Authorization header.
+     *
+     * Unlike jwt(), this goes through customerJwtDecoder — signature, issuer,
+     * audience and expiry all checked. That is the only way to show that the
+     * same token is accepted on one chain and refused by the other, because the
+     * refusal happens at the SIGNATURE and jwt() never produces one.
+     */
+    protected static String customerToken(UUID subject) throws Exception {
+        return sign(customerKeyPair, CUSTOMER_ISSUER, CUSTOMER_AUDIENCE,
+            subject, null, List.of());
+    }
+
+    /**
+     * A signed internal access token carrying `perms`.
+     *
+     * typ=access on purpose: JwtDecoderConfig's converter reads authorities from
+     * `perms` only when typ is access, from `scope` only when it is service, and
+     * from nothing otherwise. A token with permissions and no typ therefore
+     * grants NOTHING, which is worth a test of its own.
+     */
+    protected static String internalToken(UUID subject, String... perms) throws Exception {
+        return sign(internalKeyPair, INTERNAL_ISSUER, INTERNAL_AUDIENCE,
+            subject, "access", List.of(perms));
+    }
+
+    /** An internal token with a typ the converter maps no authorities for. */
+    protected static String internalTokenWithoutTyp(UUID subject, String... perms)
+        throws Exception {
+        return sign(internalKeyPair, INTERNAL_ISSUER, INTERNAL_AUDIENCE,
+            subject, null, List.of(perms));
+    }
+
+    private static String sign(KeyPair pair,
+                               String issuer,
+                               String audience,
+                               UUID subject,
+                               String typ,
+                               List<String> perms) throws Exception {
+        Instant now = Instant.now();
+
+        JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
+            .subject(subject.toString())
+            .issuer(issuer)
+            .audience(audience)
+            .issueTime(Date.from(now))
+            .expirationTime(Date.from(now.plusSeconds(300)));
+
+        if (typ != null) {
+            claims.claim("typ", typ);
+        }
+        if (!perms.isEmpty()) {
+            claims.claim("perms", perms);
+        }
+
+        SignedJWT jwt = new SignedJWT(
+            new JWSHeader.Builder(JWSAlgorithm.RS256).build(), claims.build());
+        jwt.sign(new RSASSASigner(pair.getPrivate()));
+        return jwt.serialize();
     }
 
     private static KeyPair generate() throws Exception {

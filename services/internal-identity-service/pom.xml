@@ -84,6 +84,15 @@
       <artifactId>spring-boot-security-test</artifactId>
       <scope>test</scope>
     </dependency>
+
+    <!-- TASK-096 Stage B. internal-identity's first Kafka dependency, and it is
+         CONSUMER-only: this service publishes nothing. It consumes audit-events
+         because audit_logs belongs to it, and no other service may write to its
+         database. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka</artifactId>
+    </dependency>
   </dependencies>
 
   <build>

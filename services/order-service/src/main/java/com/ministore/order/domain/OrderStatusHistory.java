@@ -48,8 +48,23 @@ public class OrderStatusHistory {
     @Column(name = "to_status", nullable = false, updatable = false, length = 30)
     private OrderStatus toStatus;
 
+    /**
+     * CUSTOMER-FACING. TASK-095 publishes this verbatim on the tracking
+     * timeline, so anything written here is read by the customer.
+     */
     @Column(name = "reason", updatable = false)
     private String reason;
+
+    /**
+     * STAFF-ONLY. Never exposed on a customer-facing endpoint — TASK-096 Stage A
+     * split it out of `reason` for exactly that reason, since one field serving
+     * both audiences is how a staff note about a customer reaches that customer.
+     *
+     * Nullable: the saga and the payment consumer write none, and requiring one
+     * would mean inventing text for a machine.
+     */
+    @Column(name = "internal_note", updatable = false, length = 500)
+    private String internalNote;
 
     /**
      * An internal user id, 'SYSTEM', or 'CUSTOMER'. A String rather than a UUID
@@ -66,15 +81,22 @@ public class OrderStatusHistory {
         // required by JPA
     }
 
+    /**
+     * @param reason       customer-facing, published on the tracking timeline
+     * @param internalNote staff-only, never exposed to a customer; null when
+     *                     there is nothing to say, which is most transitions
+     */
     public OrderStatusHistory(UUID orderId,
                               OrderStatus fromStatus,
                               OrderStatus toStatus,
                               String reason,
+                              String internalNote,
                               String changedBy) {
         this.orderId = orderId;
         this.fromStatus = fromStatus;
         this.toStatus = toStatus;
         this.reason = reason;
+        this.internalNote = internalNote;
         this.changedBy = changedBy;
     }
 
@@ -82,10 +104,13 @@ public class OrderStatusHistory {
      * The first entry of an order's timeline. fromStatus is null because nothing
      * preceded PENDING, and the actor is the customer because placing an order is
      * something only they can do.
+     *
+     * No internal note: nobody wrote one, and inventing text for a machine would
+     * put words in an audit record that no person said.
      */
     public static OrderStatusHistory placed(UUID orderId) {
         return new OrderStatusHistory(orderId, null, OrderStatus.PENDING,
-            "Order placed", "CUSTOMER");
+            "Order placed", null, "CUSTOMER");
     }
 
     @PrePersist
@@ -111,6 +136,15 @@ public class OrderStatusHistory {
 
     public String getReason() {
         return reason;
+    }
+
+    /**
+     * Staff-only. Any caller returning this to a customer is a bug — see the
+     * field's own comment and TASK-095's TrackingEventResponse, which
+     * deliberately does not read it.
+     */
+    public String getInternalNote() {
+        return internalNote;
     }
 
     public String getChangedBy() {

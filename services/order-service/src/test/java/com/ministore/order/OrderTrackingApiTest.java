@@ -51,9 +51,9 @@ class OrderTrackingApiTest extends AbstractIntegrationTest {
     void theTimelineIsOrderedOldestFirstWithTimestamps() throws Exception {
         UUID orderId = insertOrder(mine, "PENDING", "MS-TRACK-1");
 
-        statuses.transition(orderId, OrderStatus.PAID, "PaymentSucceeded", "SYSTEM");
-        statuses.transition(orderId, OrderStatus.CONFIRMED, "Order accepted", "SYSTEM");
-        statuses.transition(orderId, OrderStatus.PROCESSING, "Picking", "internal-user-7");
+        statuses.transition(orderId, OrderStatus.PAID, "PaymentSucceeded", null, "SYSTEM");
+        statuses.transition(orderId, OrderStatus.CONFIRMED, "Order accepted", null, "SYSTEM");
+        statuses.transition(orderId, OrderStatus.PROCESSING, "Picking", null, "internal-user-7");
 
         mvc.perform(get(ORDERS + "/" + orderId + "/tracking").with(asCustomer(mine)))
             .andExpect(status().isOk())
@@ -94,7 +94,7 @@ class OrderTrackingApiTest extends AbstractIntegrationTest {
         UUID orderId = insertOrder(mine, "PENDING", "MS-TRACK-3");
 
         statuses.transition(orderId, OrderStatus.CANCELLED,
-            "Out of stock at the warehouse", "internal-user-7");
+            "Out of stock at the warehouse", null, "internal-user-7");
 
         mvc.perform(get(ORDERS + "/" + orderId + "/tracking").with(asCustomer(mine)))
             .andExpect(status().isOk())
@@ -113,7 +113,7 @@ class OrderTrackingApiTest extends AbstractIntegrationTest {
         UUID orderId = insertOrder(mine, "PENDING", "MS-TRACK-4");
 
         statuses.transition(orderId, OrderStatus.CANCELLED, "Cancelled by support",
-            "internal-user-7");
+            null, "internal-user-7");
 
         mvc.perform(get(ORDERS + "/" + orderId + "/tracking").with(asCustomer(mine)))
             .andExpect(status().isOk())
@@ -130,10 +130,10 @@ class OrderTrackingApiTest extends AbstractIntegrationTest {
     @Test
     void theActorDistinguishesCustomerFromSystemFromStaff() throws Exception {
         UUID byCustomer = insertOrder(mine, "PENDING", "MS-TRACK-5");
-        statuses.transition(byCustomer, OrderStatus.CANCELLED, "Changed my mind", "CUSTOMER");
+        statuses.transition(byCustomer, OrderStatus.CANCELLED, "Changed my mind", null, "CUSTOMER");
 
         UUID bySystem = insertOrder(mine, "PENDING", "MS-TRACK-6");
-        statuses.transition(bySystem, OrderStatus.PAID, "PaymentSucceeded", "SYSTEM");
+        statuses.transition(bySystem, OrderStatus.PAID, "PaymentSucceeded", null, "SYSTEM");
 
         mvc.perform(get(ORDERS + "/" + byCustomer + "/tracking").with(asCustomer(mine)))
             .andExpect(jsonPath("$.timeline[0].changedBy").value("CUSTOMER"));
@@ -174,6 +174,70 @@ class OrderTrackingApiTest extends AbstractIntegrationTest {
             .andExpect(jsonPath("$.customerEmail").doesNotExist());
     }
 
+    /**
+     * THE reason TASK-096 Stage A split the field.
+     *
+     * `reason` is customer-facing and must appear; `internalNote` is staff-only
+     * and must not, under that name or any other. Asserted against the whole
+     * response body rather than a named field, because the failure this guards
+     * against is the note being serialised somewhere unexpected — which a
+     * jsonPath on `$.timeline[0].internalNote` would not catch.
+     */
+    @Test
+    void theInternalNoteNeverReachesTheCustomerWhileTheReasonDoes() throws Exception {
+        UUID orderId = insertOrder(mine, "PENDING", "MS-TRACK-11");
+
+        statuses.transition(orderId, OrderStatus.CANCELLED,
+            "We could not fulfil this order",
+            "Customer abusive on the phone, flag the account",
+            "internal-user-7");
+
+        mvc.perform(get(ORDERS + "/" + orderId + "/tracking").with(asCustomer(mine)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.timeline[0].reason")
+                .value("We could not fulfil this order"))
+            .andExpect(jsonPath("$.timeline[0].internalNote").doesNotExist())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .content().string(org.hamcrest.Matchers.not(
+                    org.hamcrest.Matchers.containsString("abusive"))))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                .content().string(org.hamcrest.Matchers.not(
+                    org.hamcrest.Matchers.containsString("flag the account"))));
+    }
+
+    /**
+     * The note is persisted, not merely accepted and dropped. Without this, the
+     * test above would pass against a transition that silently discarded it —
+     * and TASK-096's audit pipeline has nothing to record.
+     */
+    @Test
+    void theInternalNoteIsStoredEvenThoughItIsNeverPublished() throws Exception {
+        UUID orderId = insertOrder(mine, "PENDING", "MS-TRACK-12");
+
+        statuses.transition(orderId, OrderStatus.CANCELLED,
+            "We could not fulfil this order",
+            "Warehouse mis-picked, absorbed the cost",
+            "internal-user-7");
+
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+            "SELECT internal_note FROM order_status_history WHERE order_id = ?",
+            String.class, orderId))
+            .isEqualTo("Warehouse mis-picked, absorbed the cost");
+    }
+
+    /** Most transitions have no note at all, and null must not become "null". */
+    @Test
+    void aTransitionWithNoInternalNoteStoresNull() throws Exception {
+        UUID orderId = insertOrder(mine, "PENDING", "MS-TRACK-13");
+
+        statuses.transition(orderId, OrderStatus.PAID, "PaymentSucceeded", null, "SYSTEM");
+
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+            "SELECT internal_note FROM order_status_history WHERE order_id = ?",
+            String.class, orderId))
+            .isNull();
+    }
+
     // --------------------------------------------------------------- ownership
 
     @Test
@@ -200,7 +264,7 @@ class OrderTrackingApiTest extends AbstractIntegrationTest {
     @Test
     void aForbiddenRequestLeaksNoTimelineContent() throws Exception {
         UUID theirs = insertOrder(someoneElse, "PENDING", "MS-TRACK-10");
-        statuses.transition(theirs, OrderStatus.CANCELLED, "Their private reason", "CUSTOMER");
+        statuses.transition(theirs, OrderStatus.CANCELLED, "Their private reason", null, "CUSTOMER");
 
         mvc.perform(get(ORDERS + "/" + theirs + "/tracking").with(asCustomer(mine)))
             .andExpect(status().isForbidden())
