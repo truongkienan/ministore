@@ -49,6 +49,24 @@ public class KafkaConfig {
     public static final String AUDIT_EVENTS = "audit-events";
 
     /**
+     * CONSUMED, not produced — TASK-097's saga reads it.
+     *
+     * Deliberately has NO NewTopic bean, unlike the two above. inventory-service
+     * produces this topic and declares it at 3 partitions; a consumer that also
+     * declares its producer's topic can win the race and create it with the
+     * wrong count, and a partition count can be raised but never lowered. That
+     * is precisely the defect TASK-202 records for order-events, where two
+     * services both declare it.
+     *
+     * The consequence of not declaring it is that order-service starting first
+     * against an empty broker finds no topic. With auto-creation that yields a
+     * default-partitioned topic; without it the listener logs UNKNOWN_TOPIC and
+     * retries until inventory-service creates it. Both are better than silently
+     * fixing the partition count wrong.
+     */
+    public static final String INVENTORY_EVENTS = "inventory-events";
+
+    /**
      * Which topic an outbox row belongs on, keyed by its aggregate_type.
      *
      * The relay used to hardcode ORDER_EVENTS for every row, which was fine
