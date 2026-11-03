@@ -46,6 +46,25 @@ public interface OrderSagaStepRepository extends JpaRepository<OrderSagaStep, UU
     boolean existsByOrderIdAndStepAndVariantId(UUID orderId, SagaStep step, UUID variantId);
 
     /**
+     * Has this order already reached this step at all, whatever event carried it?
+     *
+     * For the ORDER-LEVEL steps, whose variant_id is null — PAYMENT_CAPTURE,
+     * ORDER_CONFIRM, NOTIFY. The variant-keyed check above cannot serve them,
+     * because passing a null variantId to a derived query generates
+     * `variant_id is null` rather than the NULLS NOT DISTINCT comparison the
+     * index uses.
+     *
+     * uq_order_saga_steps_order_step_variant already REFUSES the second row. The
+     * point of asking first is that a refusal arrives as a
+     * DataIntegrityViolationException, which marks the transaction rollback-only
+     * and fails the whole consume — ten retries and then a silent drop, since no
+     * dead-letter topic exists (TASK-203). A second distinct payment event for
+     * one order is anomalous and worth an ERROR log, but not worth losing the
+     * event over.
+     */
+    boolean existsByOrderIdAndStep(UUID orderId, SagaStep step);
+
+    /**
      * How many DISTINCT variants of this order have been reserved.
      *
      * DISTINCT is not defensive. inventory-service merges duplicate lines before

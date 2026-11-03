@@ -10,6 +10,7 @@ import com.ministore.order.domain.SagaOutcome;
 import com.ministore.order.domain.SagaStep;
 import com.ministore.order.event.InventoryEventEnvelope;
 import com.ministore.order.event.OrderConfirmedPayload;
+import com.ministore.order.event.PaymentEventEnvelope;
 import com.ministore.order.repository.OrderRepository;
 import com.ministore.order.repository.OrderSagaStepRepository;
 import com.ministore.order.repository.OutboxEventRepository;
@@ -35,23 +36,33 @@ import java.util.UUID;
  * happened to this order" — and the compensation at step 5 would have no single
  * place to live.
  *
- * WHAT THIS DOES NOT DO, stated plainly: it cannot reach PAID. payment-service
- * does not exist until Phase 10 and nothing produces PaymentSucceeded, so the
- * PAYPAL path stops at "stock reserved, awaiting payment" by design rather than
- * by defect. No stub producer was added — a fake PaymentSucceeded would make a
- * test pass while proving nothing, and Phase 10 would delete it. TASK-097's
- * expected result names "PENDING to CONFIRMED to PAID"; the reachable half is
- * COD, and Change Log v9.9 had already overturned that ordering in favour of
- * PAID → CONFIRMED anyway.
+ * THE FOUR CONSUMERS, completed by TASK-099: InventoryReserved and
+ * InventoryReservationFailed from inventory-service, PaymentSucceeded and
+ * PaymentFailed from payment-service. PENDING → PAID → CONFIRMED is reachable
+ * as of TASK-099; TASK-097 could only reach the COD half, and Change Log v9.9
+ * had already overturned the expected result's CONFIRMED-then-PAID ordering in
+ * favour of PAID → CONFIRMED.
  *
- * THE CONCURRENCY MODEL is the part worth reading twice. inventory-service
- * reserves an order all-or-nothing but emits one InventoryReserved PER VARIANT,
- * keyed by variantId so per-variant ordering holds on inventory-events — so a
- * three-line order arrives as three events on up to three partitions, consumed
- * concurrently in any order. A single event therefore does NOT mean the order's
- * stock is held. Every method here takes a pessimistic lock on the order first,
- * which serialises all decisions about one order while leaving different orders
- * concurrent.
+ * WHAT IS STILL NOT REAL, stated plainly: nothing PRODUCES payment events.
+ * payment-service arrives in Phase 10, so PaymentEventListener is off by
+ * default and the payment logic here is built against kafka-events.md's
+ * documented payload rather than an observed message. No stub producer was
+ * added — a fake PaymentSucceeded would make a test pass while proving nothing,
+ * and Phase 10 would delete it.
+ *
+ * THE CONCURRENCY MODEL is the part worth reading twice, and TASK-099 widened
+ * it. inventory-service reserves an order all-or-nothing but emits one
+ * InventoryReserved PER VARIANT, keyed by variantId so per-variant ordering
+ * holds on inventory-events — so a three-line order arrives as three events on
+ * up to three partitions, consumed concurrently in any order. A single event
+ * therefore does NOT mean the order's stock is held.
+ *
+ * On top of that, a PAYPAL order needs stock AND payment, which arrive from two
+ * different services on two different topics in either order. So no consumer
+ * knows whether it is the last to arrive: each records its own step and then
+ * asks confirmIfReady, and whichever runs second confirms. Every method here
+ * takes a pessimistic lock on the order first, which serialises all decisions
+ * about one order while leaving different orders concurrent.
  */
 @Service
 public class CheckoutSaga {
@@ -118,23 +129,13 @@ public class CheckoutSaga {
         steps.save(new OrderSagaStep(orderId, SagaStep.STOCK_RESERVE, SagaOutcome.SUCCEEDED,
             payload.variantId(), envelope.eventId(), detail, envelope.occurredAt()));
 
-        // flush() so the count below sees the row just written. Without it
-        // Hibernate may still be holding the insert, and the order would be one
-        // line short of complete on its own final event — hanging forever.
+        // flush() so the count in confirmIfReady sees the row just written.
+        // Without it Hibernate may still be holding the insert, and the order
+        // would be one line short of complete on its own final event — hanging
+        // forever.
         steps.flush();
 
-        long reserved = steps.countDistinctVariants(
-            orderId, SagaStep.STOCK_RESERVE, SagaOutcome.SUCCEEDED);
-        long expected = orders.countDistinctVariants(orderId);
-
-        if (reserved < expected) {
-            log.info("Order {} has {} of {} line(s) reserved; waiting",
-                order.getOrderNumber(), reserved, expected);
-            return true;
-        }
-
-        log.info("Order {} has all {} line(s) reserved", order.getOrderNumber(), expected);
-        confirmIfNothingToCapture(order);
+        confirmIfReady(order);
         return true;
     }
 
@@ -203,50 +204,191 @@ public class CheckoutSaga {
         return true;
     }
 
+    // ===================================================================
+    //  Payment — TASK-099, steps 4 and 5
+    // ===================================================================
+
     /**
-     * Confirms the order if there is nothing to capture online, and does nothing
-     * if there is.
+     * Money settled. Moves the order to PAID, then confirms it if the stock is
+     * also held — TASK-099.
      *
-     * THE COD DIVERGENCE, and the decision Change Log v9.9 has to be narrowed
-     * for. That entry recorded "InventoryReserved advances no status at all",
-     * which is right for PAYPAL and wrong in general: COD has no online capture,
-     * so no PaymentSucceeded ever arrives, and taken literally a COD order would
-     * sit at PENDING until the reservation timeout released its stock. COD is the
-     * default payment method in this system.
+     * TWO TRANSITIONS FROM ONE EVENT, which is what
+     * docs/distributed-transactions.md's sequence asks for: "status PAID, then
+     * CONFIRMED". The alternative is an order sitting at PAID with nothing
+     * scheduled to move it, since no further event is coming.
      *
-     * So reservation confirms a COD order and leaves a PAYPAL one PENDING.
-     * OrderTransition already permits both edges and labels PENDING → CONFIRMED
-     * "the COD path", so nothing about the state machine changes.
+     * Each transition writes its own history row, so a customer's tracking
+     * timeline shows both — which is correct, they are two real things that
+     * happened.
+     *
+     * A COD order should never receive one of these, but if it does the
+     * transition is still legal (PENDING → PAID) and confirmIfReady treats it as
+     * having nothing to capture. Recorded rather than guarded: refusing would
+     * mean deciding that payment-service is wrong about its own payment.
+     */
+    @Transactional
+    public boolean onPaymentSucceeded(PaymentEventEnvelope envelope) {
+        var payload = envelope.payload();
+        UUID orderId = payload.orderId();
+
+        Optional<Order> maybe = orders.lockById(orderId);
+        if (maybe.isEmpty()) {
+            log.warn("PaymentSucceeded for unknown order {}; ignoring", orderId);
+            return true;
+        }
+        Order order = maybe.get();
+
+        if (alreadyCaptured(envelope, order)) {
+            return false;
+        }
+
+        Map<String, Object> detail = new HashMap<>();
+        detail.put("paymentId", asString(payload.paymentId()));
+        detail.put("amount", payload.amount());
+        detail.put("currency", payload.currency());
+        detail.put("providerReference", payload.providerReference());
+
+        steps.save(new OrderSagaStep(orderId, SagaStep.PAYMENT_CAPTURE, SagaOutcome.SUCCEEDED,
+            null, envelope.eventId(), detail, envelope.occurredAt()));
+        steps.flush();
+
+        // PENDING → PAID. A no-op if already PAID, which OrderTransition.isNoOp
+        // handles without writing a second history row.
+        statuses.transition(orderId, OrderStatus.PAID,
+            "Payment received.", null, "SYSTEM");
+
+        // The same managed instance transition just mutated, so this sees PAID
+        // and confirmIfReady's payment precondition is satisfied.
+        confirmIfReady(order);
+        return true;
+    }
+
+    /**
+     * Payment failed, so the order is cancelled and the stock released —
+     * TASK-099, and STEP 5, which docs/distributed-transactions.md calls "the
+     * one that matters. It is the only point where a real compensation runs, and
+     * it is the reason this flow is orchestrated."
+     *
+     * Unlike the reservation-failure path, stock IS held here: the order reached
+     * payment, which means inventory confirmed the hold first. So the
+     * OrderCancelled this publishes does real work — inventory-service releases
+     * the reservation on consuming it, which the TASK-097 live run already
+     * demonstrated end to end.
+     *
+     * What is NOT here is a refund, and there is nothing to refund: a FAILED
+     * payment captured no money. The refund case is a cancellation AFTER a
+     * successful capture, which is TASK-098's PAID path and needs
+     * payment-service.
+     */
+    @Transactional
+    public boolean onPaymentFailed(PaymentEventEnvelope envelope) {
+        var payload = envelope.payload();
+        UUID orderId = payload.orderId();
+
+        Optional<Order> maybe = orders.lockById(orderId);
+        if (maybe.isEmpty()) {
+            log.warn("PaymentFailed for unknown order {}; ignoring", orderId);
+            return true;
+        }
+        Order order = maybe.get();
+
+        if (alreadyCaptured(envelope, order)) {
+            return false;
+        }
+
+        Map<String, Object> detail = new HashMap<>();
+        detail.put("paymentId", asString(payload.paymentId()));
+        detail.put("errorCode", payload.errorCode());
+        detail.put("errorMessage", payload.errorMessage());
+
+        steps.save(new OrderSagaStep(orderId, SagaStep.PAYMENT_CAPTURE, SagaOutcome.FAILED,
+            null, envelope.eventId(), detail, envelope.occurredAt()));
+
+        // The reason is CUSTOMER-FACING, so it carries no provider error code.
+        // "INSTRUMENT_DECLINED" is true, unhelpful, and not the customer's
+        // vocabulary; the internal note carries it for support.
+        statuses.transition(orderId, OrderStatus.CANCELLED,
+            "We could not take payment for this order, so it has been cancelled.",
+            "Payment failed: %s (%s)".formatted(payload.errorCode(), payload.errorMessage()),
+            "SYSTEM");
+
+        cancellations.cancelled(order, CancellationReason.PAYMENT_FAILED, "SYSTEM");
+
+        log.info("Order {} cancelled — payment failed ({})",
+            order.getOrderNumber(), payload.errorCode());
+
+        return true;
+    }
+
+    /**
+     * Confirms the order if EVERY precondition now holds, and does nothing
+     * otherwise — TASK-099.
+     *
+     * CALLED FROM BOTH CONSUMERS, which is what makes this a saga rather than a
+     * sequence. A PAYPAL order needs two independent things: all its lines
+     * reserved, and its payment captured. Those arrive as events from two
+     * different services on two different topics, in EITHER ORDER, and neither
+     * consumer can know whether it is the last to arrive. So both record their
+     * own step and then ask this one question, and whichever runs second
+     * confirms. The order of arrival stops mattering.
+     *
+     * Earlier this method was confirmIfNothingToCapture and only the inventory
+     * consumer called it, because TASK-097 had no payment events to wait for.
+     *
+     * THE TWO PRECONDITIONS:
+     *
+     *   Stock — all distinct variants reserved. DISTINCT because
+     *   inventory-service merges duplicate lines before reserving, so an order
+     *   listing one variant twice gets a single event.
+     *
+     *   Payment — for an online-capture method only, and the test is simply
+     *   `status == PAID`. No second query: PAID *is* the record that money
+     *   settled, written by onPaymentSucceeded, so asking the status is asking
+     *   about the payment. A COD order has nothing to capture and skips this.
+     *
+     * Confirmable statuses are PENDING (the COD path) and PAID (the online
+     * path). Anything else means the order has already moved on — CONFIRMED
+     * already, or CANCELLED — and re-running the confirm block would violate
+     * uq_order_saga_steps_order_step_variant on ORDER_CONFIRM's null variant,
+     * thanks to NULLS NOT DISTINCT.
      *
      * Branching on order-service's OWN PaymentMethod enum, not on
      * payment_methods.requires_online_capture, which
      * docs/distributed-transactions.md names as the thing to read. That column
      * lives in payment-service's schema, and reading it would mean querying
      * another service's database — forbidden, and the reason the doc gives for
-     * the column ("rather than the flow branching on a hard-coded string") cannot
-     * be honoured from here at all.
+     * the column ("rather than the flow branching on a hard-coded string")
+     * cannot be honoured from here at all.
      */
-    private void confirmIfNothingToCapture(Order order) {
-        // Already moved on, so there is nothing to confirm.
-        //
-        // Reachable when a genuinely new variant event arrives for an order that
-        // is no longer PENDING — a data inconsistency rather than a normal flow,
-        // but one that would otherwise re-run the whole confirm block. The
-        // transition itself is a no-op by OrderTransition.isNoOp, so the status
-        // is safe; the ORDER_CONFIRM step row is not, and would violate
-        // uq_order_saga_steps_order_step_variant on its null variant thanks to
-        // NULLS NOT DISTINCT.
-        if (order.getStatus() != OrderStatus.PENDING) {
+    private void confirmIfReady(Order order) {
+        OrderStatus status = order.getStatus();
+
+        if (status != OrderStatus.PENDING && status != OrderStatus.PAID) {
             log.info("Order {} is already {}; not confirming again",
-                order.getOrderNumber(), order.getStatus());
+                order.getOrderNumber(), status);
             return;
         }
 
-        if (order.getPaymentMethod().requiresOnlineCapture()) {
-            log.info("Order {} is {} — stock held, awaiting payment",
-                order.getOrderNumber(), order.getPaymentMethod());
+        long reserved = steps.countDistinctVariants(
+            order.getId(), SagaStep.STOCK_RESERVE, SagaOutcome.SUCCEEDED);
+        long expected = orders.countDistinctVariants(order.getId());
+
+        if (reserved < expected) {
+            log.info("Order {} has {} of {} line(s) reserved; waiting",
+                order.getOrderNumber(), reserved, expected);
             return;
         }
+
+        if (order.getPaymentMethod().requiresOnlineCapture() && status != OrderStatus.PAID) {
+            log.info("Order {} is {} with all {} line(s) reserved — awaiting payment",
+                order.getOrderNumber(), order.getPaymentMethod(), expected);
+            return;
+        }
+
+        log.info("Order {} is ready to confirm: {} line(s) reserved, {}",
+            order.getOrderNumber(), expected,
+            order.getPaymentMethod().requiresOnlineCapture() ? "payment captured"
+                : "nothing to capture");
 
         statuses.transition(order.getId(), OrderStatus.CONFIRMED,
             "Your order is confirmed and we are preparing it.",
@@ -307,6 +449,51 @@ public class CheckoutSaga {
         UUID variantId = envelope.payload().variantId();
         return variantId != null && steps.existsByOrderIdAndStepAndVariantId(
             envelope.payload().orderId(), SagaStep.STOCK_RESERVE, variantId);
+    }
+
+    /**
+     * Has a payment outcome already been recorded for this order?
+     *
+     * TWO CHECKS, mirroring the inventory path, and the second one matters more
+     * here than it looks.
+     *
+     * The first catches a true Kafka redelivery, same event id. The second
+     * catches a DIFFERENT payment event for an order that already has a
+     * PAYMENT_CAPTURE row — which uq_order_saga_steps_order_step_variant always
+     * refused, PAYMENT_CAPTURE's variant_id being null and NULLS NOT DISTINCT
+     * making it unique per order. The refusal arrives as a
+     * DataIntegrityViolationException that marks the transaction rollback-only
+     * and fails the whole consume: ten retries and then a silent drop, because
+     * no dead-letter topic exists yet (TASK-203). So the check turns a thrown
+     * failure into an ERROR log that is actually visible.
+     *
+     * A second distinct payment outcome for one order SHOULD NOT HAPPEN —
+     * payment-service's `payments` table has UNIQUE (order_id) — so it is logged
+     * at ERROR rather than debug. Anomalous, recorded, and survivable.
+     *
+     * NOTE THIS EXCEEDS THE SPEC. kafka-events.md's idempotency table gives
+     * order-service's protection against PaymentSucceeded as "status transitions
+     * are guarded; PAID → PAID is a no-op". That stops a double transition but
+     * not a duplicate step row, and it cannot tell a redelivery from a second
+     * genuine payment. These checks can.
+     */
+    private boolean alreadyCaptured(PaymentEventEnvelope envelope, Order order) {
+        if (envelope.eventId() != null && steps.existsBySourceEventId(envelope.eventId())) {
+            log.debug("Payment event {} already recorded for order {}; ignoring the redelivery",
+                envelope.eventId(), order.getOrderNumber());
+            return true;
+        }
+
+        if (steps.existsByOrderIdAndStep(order.getId(), SagaStep.PAYMENT_CAPTURE)) {
+            log.error("Order {} already has a payment outcome recorded; "
+                    + "ignoring a SECOND distinct {} (event {}). "
+                    + "payment-service has UNIQUE (order_id) on payments, so this "
+                    + "should not happen and is worth investigating.",
+                order.getOrderNumber(), envelope.eventType(), envelope.eventId());
+            return true;
+        }
+
+        return false;
     }
 
     /** Maps hold JSON-friendly values; a UUID would serialise unpredictably. */

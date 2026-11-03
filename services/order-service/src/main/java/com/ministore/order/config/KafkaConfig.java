@@ -67,6 +67,22 @@ public class KafkaConfig {
     public static final String INVENTORY_EVENTS = "inventory-events";
 
     /**
+     * CONSUMED, and by a listener that is OFF until Phase 10 — TASK-099.
+     *
+     * No NewTopic bean here either: payment-service produces this topic and
+     * declares it at the 6 partitions kafka-events.md specifies. order-service
+     * declaring it would be the two-services-one-topic race TASK-202 records.
+     *
+     * payment-service does not exist yet, so nothing creates this topic and
+     * PaymentEventListener is gated on ministore.payment-events.enabled,
+     * defaulting to false. The broker's KAFKA_AUTO_CREATE_TOPICS_ENABLE=false is
+     * what makes that a tidiness decision rather than a correctness one — with
+     * auto-creation on, a consumer starting first would create the topic at the
+     * broker default partition count, which can be raised but never lowered.
+     */
+    public static final String PAYMENT_EVENTS = "payment-events";
+
+    /**
      * Which topic an outbox row belongs on, keyed by its aggregate_type.
      *
      * The relay used to hardcode ORDER_EVENTS for every row, which was fine
