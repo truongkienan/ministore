@@ -54,12 +54,16 @@ public class InternalOrderService {
     private final OrderStatusHistoryRepository history;
     private final OrderStatusService statuses;
 
+    private final OrderCancellationService cancellations;
+
     public InternalOrderService(OrderRepository orders,
                                 OrderStatusHistoryRepository history,
-                                OrderStatusService statuses) {
+                                OrderStatusService statuses,
+                                OrderCancellationService cancellations) {
         this.orders = orders;
         this.history = history;
         this.statuses = statuses;
+        this.cancellations = cancellations;
     }
 
     /**
@@ -134,6 +138,14 @@ public class InternalOrderService {
      * from transition, an unknown order a 404, and the audit entry is written
      * there too — because the STAFF check lives in transition, every staff path
      * is audited by construction rather than by a controller remembering to.
+     *
+     * CANCELLED IS ROUTED ELSEWHERE, and that branch is TASK-098 closing a gap
+     * this method had. Cancelling needs an OrderCancelled event in the SAME
+     * transaction as the status change, so inventory releases the hold; this
+     * method is deliberately non-transactional, so it cannot host that. Without
+     * the branch a staff cancellation set the status and published nothing,
+     * leaving the stock held against an order that looked cancelled to everyone
+     * but inventory.
      */
     public InternalOrderDetailResponse changeStatus(UUID orderId,
                                                     OrderStatusChangeRequest request) {
@@ -141,8 +153,13 @@ public class InternalOrderService {
 
         log.info("Internal user {} is moving order {} to {}", actor, orderId, request.status());
 
-        statuses.transition(orderId, request.status(),
-            request.reason(), request.internalNote(), actor);
+        if (request.status() == OrderStatus.CANCELLED) {
+            cancellations.cancelByStaff(
+                orderId, request.reason(), request.internalNote(), actor);
+        } else {
+            statuses.transition(orderId, request.status(),
+                request.reason(), request.internalNote(), actor);
+        }
 
         return detail(orderId);
     }

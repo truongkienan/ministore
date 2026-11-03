@@ -1,5 +1,6 @@
 package com.ministore.order.service;
 
+import com.ministore.order.domain.CancellationReason;
 import com.ministore.order.domain.Order;
 import com.ministore.order.domain.OrderSagaStep;
 import com.ministore.order.domain.OrderStatus;
@@ -63,17 +64,20 @@ public class CheckoutSaga {
     private final OrderSagaStepRepository steps;
     private final OutboxEventRepository outbox;
     private final OrderStatusService statuses;
+    private final OrderCancelledPublisher cancellations;
     private final ObjectMapper objectMapper;
 
     public CheckoutSaga(OrderRepository orders,
                         OrderSagaStepRepository steps,
                         OutboxEventRepository outbox,
                         OrderStatusService statuses,
+                        OrderCancelledPublisher cancellations,
                         ObjectMapper objectMapper) {
         this.orders = orders;
         this.steps = steps;
         this.outbox = outbox;
         this.statuses = statuses;
+        this.cancellations = cancellations;
         this.objectMapper = objectMapper;
     }
 
@@ -182,14 +186,20 @@ public class CheckoutSaga {
                 payload.variantId(), payload.requested(), payload.available(), payload.reason()),
             "SYSTEM");
 
+        // Same transaction as the status change, so the two cannot disagree —
+        // MANDATORY on the publisher enforces it.
+        //
+        // Nothing is held on this path: StockMovementExecutor validates every
+        // line in a first pass and emits the failure before touching stock, so
+        // inventory's release will find no open holds and log that it found
+        // none. The event is published anyway, because "a cancelled order always
+        // emits exactly one OrderCancelled" is a simpler rule than one with an
+        // exception in it, and payment-service needs it in Phase 10.
+        cancellations.cancelled(order, CancellationReason.INSUFFICIENT_STOCK, "SYSTEM");
+
         log.info("Order {} cancelled — reservation failed ({})",
             order.getOrderNumber(), payload.reason());
 
-        // OrderCancelled is TASK-098's to publish. Saying so here rather than
-        // leaving the absence to be discovered: inventory-service already
-        // consumes it and releases holds, which is harmless on this path since
-        // nothing is held, and the release is idempotent besides. What is NOT
-        // here is the compensation for step 5, where money has moved.
         return true;
     }
 
