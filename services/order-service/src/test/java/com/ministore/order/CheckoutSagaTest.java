@@ -428,6 +428,33 @@ class CheckoutSagaTest extends AbstractIntegrationTest {
     }
 
     /**
+     * The saga's own cancellation publishes OrderCancelled — TASK-098.
+     *
+     * Nothing is held on this path, since StockMovementExecutor emits the
+     * failure before touching stock, so inventory's release will find no open
+     * holds. The event goes out anyway: "a cancelled order always emits exactly
+     * one OrderCancelled" is a simpler rule than one with an exception in it,
+     * and payment-service needs it in Phase 10.
+     */
+    @Test
+    void aFailedReservationPublishesOrderCancelled() {
+        UUID orderId = insertOrder("COD", "PENDING");
+        UUID variant = insertItem(orderId, "SKU-1");
+
+        listener.onInventoryEvent(reservationFailed(orderId, variant));
+
+        assertThat(jdbc.queryForObject("""
+            SELECT count(*) FROM outbox_events WHERE event_type = 'OrderCancelled'
+            """, Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+            SELECT payload->>'reason' FROM outbox_events WHERE event_type = 'OrderCancelled'
+            """, String.class)).isEqualTo("INSUFFICIENT_STOCK");
+        assertThat(jdbc.queryForObject("""
+            SELECT payload->>'cancelledBy' FROM outbox_events WHERE event_type = 'OrderCancelled'
+            """, String.class)).isEqualTo("SYSTEM");
+    }
+
+    /**
      * THE PRIVACY ASSERTION on this path. The cancellation reason reaches the
      * customer's tracking timeline verbatim, so it must not carry variant ids,
      * warehouse ids or stock figures — facts about our operation that mean
