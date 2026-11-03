@@ -2,7 +2,9 @@ package com.ministore.order.repository;
 
 import com.ministore.order.domain.Order;
 import com.ministore.order.domain.OrderStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -141,4 +143,57 @@ public interface OrderRepository extends JpaRepository<Order, UUID>,
         where o.id = :orderId
         """)
     Optional<Order> findByIdWithItems(@Param("orderId") UUID orderId);
+
+    // ------------------------------------------------- TASK-097, the saga
+
+    /**
+     * The order, LOCKED for the duration of the caller's transaction.
+     *
+     * This is the load-bearing piece of the saga's correctness, not an
+     * optimisation. inventory-service emits one InventoryReserved per variant,
+     * keyed by variantId, so an order's lines land on different partitions of
+     * inventory-events and are consumed CONCURRENTLY. Two consumers each
+     * recording a line and then counting would both see an incomplete count
+     * under READ COMMITTED — neither confirms, and the order hangs at PENDING
+     * with its stock held until the reservation timeout releases it. A lost
+     * update whose symptom is an order that simply never progresses.
+     *
+     * SELECT ... FOR UPDATE on the order row serialises every decision about
+     * ONE order while leaving different orders fully concurrent, which is the
+     * granularity this needs.
+     *
+     * NO JOIN FETCH, and that is a hard constraint rather than a choice. This
+     * was first written as `left join fetch o.items` with the lock, which is
+     * valid JPQL and parses at bootstrap — and PostgreSQL refuses it at runtime:
+     * "FOR UPDATE cannot be applied to the nullable side of an outer join."
+     * A LEFT JOIN makes order_items the nullable side, and row locks cannot be
+     * taken on rows that might not exist.
+     *
+     * So the lock is taken alone and the confirm path re-reads with
+     * findByIdWithItems when it actually needs the lines — which is only for an
+     * order about to be confirmed, so a PAYPAL order never fetches them at all.
+     * Both reads are in one transaction and one persistence context, so the
+     * second is cheap.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where o.id = :orderId")
+    Optional<Order> lockById(@Param("orderId") UUID orderId);
+
+    /**
+     * How many DISTINCT variants this order expects to have reserved.
+     *
+     * DISTINCT, because order_items may list the same variant on two lines and
+     * inventory-service merges them before reserving — so it emits ONE event for
+     * that variant. Counting rows here would make such an order wait forever for
+     * an event that is never coming: it would expect two reservations and
+     * receive one, and nothing would ever confirm it.
+     *
+     * The single subtlest thing in this task, and invisible until an order
+     * happens to contain a duplicate line.
+     */
+    @Query("""
+        select count(distinct i.variantId) from OrderItem i
+        where i.order.id = :orderId
+        """)
+    long countDistinctVariants(@Param("orderId") UUID orderId);
 }
