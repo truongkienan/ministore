@@ -150,10 +150,24 @@ class OrderReservationTest extends AbstractIntegrationTest {
             .isEqualTo("UNKNOWN_VARIANT");
     }
 
+    /**
+     * UNPARSEABLE INPUT THROWS, as of TASK-203 — the opposite of what this test
+     * asserted before.
+     *
+     * The throw is how the record reaches order-events.dlt. common's
+     * DefaultErrorHandler classifies JacksonException as non-retryable, so it
+     * is parked at once rather than retried; previously it was caught here and
+     * dropped, which kept the partition moving but discarded the evidence.
+     *
+     * Note order-events.dlt is shared with cart-service, which consumes the
+     * same topic — the consumer-group header is what says which of the two
+     * failed.
+     */
     @Test
-    void malformedJsonIsSkippedWithoutThrowing() {
-        assertThatCode(() -> listener.onOrderEvent("{not json"))
-            .doesNotThrowAnyException();
+    void unparseableJsonThrowsSoTheErrorHandlerCanParkIt() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onOrderEvent("{not json"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
 
         assertThat(outboxTypes()).isEmpty();
     }

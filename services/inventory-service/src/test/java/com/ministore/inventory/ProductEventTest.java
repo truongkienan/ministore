@@ -96,10 +96,16 @@ class ProductEventTest extends AbstractIntegrationTest {
         assertThat(onHandFor(variant)).isEqualTo(40);
     }
 
+    /**
+     * Unparseable input throws so the error handler parks it in
+     * product-events.dlt — TASK-203 inverted this contract. See
+     * OrderReservationTest for the reasoning.
+     */
     @Test
-    void malformedJsonIsSkippedWithoutThrowing() {
-        assertThatCode(() -> listener.onProductEvent("{not json"))
-            .doesNotThrowAnyException();
+    void unparseableJsonThrowsSoTheErrorHandlerCanParkIt() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onProductEvent("{not json"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
     }
 
     /**

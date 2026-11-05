@@ -78,22 +78,60 @@ class CartClearedOnOrderTest extends AbstractIntegrationTest {
     }
 
     /**
-     * Each guard is a real delivery this consumer must survive without throwing
-     * — a rethrow would redeliver the same bad message forever and stall every
-     * later event on that partition, including the OrderCreated of an order that
-     * did commit.
+     * UNPARSEABLE INPUT THROWS, as of TASK-203, inverting what this asserted.
+     *
+     * Its reasoning was right for its time: "a rethrow would redeliver the same
+     * bad message forever and stall every later event on that partition,
+     * including the OrderCreated of an order that did commit." With nowhere for
+     * the record to go, dropping it was the lesser harm.
+     *
+     * Now the throw is what sends it to order-events.dlt — classified
+     * non-retryable, parked with no retries, partition unblocked, record kept.
+     * That topic is shared with inventory-service, which consumes order-events
+     * too; the consumer-group header distinguishes them.
+     *
+     * Two of the four cases here were unparseable rather than merely
+     * incomplete, and that was not visible before: these envelopes omit
+     * schemaVersion, which OrderEventEnvelope declares as a primitive int, and
+     * Jackson 3 refuses to map a missing value into one.
      */
     @Test
-    void malformedEventsAreSkippedRatherThanThrown() {
+    void unparseableEventsThrowSoTheErrorHandlerCanParkThem() {
         String key = CartRedisRepository.customerKey(customerId);
         carts.setQuantity(key, variantId, 2);
 
-        listener.onOrderEvent("not json at all");
-        listener.onOrderEvent("{\"payload\":{\"customerId\":\"" + customerId + "\"}}");
-        listener.onOrderEvent("{\"eventType\":\"OrderCreated\"}");
-        listener.onOrderEvent("{\"eventType\":\"OrderCreated\",\"payload\":{}}");
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onOrderEvent("not json at all"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
 
-        // Nothing was cleared: every one of those was refused.
+        // No schemaVersion, so unmappable rather than merely incomplete.
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onOrderEvent(
+                "{\"payload\":{\"customerId\":\"" + customerId + "\"}}"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
+
+        assertThat(carts.exists(key)).isTrue();
+    }
+
+    /**
+     * A WELL-FORMED event this consumer cannot act on is SKIPPED, not parked.
+     *
+     * Both map cleanly and are refused by the listener's own guards. Keeping
+     * these apart from the parse failures is what stops order-events.dlt
+     * filling with records that were never faults.
+     */
+    @Test
+    void wellFormedEventsWithNothingToActOnAreSkipped() {
+        String key = CartRedisRepository.customerKey(customerId);
+        carts.setQuantity(key, variantId, 2);
+
+        // OrderCreated with no payload at all.
+        listener.onOrderEvent("{\"eventType\":\"OrderCreated\",\"schemaVersion\":1}");
+        // OrderCreated with a payload but no customer id.
+        listener.onOrderEvent(
+            "{\"eventType\":\"OrderCreated\",\"schemaVersion\":1,\"payload\":{}}");
+
+        // Nothing was cleared: both were refused.
         assertThat(carts.exists(key)).isTrue();
     }
 

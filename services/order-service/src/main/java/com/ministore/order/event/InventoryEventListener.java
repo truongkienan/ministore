@@ -17,26 +17,19 @@ import tools.jackson.databind.ObjectMapper;
  * that failed. Same split as internal-identity's AuditEventListener and
  * ConsumedAuditWriter.
  *
- * THE ERROR POLICY DIFFERS DELIBERATELY FROM THAT LISTENER, which swallows
- * everything. There, losing one audit record beats stalling a partition and
- * losing the records behind it. Here a lost InventoryReserved means an order
- * never confirms — the customer has paid nothing, the stock is held, and the
- * order sits at PENDING until the reservation timeout releases it. So:
+ * THE ERROR POLICY, rewritten by TASK-203 now that a dead-letter topic exists:
  *
- *   - MALFORMED input is skipped. No retry fixes a payload that cannot be
- *     parsed or an event with no order id, and retrying one forever would stall
- *     every reservation behind it.
+ *   - A PARSE FAILURE propagates. The shared DefaultErrorHandler classifies it
+ *     non-retryable and parks it in `inventory-events.dlt` immediately, with no
+ *     retries. Until TASK-203 this was caught and dropped, which kept the
+ *     partition moving at the cost of discarding the evidence.
+ *   - A WELL-FORMED MESSAGE THIS CONSUMER HAS NO RULE FOR is skipped, not
+ *     parked. `InventoryUpdated` has no order id and is simply not part of the
+ *     saga; a DLT that collects those stops being a list of faults.
  *   - A REDELIVERY is skipped, which is success rather than failure.
- *   - ANYTHING ELSE RETHROWS, so Kafka retries. A database that is briefly down
- *     must not cost an order its confirmation.
- *
- * KNOWN LIMIT: no service in this project configures a DefaultErrorHandler or a
- * dead-letter topic, so a rethrow gets Spring Kafka's default — ten immediate
- * attempts, then the record is logged at ERROR and committed. kafka-events.md
- * specifies a full retry ladder and `inventory-events.dlt`; none of it is built,
- * in any service. That is pre-existing and bigger than this task, and it means a
- * persistently failing saga event is dropped after ten tries with only a log
- * line to show for it.
+ *   - ANYTHING ELSE propagates and is RETRIED — 1s, 2s, 4s — then parked. A
+ *     database briefly down must not cost an order its confirmation, and a
+ *     database down for longer must not cost it silently.
  */
 @Component
 public class InventoryEventListener {
@@ -58,19 +51,26 @@ public class InventoryEventListener {
         topics = KafkaConfig.INVENTORY_EVENTS,
         groupId = "order-service.inventory-events")
     public void onInventoryEvent(String message) {
-        InventoryEventEnvelope envelope;
-        try {
-            envelope = objectMapper.readValue(message, InventoryEventEnvelope.class);
-        } catch (Exception ex) {
-            // Not rethrown: a payload that cannot be parsed cannot be parsed on
-            // the tenth attempt either, and retrying it would stall every
-            // reservation queued behind it on this partition.
-            log.error("Skipping unparseable inventory event: {}", ex.getMessage());
-            return;
-        }
+        // NOT CAUGHT, as of TASK-203. A parse failure now propagates, and the
+        // shared DefaultErrorHandler classifies JacksonException as
+        // non-retryable and parks the record in inventory-events.dlt with its
+        // original bytes and the failure headers.
+        //
+        // This replaces a catch that logged and dropped. That was the better of
+        // two bad options while no dead-letter topic existed — retrying forever
+        // would have stalled every reservation behind it — but it discarded a
+        // message nobody could then look at. Parking keeps both properties: the
+        // partition moves on, and the record survives.
+        InventoryEventEnvelope envelope =
+            objectMapper.readValue(message, InventoryEventEnvelope.class);
 
         String eventType = envelope.eventType();
         if (eventType == null) {
+            // Still skipped rather than thrown, and the distinction is
+            // deliberate: an envelope with no eventType PARSED fine, so it is a
+            // well-formed message this consumer has no rule for — the same
+            // category as the `default` branch below. Only genuine failures go
+            // to the DLT, or it fills with records that were never faults.
             log.error("Skipping inventory event with no eventType");
             return;
         }

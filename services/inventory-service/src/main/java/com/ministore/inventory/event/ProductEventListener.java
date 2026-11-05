@@ -40,13 +40,10 @@ public class ProductEventListener {
 
     @KafkaListener(topics = "product-events", groupId = "inventory-service.product-events")
     public void onProductEvent(String message) {
-        ProductEventEnvelope envelope;
-        try {
-            envelope = objectMapper.readValue(message, ProductEventEnvelope.class);
-        } catch (Exception ex) {
-            log.error("Skipping unparseable product event: {}", ex.getMessage());
-            return;
-        }
+        // Not caught, as of TASK-203: a parse failure is parked in
+        // product-events.dlt rather than dropped.
+        ProductEventEnvelope envelope =
+            objectMapper.readValue(message, ProductEventEnvelope.class);
 
         if (envelope.eventType() == null) {
             log.error("Skipping product event {} with no eventType", envelope.eventId());

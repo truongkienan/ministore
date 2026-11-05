@@ -41,6 +41,27 @@
         <groupId>org.springframework</groupId>
         <artifactId>spring-tx</artifactId>
       </dependency>
+
+      <!--
+        OPTIONAL, and that is load-bearing rather than tidiness - TASK-203.
+
+        KafkaErrorHandlingAutoConfiguration needs these types to compile, but
+        `optional` stops them being transitive: a service that does not use
+        Kafka does not get spring-kafka on its classpath merely by depending on
+        common. Four of the eleven services have no Kafka at all, and
+        api-gateway and address-service never will.
+
+        This is the same distinction TASK-200 found with RestClient, where
+        declaring the starter in common would have put it on all eleven
+        classpaths to serve a handful. The auto-configuration is guarded with
+        @ConditionalOnClass so it simply does not activate where the type is
+        absent.
+      -->
+      <dependency>
+        <groupId>org.springframework.kafka</groupId>
+        <artifactId>spring-kafka</artifactId>
+        <optional>true</optional>
+      </dependency>
     </dependencies>
 
 </project>

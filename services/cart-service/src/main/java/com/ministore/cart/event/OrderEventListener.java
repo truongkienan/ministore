@@ -48,17 +48,18 @@ public class OrderEventListener {
 
     @KafkaListener(topics = KafkaConfig.ORDER_EVENTS, groupId = "cart-service.order-events")
     public void onOrderEvent(String message) {
-        OrderEventEnvelope envelope;
-        try {
-            envelope = objectMapper.readValue(message, OrderEventEnvelope.class);
-        } catch (Exception ex) {
-            // Logged and dropped, not rethrown. A rethrow would redeliver the
-            // same unparseable message forever and stall every later event on
-            // this partition — including the OrderCreated of an order that did
-            // commit.
-            log.error("Skipping unparseable order event: {}", ex.getMessage());
-            return;
-        }
+        // NOT CAUGHT, as of TASK-203. A parse failure propagates, and the
+        // shared DefaultErrorHandler in common classifies JacksonException as
+        // non-retryable and parks the record in order-events.dlt with its
+        // original bytes and the failure headers.
+        //
+        // This replaces a catch that logged and dropped, whose comment read "a
+        // rethrow would redeliver the same unparseable message forever and
+        // stall every later event on this partition". That was true and is the
+        // reason dropping was the better of two bad options — but it discarded
+        // a message nobody could then look at. Parking keeps both properties:
+        // the partition moves on, and the record survives for inspection.
+        OrderEventEnvelope envelope = objectMapper.readValue(message, OrderEventEnvelope.class);
 
         // Guarded before the comparison rather than with `case null` in a
         // switch: that label is Java 21 and this project targets 17, where a

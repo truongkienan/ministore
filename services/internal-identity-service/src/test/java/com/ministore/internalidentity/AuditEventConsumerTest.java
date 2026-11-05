@@ -152,20 +152,64 @@ class AuditEventConsumerTest extends AbstractIntegrationTest {
     // --------------------------------------------------------------- the guards
 
     /**
-     * Each guard is a delivery this consumer must survive WITHOUT throwing — a
-     * rethrow would redeliver the same bad record forever and stall every later
-     * event on that partition, including audit entries for actions that did
-     * happen. That is a worse loss than the one record we cannot read.
+     * UNPARSEABLE INPUT THROWS, as of TASK-203, and the inverted contract is
+     * the point.
+     *
+     * This test previously asserted the opposite, and its reasoning was sound
+     * at the time: "a rethrow would redeliver the same bad record forever and
+     * stall every later event on that partition, including audit entries for
+     * actions that did happen — a worse loss than the one record we cannot
+     * read." That was a choice between two bad outcomes, because there was
+     * nowhere else for the record to go.
+     *
+     * A dead-letter topic is the third outcome. The throw is how the record
+     * reaches audit-events.dlt: common's DefaultErrorHandler classifies
+     * JacksonException as non-retryable and parks it immediately, so the
+     * partition moves on AND the record survives. For an audit trail that is
+     * the difference between losing an entry and being able to say one could
+     * not be read.
+     *
+     * Asserted against Jackson's BASE type, because the exact subclass depends
+     * on how the input is malformed, and the error handler is configured
+     * against the base for the same reason.
      */
     @Test
-    void malformedEventsAreSkippedRatherThanThrown() {
-        listener.onAuditEvent("not json at all");
-        listener.onAuditEvent("{}");
+    void unparseableEventsThrowSoTheErrorHandlerCanParkThem() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onAuditEvent("not json at all"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
+
+        // An empty object is unmappable too, which is not obvious:
+        // AuditEventEnvelope declares `int schemaVersion`, a primitive, and
+        // Jackson 3 refuses to map a missing value into one. Parking it is
+        // right rather than accidental — kafka-events.md documents
+        // schemaVersion on every envelope, so a message without one fails the
+        // contract and deserves a human's attention.
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onAuditEvent("{}"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
+
+        assertThat(count()).isZero();
+    }
+
+    /**
+     * A WELL-FORMED record this consumer cannot act on is SKIPPED, not parked.
+     *
+     * Both of these map cleanly; they are rejected by the listener's own guards
+     * rather than by Jackson. Keeping the two cases apart is what stops the DLT
+     * filling with records that were never faults — a dead-letter topic whose
+     * contents are mostly benign is one nobody will read.
+     */
+    @Test
+    void wellFormedEventsThatCannotBeRecordedAreSkippedRatherThanParked() {
         // No eventId: nothing to deduplicate against, so recording it would risk
         // a duplicate that cannot be explained later.
-        listener.onAuditEvent("{\"eventType\":\"OrderStatusChanged\",\"payload\":{\"action\":\"x\"}}");
+        listener.onAuditEvent(
+            "{\"eventType\":\"OrderStatusChanged\",\"schemaVersion\":1,"
+                + "\"payload\":{\"action\":\"x\"}}");
         // No action, which is NOT NULL in audit_logs.
-        listener.onAuditEvent("{\"eventId\":\"" + UUID.randomUUID() + "\",\"payload\":{}}");
+        listener.onAuditEvent("{\"eventId\":\"" + UUID.randomUUID()
+            + "\",\"schemaVersion\":1,\"payload\":{}}");
 
         assertThat(count()).isZero();
     }
