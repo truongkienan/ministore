@@ -36,13 +36,11 @@ public class CustomerEventListener {
 
     @KafkaListener(topics = "customer-events", groupId = "customer-service.customer-events")
     public void onCustomerEvent(String message) {
-        CustomerEventEnvelope envelope;
-        try {
-            envelope = objectMapper.readValue(message, CustomerEventEnvelope.class);
-        } catch (Exception ex) {
-            log.error("Skipping unparseable customer event: {}", ex.getMessage());
-            return;
-        }
+        // Not caught, as of TASK-203: a parse failure is parked in
+        // customer-events.dlt rather than dropped. See cart-service's
+        // OrderEventListener for the full reasoning.
+        CustomerEventEnvelope envelope =
+            objectMapper.readValue(message, CustomerEventEnvelope.class);
 
         String eventType = envelope.eventType();
         if (eventType == null) {

@@ -56,13 +56,12 @@ public class OrderEventListener {
 
     @KafkaListener(topics = KafkaConfig.ORDER_EVENTS, groupId = "inventory-service.order-events")
     public void onOrderEvent(String message) {
-        OrderEventEnvelope envelope;
-        try {
-            envelope = objectMapper.readValue(message, OrderEventEnvelope.class);
-        } catch (Exception ex) {
-            log.error("Skipping unparseable order event: {}", ex.getMessage());
-            return;
-        }
+        // Not caught, as of TASK-203: a parse failure is parked in
+        // order-events.dlt rather than dropped. See cart-service's
+        // OrderEventListener for the reasoning — and note that cart-service
+        // consumes this same topic, so both services park into one
+        // order-events.dlt and are told apart by the consumer-group header.
+        OrderEventEnvelope envelope = objectMapper.readValue(message, OrderEventEnvelope.class);
 
         // Guarded before the switch rather than with `case null` inside it:
         // that label is Java 21, and on 17 a switch over a null String throws

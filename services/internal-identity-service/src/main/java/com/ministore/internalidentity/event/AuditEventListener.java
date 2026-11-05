@@ -48,17 +48,20 @@ public class AuditEventListener {
     @KafkaListener(topics = "audit-events",
         groupId = "internal-identity-service.audit-events")
     public void onAuditEvent(String message) {
-        AuditEventEnvelope envelope;
-        try {
-            envelope = objectMapper.readValue(message, AuditEventEnvelope.class);
-        } catch (Exception ex) {
-            // Logged and dropped, never rethrown. A rethrow would redeliver the
-            // same unparseable record forever and stall every later event on
-            // this partition — including audit entries for actions that did
-            // happen, which is a worse loss than the one record we cannot read.
-            log.error("Skipping unparseable audit event: {}", ex.getMessage());
-            return;
-        }
+        // NOT CAUGHT, as of TASK-203, and this listener is the one that changes
+        // most.
+        //
+        // Its comment used to say "logged and dropped, NEVER rethrown", because
+        // a rethrow would have stalled the partition and cost the audit entries
+        // behind it — "a worse loss than the one record we cannot read". That
+        // reasoning was sound and it was a choice between two bad outcomes.
+        //
+        // A dead-letter topic is the third outcome. The record leaves the
+        // partition AND survives, so an audit trail no longer silently loses
+        // entries it could not parse — which matters more here than anywhere
+        // else, since the whole value of audit_logs is being able to say what
+        // happened and admit when it cannot.
+        AuditEventEnvelope envelope = objectMapper.readValue(message, AuditEventEnvelope.class);
 
         if (envelope.eventId() == null) {
             // Without it there is no idempotency key, so a redelivery would

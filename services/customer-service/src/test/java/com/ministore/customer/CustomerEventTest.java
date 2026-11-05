@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The customer-events consumer, TASK-088.
@@ -88,12 +89,26 @@ class CustomerEventTest extends AbstractIntegrationTest {
         assertThat(fullNameOf(customerId)).isEqualTo("Alice");
     }
 
-    // --- the guards, all of which exist to stop a throw escaping the listener ---
+    // --- the guards ---
+    //
+    // These used to exist "to stop a throw escaping the listener", because an
+    // escaping throw meant ten retries and then a silently dropped message.
+    // TASK-203 changed what a throw costs: common's DefaultErrorHandler parks
+    // the record in customer-events.dlt. So the guards now split in two — a
+    // parse failure SHOULD escape, and a well-formed record this consumer has
+    // no rule for should not.
 
+    /**
+     * UNPARSEABLE INPUT THROWS, inverting what this test used to assert.
+     *
+     * The throw is how the record reaches customer-events.dlt: JacksonException
+     * is classified non-retryable, so it is parked immediately with no retries
+     * rather than dropped after ten.
+     */
     @Test
-    void unparseableJsonIsSkippedRatherThanThrown() {
-        assertThatCode(() -> listener.onCustomerEvent("{not json at all"))
-            .doesNotThrowAnyException();
+    void unparseableJsonThrowsSoTheErrorHandlerCanParkIt() {
+        assertThatThrownBy(() -> listener.onCustomerEvent("{not json at all"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
 
         assertThat(profileCount()).isZero();
     }
