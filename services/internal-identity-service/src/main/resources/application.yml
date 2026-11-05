@@ -28,11 +28,26 @@ spring:
       enable-auto-commit: false
     listener:
       ack-mode: record
-    # No NewTopic bean anywhere in this service: order-service produces
-    # audit-events and declares it. A consumer that creates its producer's topic
-    # can silently create it with the wrong partition count.
+    # auto-create MUST stay true, and the reason is a defect TASK-203 caused.
+    #
+    # It used to be false, justified by "no NewTopic bean anywhere in this
+    # service: order-service produces audit-events and declares it". That was
+    # correct — a consumer that declares its producer's topic can silently
+    # create it with the wrong partition count.
+    #
+    # TASK-203 added one: audit-events.dlt, which belongs to THIS service
+    # because a dead-letter topic belongs to the consumer that failed. With
+    # auto-create false the bean existed and KafkaAdmin ignored it, so the topic
+    # was never created — found by a live probe listing the broker's topics,
+    # where five of six .dlt topics were present and this one was not. Nothing
+    # failed and nothing logged; the recoverer would simply have been unable to
+    # publish, losing the record for a second reason.
+    #
+    # Setting it true does NOT reintroduce the original risk: this service
+    # declares only audit-events.dlt and never audit-events, so it still cannot
+    # create its producer's topic with the wrong shape.
     admin:
-      auto-create: false
+      auto-create: true
 
   jpa:
     hibernate:
