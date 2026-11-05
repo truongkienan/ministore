@@ -484,23 +484,78 @@ class CheckoutSagaTest extends AbstractIntegrationTest {
     // ===================================================================
 
     /**
-     * Each of these must be survived WITHOUT throwing, because a rethrow for
-     * input no retry can fix would stall the partition and hold up every
-     * reservation behind it.
+     * UNPARSEABLE INPUT THROWS, as of TASK-203, and the change of contract is
+     * the point.
+     *
+     * This test previously asserted the opposite — that a malformed event was
+     * skipped — and that was right while no dead-letter topic existed: dropping
+     * it kept the partition moving, where retrying forever would have stalled
+     * every reservation behind it. Now the throw is how the record reaches
+     * inventory-events.dlt, where it can be read. The shared
+     * DefaultErrorHandler classifies JacksonException as non-retryable, so it is
+     * parked immediately with no retries.
+     *
+     * Asserted against Jackson's BASE type, because the exact subclass depends
+     * on how the input is malformed — a bad token is a StreamReadException, a
+     * type mismatch a DatabindException — and the error handler is configured
+     * against the base for the same reason.
      */
     @Test
-    void malformedEventsAreSkippedRatherThanThrown() {
-        listener.onInventoryEvent("not json at all");
-        listener.onInventoryEvent("{}");
+    void unparseableEventsThrowSoTheErrorHandlerCanParkThem() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onInventoryEvent("not json at all"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
+
+        // AN EMPTY OBJECT IS ALSO UNMAPPABLE, which is not obvious and was
+        // found by this test rather than reasoned about. InventoryEventEnvelope
+        // declares `int schemaVersion`, a primitive, and Jackson 3 refuses to
+        // map a missing value into one — "Cannot map `null` into type `int`".
+        //
+        // Parking it is the right answer rather than an accident of the mapping:
+        // kafka-events.md documents schemaVersion as part of EVERY envelope, so
+        // a message without one fails the contract and is worth a human's
+        // attention. Every producer in this project sets it, so this fires only
+        // for something genuinely wrong.
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onInventoryEvent("{}"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
+
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM order_saga_steps", Integer.class)).isZero();
+    }
+
+    /**
+     * A WELL-FORMED message this consumer has no rule for is SKIPPED, not
+     * parked — and keeping these two cases apart is what stops the DLT becoming
+     * a list of things that were never faults.
+     *
+     * Every event here parses cleanly. InventoryUpdated genuinely belongs on
+     * this topic and genuinely is not part of the saga; an envelope with no
+     * eventType or no eventId is a producer bug, but a DLT entry would imply
+     * this consumer failed, and it did not.
+     */
+    @Test
+    void wellFormedEventsWithNoRuleHereAreSkippedRatherThanParked() {
+        // Every event here carries schemaVersion, so every one MAPS cleanly and
+        // reaches the guards. Omitting it would make these parse failures
+        // instead, which is the distinction the test above covers.
+
         // No order id — which is also every InventoryUpdated event, so a normal
         // case rather than only a malformed one.
         listener.onInventoryEvent("""
-            {"eventId":"%s","eventType":"InventoryUpdated","payload":{"variantId":"%s"}}
+            {"eventId":"%s","eventType":"InventoryUpdated","schemaVersion":1,
+             "payload":{"variantId":"%s"}}
             """.formatted(UUID.randomUUID(), UUID.randomUUID()));
         // No eventId, so nothing to deduplicate against.
         listener.onInventoryEvent("""
-            {"eventType":"InventoryReserved","payload":{"orderId":"%s","variantId":"%s"}}
+            {"eventType":"InventoryReserved","schemaVersion":1,
+             "payload":{"orderId":"%s","variantId":"%s"}}
             """.formatted(UUID.randomUUID(), UUID.randomUUID()));
+        // Parses, but names an event type this consumer has no rule for.
+        listener.onInventoryEvent("""
+            {"eventId":"%s","eventType":"SomethingElse","schemaVersion":1,
+             "payload":{"orderId":"%s","variantId":"%s"}}
+            """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()));
 
         assertThat(jdbc.queryForObject(
             "SELECT count(*) FROM order_saga_steps", Integer.class)).isZero();

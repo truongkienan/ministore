@@ -1,1 +1,2 @@
 com.ministore.common.CommonAutoConfiguration
+com.ministore.common.kafka.KafkaErrorHandlingAutoConfiguration

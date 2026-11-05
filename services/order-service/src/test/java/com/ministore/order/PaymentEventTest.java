@@ -284,16 +284,44 @@ class PaymentEventTest extends AbstractIntegrationTest {
     //  Guards
     // ===================================================================
 
+    /**
+     * Unparseable input throws so the error handler parks it in
+     * payment-events.dlt — TASK-203 changed this contract. See
+     * CheckoutSagaTest for the full reasoning.
+     */
+    /**
+     * Unparseable input throws so the error handler parks it in
+     * payment-events.dlt — TASK-203 changed this contract. An empty object
+     * counts as unmappable too, because `int schemaVersion` is a primitive; see
+     * CheckoutSagaTest for the full reasoning.
+     */
     @Test
-    void malformedPaymentEventsAreSkippedRatherThanThrown() {
-        payments.onPaymentEvent("not json at all");
-        payments.onPaymentEvent("{}");
+    void unparseablePaymentEventsThrowSoTheErrorHandlerCanParkThem() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> payments.onPaymentEvent("not json at all"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> payments.onPaymentEvent("{}"))
+            .isInstanceOf(tools.jackson.core.JacksonException.class);
+
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM order_saga_steps", Integer.class)).isZero();
+    }
+
+    /** Well-formed but with no rule here: skipped, not parked. */
+    @Test
+    void wellFormedPaymentEventsWithNoRuleHereAreSkipped() {
         payments.onPaymentEvent("""
-            {"eventId":"%s","eventType":"PaymentSucceeded","payload":{}}
+            {"eventId":"%s","eventType":"PaymentSucceeded","schemaVersion":1,"payload":{}}
             """.formatted(UUID.randomUUID()));
         payments.onPaymentEvent("""
-            {"eventType":"PaymentSucceeded","payload":{"orderId":"%s"}}
+            {"eventType":"PaymentSucceeded","schemaVersion":1,
+             "payload":{"orderId":"%s"}}
             """.formatted(UUID.randomUUID()));
+        payments.onPaymentEvent("""
+            {"eventId":"%s","eventType":"PaymentRefunded","schemaVersion":1,
+             "payload":{"orderId":"%s"}}
+            """.formatted(UUID.randomUUID(), UUID.randomUUID()));
 
         assertThat(jdbc.queryForObject(
             "SELECT count(*) FROM order_saga_steps", Integer.class)).isZero();

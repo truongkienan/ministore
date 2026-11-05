@@ -2,6 +2,7 @@ package com.ministore.order.config;
 
 import com.ministore.order.domain.OutboxAggregate;
 import org.apache.kafka.clients.admin.NewTopic;
+import static com.ministore.common.kafka.KafkaErrorHandlingAutoConfiguration.DLT_SUFFIX;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -100,6 +101,52 @@ public class KafkaConfig {
     public NewTopic orderEventsTopic() {
         return TopicBuilder.name(ORDER_EVENTS)
             .partitions(6)
+            .replicas(1)
+            .build();
+    }
+
+    // ------------------------------------------- TASK-203, dead-letter topics
+
+    /**
+     * The dead-letter topics for the two topics THIS SERVICE CONSUMES.
+     *
+     * Declared here and not by the producing service, which is the opposite of
+     * the rule for source topics — and deliberately so. A dead-letter topic
+     * belongs to the consumer that failed: `inventory-events.dlt` holds records
+     * ORDER-SERVICE could not process, and inventory-service has no interest in
+     * it. Two services consuming one topic would each want their own, which the
+     * `{topic}.dlt` naming cannot express; that is a problem to solve when it
+     * arrives, and kafka-events.md's list of five names assumes it does not.
+     *
+     * They must be declared at all because the broker runs with
+     * KAFKA_AUTO_CREATE_TOPICS_ENABLE=false. Without these beans the recoverer
+     * would fail to publish and the failed record would be lost for a second,
+     * more embarrassing reason.
+     *
+     * ONE PARTITION each, against the source topics' 3 and 6. A dead-letter
+     * topic is read by a human during an investigation, not by a consumer group
+     * needing throughput, and one partition means a single ordered log to read.
+     * This is why the recoverer resolves to partition -1 rather than keeping the
+     * source partition: records from inventory-events partition 2 have nowhere
+     * to go in a one-partition DLT.
+     *
+     * Retention is left to the broker default rather than set to the 30 days
+     * kafka-events.md specifies. Stating that plainly: the value belongs with
+     * the Phase 17 topic provisioning that will create these for real, and
+     * pinning it here would be a second place for it to drift.
+     */
+    @Bean
+    public NewTopic inventoryEventsDlt() {
+        return TopicBuilder.name(INVENTORY_EVENTS + DLT_SUFFIX)
+            .partitions(1)
+            .replicas(1)
+            .build();
+    }
+
+    @Bean
+    public NewTopic paymentEventsDlt() {
+        return TopicBuilder.name(PAYMENT_EVENTS + DLT_SUFFIX)
+            .partitions(1)
             .replicas(1)
             .build();
     }

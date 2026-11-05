@@ -30,11 +30,12 @@ import tools.jackson.databind.ObjectMapper;
  * consumer test in this project invokes its listener directly, so the switch
  * affects production wiring only.
  *
- * Error policy matches InventoryEventListener, for the same reason: malformed
- * input is skipped because no retry fixes it, a redelivery is skipped because it
- * is success, and anything else rethrows so Kafka retries. A lost
- * PaymentSucceeded would leave a paid order unconfirmed, which is worse than a
- * stalled partition.
+ * Error policy matches InventoryEventListener, which TASK-203 rewrote: a parse
+ * failure propagates and is parked in `payment-events.dlt` with no retries, a
+ * well-formed message with no rule here is skipped rather than parked, a
+ * redelivery is skipped because it is success, and anything else is retried
+ * 1s/2s/4s and then parked. A lost PaymentSucceeded would leave a paid order
+ * unconfirmed, and parking means it can be replayed once the cause is fixed.
  */
 @Component
 public class PaymentEventListener {
@@ -57,13 +58,10 @@ public class PaymentEventListener {
         groupId = "order-service.payment-events",
         autoStartup = "${ministore.payment-events.enabled:false}")
     public void onPaymentEvent(String message) {
-        PaymentEventEnvelope envelope;
-        try {
-            envelope = objectMapper.readValue(message, PaymentEventEnvelope.class);
-        } catch (Exception ex) {
-            log.error("Skipping unparseable payment event: {}", ex.getMessage());
-            return;
-        }
+        // Not caught, as of TASK-203: a parse failure is parked in
+        // payment-events.dlt rather than dropped. See InventoryEventListener.
+        PaymentEventEnvelope envelope =
+            objectMapper.readValue(message, PaymentEventEnvelope.class);
 
         String eventType = envelope.eventType();
         if (eventType == null) {
