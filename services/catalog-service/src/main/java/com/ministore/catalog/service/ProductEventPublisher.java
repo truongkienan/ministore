@@ -1,10 +1,10 @@
 package com.ministore.catalog.service;
 
-import com.ministore.catalog.domain.OutboxEvent;
+import com.ministore.common.outbox.OutboxEvent;
 import com.ministore.catalog.domain.Product;
 import com.ministore.catalog.domain.ProductVariant;
 import com.ministore.catalog.event.ProductEventPayload;
-import com.ministore.catalog.repository.OutboxEventRepository;
+import com.ministore.common.outbox.OutboxEventRepository;
 import com.ministore.catalog.repository.ProductVariantRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

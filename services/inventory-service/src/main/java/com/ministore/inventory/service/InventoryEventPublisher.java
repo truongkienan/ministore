@@ -1,9 +1,9 @@
 package com.ministore.inventory.service;
 
-import com.ministore.inventory.domain.OutboxEvent;
+import com.ministore.common.outbox.OutboxEvent;
 import com.ministore.inventory.event.InventoryReservationFailedPayload;
 import com.ministore.inventory.event.InventoryReservedPayload;
-import com.ministore.inventory.repository.OutboxEventRepository;
+import com.ministore.common.outbox.OutboxEventRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;

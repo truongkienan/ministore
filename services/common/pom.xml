@@ -62,6 +62,27 @@
         <artifactId>spring-kafka</artifactId>
         <optional>true</optional>
       </dependency>
+
+      <!--
+        OPTIONAL for the same reason as spring-kafka above - TASK-202.
+
+        The shared outbox needs JPA to compile: OutboxEvent is an @Entity and
+        OutboxEventRepository extends JpaRepository. Only four of the eleven
+        services have an outbox, and api-gateway has no datastore at all, so
+        `optional` keeps JPA off the classpath of services that depend on common
+        for nothing but web and security.
+
+        On this module's "No business entities" rule: OutboxEvent is not one.
+        It is infrastructure for the outbox pattern - a durable queue row keyed
+        by aggregate, carrying an opaque JSON payload it never interprets. The
+        rule exists to stop one service's domain leaking into another's
+        classpath, and no service's domain is expressed here.
+      -->
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-data-jpa</artifactId>
+        <optional>true</optional>
+      </dependency>
     </dependencies>
 
 </project>
