@@ -55,7 +55,7 @@ failure of the task regardless of how good the output was.
 | File | Role |
 |---|---|
 | `implementation_plan.md` | Requirements brief + Phases 0-20. Append-only. |
-| `task_list.md` | TASK-001 - TASK-195, Open Questions Q-001 - Q-008, Change Log. Append-only. |
+| `task_list.md` | TASK-001 - TASK-195 plus a TASK-196 - TASK-203 backlog, Open Questions Q-001 - Q-008, Change Log. Append-only. |
 | `docs/architecture.md` | Service decomposition, recorded decisions, open items. TASK-002 + TASK-005. |
 | `docs/database-design.md` | Ownership map, conventions, per-service schema and ERDs. TASK-005 + TASK-006 + TASK-007. |
 | `docs/service-communication.md` | REST/gRPC/Kafka matrix with a justification per edge. TASK-004. |
@@ -108,20 +108,31 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **Phases 0–4 complete.** Phase 5 (Address Management, TASK-051–057) is next.
-- Three services run locally: `api-gateway` (8090), `customer-auth-service` (8091),
-  `internal-identity-service` (8092). Four Maven modules are active; the other eight services
-  are commented out in the parent pom until their phase.
-- 34 automated tests run against real PostgreSQL via Testcontainers, and in CI on every push
-  and pull request (`.github/workflows/build.yml`).
+- **Phases 0–4 and 6–9 are complete.** Phase 10 (Payment, TASK-101–109) is next in plan
+  order, but Q-007 blocks TASK-104 inside it.
+- **Phase 5 is NOT complete, despite Phases 6–9 being built on top of it.** Two tasks are
+  still open: TASK-053 (import the real Vietnam administrative dataset) and TASK-057 (the
+  Phase 5 test suite). **A development fixture stands in for TASK-053 at
+  `infra/postgres/dev-seed/01-address-hierarchy-dev.sql`, and its four ward codes are
+  INVENTED** — see Change Log v9.6. Do not treat those codes as real reference data.
+- Nine services run locally: `api-gateway` (8090), `customer-auth-service` (8091),
+  `internal-identity-service` (8092), `address-service` (8093), `catalog-service` (8094,
+  gRPC 9094), `inventory-service` (8095, gRPC 9095), `customer-service` (8096),
+  `cart-service` (8097), `order-service` (8098).
+- Twelve Maven modules are active: the parent, `contracts`, `common`, and the nine services.
+  Only `payment-service` and `notification-service` are still commented out in the parent pom.
+- 536 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
+  CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
-- **Phase 1 (TASK-012–018) is marked Not started but is effectively done** except TASK-016
-  (client and inspection tools). The toolchain works; the record lags.
-- **Open questions:** Q-007 (PayPal sandbox, blocks Phase 10) and Q-008 (datastores in-cluster,
-  blocks Phase 17). Resolved: Q-001 (reviews in catalog-service), Q-002 (no service registry),
-  Q-003 (token propagation), Q-004 (dedicated address-service), Q-005 (catalog on PostgreSQL
-  + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v3.9. Read the recent entries before starting a task — several record
+- **A backlog exists beyond TASK-195: TASK-196–203.** TASK-196–201 are done. Still open:
+  **TASK-202** (extract the outbox trio into `common` — the next open backlog task), and
+  **stages 2 and 3 of TASK-203** (the `.retry.5m` / `.retry.30m` ladder), deferred with
+  reasons in Change Log v10.9.
+- **Open questions:** Q-007 (PayPal sandbox, blocks TASK-104) and Q-008 (datastores
+  in-cluster, blocks TASK-173). Resolved: Q-001 (reviews in catalog-service), Q-002 (no
+  service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
+  (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
+- Change Log is at v11.2. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again.
