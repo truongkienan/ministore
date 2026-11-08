@@ -2,9 +2,9 @@ package com.ministore.order.service;
 
 import com.ministore.common.security.CurrentUser;
 import com.ministore.order.domain.OutboxAggregate;
-import com.ministore.order.domain.OutboxEvent;
+import com.ministore.common.outbox.OutboxEvent;
 import com.ministore.order.event.AuditEntryPayload;
-import com.ministore.order.repository.OutboxEventRepository;
+import com.ministore.common.outbox.OutboxEventRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;

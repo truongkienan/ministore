@@ -2,10 +2,10 @@ package com.ministore.customerauth.service;
 
 import tools.jackson.databind.ObjectMapper;
 import com.ministore.customerauth.domain.CustomerCredential;
-import com.ministore.customerauth.domain.OutboxEvent;
+import com.ministore.common.outbox.OutboxEvent;
 import com.ministore.customerauth.exception.DuplicateEmailException;
 import com.ministore.customerauth.repository.CustomerCredentialRepository;
-import com.ministore.customerauth.repository.OutboxEventRepository;
+import com.ministore.common.outbox.OutboxEventRepository;
 import com.ministore.customerauth.web.dto.RegisterCustomerRequest;
 import com.ministore.customerauth.web.dto.RegisterCustomerResponse;
 import org.slf4j.Logger;
