@@ -73,6 +73,20 @@ public abstract class AbstractIntegrationTest {
             publicKeyPath = writePem("PUBLIC KEY", keyPair.getPublic().getEncoded());
         }
         registry.add("ministore.internal-token.public-key-path", () -> publicKeyPath.toString());
+
+        // NO KAFKA PROPERTIES HERE, deliberately — TASK-201 put them in the
+        // test application.yml instead.
+        //
+        // @DynamicPropertySource outranks a subclass's @TestPropertySource, and
+        // OutboxRelayTest points bootstrap-servers at its embedded broker that
+        // way. Registering the same key here would silently win and leave that
+        // test running against a dead port — which is exactly the defect
+        // Change Log v9.8 records against order-service, where the relay test
+        // sat disabled while its annotation appeared to say otherwise.
+        //
+        // The test yml is the lowest-precedence layer, so a subclass can still
+        // override it. That is already the pattern catalog uses for
+        // ministore.outbox.relay.enabled.
     }
 
     /** The pair the application's decoder trusts. */

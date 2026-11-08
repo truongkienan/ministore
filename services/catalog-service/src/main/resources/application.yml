@@ -42,15 +42,24 @@ spring:
     server:
       port: ${CATALOG_GRPC_PORT:9094}
 
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
-  endpoint:
-    health:
-      show-details: always
-
+  # MOVED HERE FROM UNDER `management:` BY TASK-201, where this entire block had
+  # sat since TASK-068 and bound to absolutely nothing.
+  #
+  # `management.kafka.*` is not a property namespace Spring Boot knows, so every
+  # line below was inert: KAFKA_BOOTSTRAP_SERVERS was ignored and the producer
+  # fell back to the client default of localhost:9092, publishing with acks=1,
+  # no retries and no idempotence — none of the durability this block asks for.
+  #
+  # It worked locally by pure coincidence, because the development broker
+  # happens to listen on localhost:9092. It would have failed in Phase 17, where
+  # Kafka is a service name and not localhost, and the symptom would have been a
+  # relay that cannot publish with no clue why, since the configuration looks
+  # correct until you notice the indentation.
+  #
+  # Found by PARSING the yml rather than reading it — catalog resolved
+  # `management.kafka=True` while the other three services resolved
+  # `spring.kafka=True`. Two spaces of indentation is not something reading
+  # catches reliably, which is the whole lesson of this task.
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -61,6 +70,15 @@ management:
       properties:
         enable.idempotence: true
         max.in.flight.requests.per.connection: 5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
 
 ministore:
   internal-token:

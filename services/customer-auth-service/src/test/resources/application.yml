@@ -9,7 +9,36 @@ spring:
       ddl-auto: none
     open-in-view: false
 
+  # KAFKA MUST NOT REACH A REAL BROKER FROM A TEST — added by TASK-201, and a
+  # fix rather than tidiness.
+  #
+  # THIS SERVICE WAS CAUGHT RED-HANDED. A full reactor run with the development
+  # stack up moved `customer-events` from 84 records to 89: this module's test
+  # suite published FIVE REAL EVENTS into the development broker, logging
+  # `bootstrap.servers = [localhost:9092]` and "Published 5 outbox event(s)".
+  # It is the same defect catalog-service had, from the same cause — this file
+  # shadows src/main/resources/application.yml rather than merging with it
+  # (classpath:/application.yml resolves to the first match, and
+  # target/test-classes precedes target/classes), so the main yml's kafka block
+  # never loads and Boot falls back to its default of localhost:9092, which is
+  # the development broker's own address.
+  kafka:
+    bootstrap-servers: localhost:1
+    listener:
+      auto-startup: false
+    admin:
+      auto-create: false
+
 ministore:
+  # OutboxRelay is @ConditionalOnProperty(..., matchIfMissing = true), so it
+  # runs unless something explicitly says otherwise — and nothing here did,
+  # which is why the five events above were published. Off by default, the
+  # pattern catalog-service already uses; a relay test would switch it on with
+  # @TestPropertySource, and this service has none today.
+  outbox:
+    relay:
+      enabled: false
+
   auth:
     issuer: https://auth.test.local/customer
     audience: ministore-storefront-test
