@@ -26,6 +26,38 @@ spring:
     resources:
       add-mappings: false
 
+  # KAFKA MUST NOT REACH A REAL BROKER FROM A TEST — added by TASK-201, and a
+  # fix rather than tidiness.
+  #
+  # PROVEN, not theoretical. A full reactor run with the development stack up
+  # logged `bootstrap.servers = [localhost:9092]` five times in this module and
+  # joined the REAL consumer group `cart-service.order-events` six times. The
+  # cause is the shadowing described at the top of this file: the main yml's
+  # kafka block never loads in tests, so Boot fell back to its default of
+  # localhost:9092 — which is the development broker's own address.
+  #
+  # THE CONSUMER CASE IS THE DANGEROUS ONE, and it is worse than the producer
+  # case catalog had. A test run that joins a PRODUCTION consumer group and
+  # commits offsets consumes records into a test database and advances the
+  # offset past them, so the real service never sees them at all. It did no
+  # damage only because the group happened to sit at lag 0 that day.
+  #
+  # listener.auto-startup: false stops the container from ever starting, and
+  # costs no coverage: CartClearedOnOrderTest invokes
+  # OrderEventListener.onOrderEvent DIRECTLY with a crafted envelope rather than
+  # going through a broker.
+  #
+  # admin.auto-create: false matters for build time. KafkaConfig declares a
+  # NewTopic for order-events.dlt, which KafkaAdmin would otherwise try to
+  # create at startup and block on until it timed out — about thirty seconds,
+  # as catalog-service measured.
+  kafka:
+    bootstrap-servers: localhost:1
+    listener:
+      auto-startup: false
+    admin:
+      auto-create: false
+
 ministore:
   customer-token:
     issuer: https://auth.test.local/customer

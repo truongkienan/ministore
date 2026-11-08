@@ -24,6 +24,37 @@ spring:
     server:
       port: 0
 
+  # KAFKA MUST NOT REACH A REAL BROKER FROM A TEST — added by TASK-201, and a
+  # fix rather than tidiness.
+  #
+  # Until now catalog's tests had NO Kafka configuration at all, because the
+  # application's whole `kafka:` block sat under `management:` and bound to
+  # nothing, leaving Boot's default of localhost:9092. That is the DEVELOPMENT
+  # BROKER's address, so with the local stack running catalog's own test suite
+  # published genuine product-events into it — observed in a reactor run as
+  # "OutboxRelay - Published 1 outbox event(s)" against the real broker. With
+  # the stack down it instead spent THIRTY SECONDS inside KafkaAdmin before
+  # giving up, around 40% of this module's build time.
+  #
+  # Port 1 is the guard order-service uses, for the reason its own comment
+  # gives: an accidental send fails instantly rather than reaching the broker
+  # running in Docker and emitting real events from a test run.
+  #
+  # admin.auto-create=false is the load-bearing one for build time, because
+  # KafkaConfig declares a NewTopic bean that KafkaAdmin would otherwise try to
+  # create at startup and block on until it timed out.
+  #
+  # HERE AND NOT IN AbstractIntegrationTest: @DynamicPropertySource outranks a
+  # subclass's @TestPropertySource, and OutboxRelayTest overrides
+  # bootstrap-servers that way to reach its embedded broker. Registering these
+  # in the base class would silently win and leave that test pointed at a dead
+  # port — the defect Change Log v9.8 records against order-service. This file
+  # is the lowest-precedence layer, so the override still works.
+  kafka:
+    bootstrap-servers: localhost:1
+    admin:
+      auto-create: false
+
 ministore:
   internal-token:
     issuer: https://auth.test.local/internal
