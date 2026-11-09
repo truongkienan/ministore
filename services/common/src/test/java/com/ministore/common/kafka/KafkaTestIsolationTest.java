@@ -93,6 +93,79 @@ class KafkaTestIsolationTest {
         return target.contains("9092");
     }
 
+    /** Block and line comments removed, so prose cannot satisfy a code check. */
+    private static String withoutComments(String source) {
+        return source
+            .replaceAll("(?s)/\\*.*?\\*/", "")
+            .replaceAll("//.*", "");
+    }
+
+    /**
+     * A service with no test yml has nowhere to put a module-wide pin, so every
+     * context-booting class must carry its own — and this is the assertion that
+     * says so.
+     *
+     * THE LIMITATION THIS CLOSES was recorded in v11.2: the test above asks
+     * whether a service pins the broker ANYWHERE, so one pinned class satisfies
+     * it for the whole module and a new class that forgets is invisible.
+     * order-service is the only service in that shape — thirteen classes each
+     * carrying the annotation, no test yml — because a value registered in
+     * @DynamicPropertySource cannot be overridden by a subclass and
+     * OutboxRelayTest must override it to reach its embedded broker.
+     *
+     * Verified live rather than assumed: removing the pin from OrderApiTest
+     * resolves bootstrap-servers to localhost:9092, the development broker.
+     * order's AbstractIntegrationTest now asserts the RESOLVED value per test,
+     * which catches any class extending it; this catches a future
+     * @SpringBootTest class that does not.
+     */
+    @Test
+    void aServiceWithNoTestYmlPinsTheBrokerInEveryContextBootingClass() throws IOException {
+        Map<String, String> offenders = new TreeMap<>();
+
+        for (Path service : kafkaServices()) {
+            if (Files.exists(service.resolve("src/test/resources/application.yml"))) {
+                continue;   // a module-wide pin is possible and the test above checks it
+            }
+            Path testJava = service.resolve("src/test/java");
+            if (!Files.isDirectory(testJava)) {
+                continue;
+            }
+            try (Stream<Path> sources = Files.walk(testJava)) {
+                for (Path f : sources.filter(p -> p.toString().endsWith(".java")).toList()) {
+                    // COMMENTS STRIPPED FIRST, and that is not a detail. The first
+                    // version of this scan read the raw source and flagged
+                    // order-service's GrpcChannelConfigTest, whose doc comment
+                    // MENTIONS @SpringBootTest while explaining why it deliberately
+                    // uses an ApplicationContextRunner instead — a context with no
+                    // Kafka in it at all. Matching prose is the standing hazard of a
+                    // source scan; CanonicalCodeExposureTest needed the same fix.
+                    String src = withoutComments(Files.readString(f));
+
+                    boolean bootsContext = src.contains("@SpringBootTest")
+                        || src.contains("extends AbstractIntegrationTest");
+                    if (!bootsContext) {
+                        continue;   // a plain unit test has no Environment to get wrong
+                    }
+                    boolean isBase = f.getFileName().toString().equals("AbstractIntegrationTest.java");
+                    if (!isBase && !src.contains("spring.kafka.bootstrap-servers")) {
+                        offenders.put(
+                            service.getFileName() + "/" + f.getFileName(),
+                            "boots a Spring context without pinning "
+                                + "spring.kafka.bootstrap-servers, and this service has no "
+                                + "test yml to pin it module-wide");
+                    }
+                }
+            }
+        }
+
+        assertThat(offenders)
+            .as("in a service with no test yml, a context-booting class that does not pin "
+                + "the broker resolves the main yml's default and talks to the development "
+                + "broker — see Change Log v11.2 for the run where that was measured")
+            .isEmpty();
+    }
+
     @Test
     void everyKafkaServicePinsItsTestsAwayFromTheDevelopmentBroker() throws IOException {
         Map<String, String> offenders = new TreeMap<>();

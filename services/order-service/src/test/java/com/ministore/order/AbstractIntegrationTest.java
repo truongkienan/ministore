@@ -85,6 +85,50 @@ public abstract class AbstractIntegrationTest {
 
     @Autowired
     protected JdbcTemplate jdbc;
+
+    @Autowired
+    private org.springframework.core.env.Environment environment;
+
+    /**
+     * That this test class pinned the broker — TASK-202 follow-up.
+     *
+     * order-service is the only service that pins
+     * spring.kafka.bootstrap-servers PER TEST CLASS rather than in a test yml,
+     * for the reason the @DynamicPropertySource comment below gives: a value
+     * registered there cannot be overridden by a subclass, and OutboxRelayTest
+     * must override it to reach its embedded broker. Thirteen classes carry the
+     * annotation and one wrong omission would be invisible.
+     *
+     * KafkaTestIsolationTest in common CANNOT catch that. It asks whether a
+     * service pins the broker ANYWHERE, so a single pinned class satisfies it
+     * for the whole module — the known limitation recorded in v11.2. This
+     * assertion closes it from the other end.
+     *
+     * ASSERTS THE RESOLVED VALUE, not the presence of an annotation, which is
+     * what makes it indifferent to how the pin arrives: @TestPropertySource,
+     * @DynamicPropertySource, or a test yml added later all satisfy it. And it
+     * still lets OutboxRelayTest through, because an embedded broker binds a
+     * random high port and is never 9092.
+     *
+     * The failure this prevents is not hypothetical. On 2026-11-09 two other
+     * services' suites were found talking to the development broker —
+     * customer-auth published FIVE REAL EVENTS into it and cart-service joined
+     * a production consumer group — because nothing asserted where their tests
+     * pointed. See Change Log v11.2.
+     */
+    @BeforeEach
+    void theBrokerMustNotBeTheDevelopmentOne() {
+        String brokers = environment.getProperty("spring.kafka.bootstrap-servers", "");
+
+        org.assertj.core.api.Assertions.assertThat(brokers)
+            .as("%s resolved spring.kafka.bootstrap-servers to '%s'. This class did "
+                    + "not pin it, so it fell back to the main application.yml and is "
+                    + "pointed at the DEVELOPMENT BROKER. Add the @TestPropertySource "
+                    + "entry the other classes in this module carry: "
+                    + "\"spring.kafka.bootstrap-servers=localhost:1\".",
+                getClass().getSimpleName(), brokers)
+            .doesNotContain("9092");
+    }
     /**
      * Generated per run rather than committed, because .gitignore excludes
      * *.pem: a committed test key would be invisible to git and absent in CI.
