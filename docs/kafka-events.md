@@ -400,6 +400,13 @@ blocks the partition behind a message that will never succeed.
 | 3. `{topic}.retry.30m` | Republished with a 30-minute delay, then retried |
 | 4. `{topic}.dlt` | Parked for human inspection |
 
+> **Stages 2 and 3 are not implemented, and these two names are not reachable.** Spring Kafka
+> names retry topics by index or by delay value, joining the suffix and the value with a
+> hard-coded hyphen, so `{topic}.retry.5m` cannot be produced. When these stages are built the
+> topics will be `{topic}.retry-300000` and `{topic}.retry-1800000` — the same delays, expressed
+> in milliseconds. See Change Log v11.5 for why the stages remain deferred and what building them
+> would cost. Stages 1 and 4 ARE implemented, in `common`'s `KafkaErrorHandlingAutoConfiguration`.
+
 Stages 2 and 3 are **non-blocking**: the failing message leaves the main partition so everything
 behind it continues. A blocking retry on a busy partition stalls every unrelated message queued
 behind it.
