@@ -122,7 +122,7 @@ phases arrive (TASK-016).
   `cart-service` (8097), `order-service` (8098).
 - Twelve Maven modules are active: the parent, `contracts`, `common`, and the nine services.
   Only `payment-service` and `notification-service` are still commented out in the parent pom.
-- 561 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
+- 563 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
   CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
@@ -137,7 +137,7 @@ phases arrive (TASK-016).
   in-cluster, blocks TASK-173). Resolved: Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.5. Read the recent entries before starting a task — several record
+- Change Log is at v11.6. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
