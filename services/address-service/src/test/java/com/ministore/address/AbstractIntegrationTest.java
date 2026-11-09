@@ -1,0 +1,116 @@
+package com.ministore.address;
+
+import com.redis.testcontainers.RedisContainer;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+// Boot 4 package. Boot 3 kept this in
+// org.springframework.boot.test.autoconfigure.web.servlet.
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.cache.CacheManager;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.util.Objects;
+
+/**
+ * address-service's FIRST test harness — TASK-057.
+ *
+ * This service had no src/test directory at all. It owns the administrative
+ * hierarchy that every address in the system validates against, and it had zero
+ * tests, which is how both of its cached endpoints came to return HTTP 500 on
+ * their second call without anyone noticing for three phases.
+ *
+ * The simplest harness in the project, because the endpoints are permitAll:
+ * no key pair, no token minting, none of the machinery catalog's and order's
+ * base classes need. Just Postgres, Redis and MockMvc.
+ *
+ * REDIS IS REAL, not spring.cache.type=none. The cache serialization path IS
+ * the thing under test here — a no-op cache manager would hide the
+ * LinkedHashMap defect exactly as the absence of tests did. catalog's base
+ * class records the same reasoning for the same reason.
+ *
+ * Containers start in a static initializer and are never stopped. @Container
+ * would stop them per class while Spring caches the application context across
+ * classes, leaving the second class pointed at a dead container — a defect this
+ * project has already hit once.
+ *
+ * NO @DynamicPropertySource. Everything the application needs comes from
+ * @ServiceConnection or the test application.yml, and TASK-201 recorded why the
+ * distinction matters: @DynamicPropertySource outranks a subclass's
+ * @TestPropertySource, so anything registered here would silently win over a
+ * test that tried to override it.
+ */
+/*
+ * @AutoConfigureMockMvc sits here rather than on each subclass, which is a
+ * small departure from the other services: catalog and customer-service repeat
+ * it per test class. Spring inherits test annotations from a superclass, so one
+ * declaration serves every subclass, and this base class is new enough to set
+ * the convention rather than copy it.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+public abstract class AbstractIntegrationTest {
+
+    @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+    @ServiceConnection
+    static final RedisContainer REDIS =
+        new RedisContainer(DockerImageName.parse("redis:8-alpine"));
+
+    static {
+        POSTGRES.start();
+        REDIS.start();
+    }
+
+    @Autowired
+    protected MockMvc mvc;
+
+    @Autowired
+    protected JdbcTemplate jdbc;
+
+    @Autowired
+    protected CacheManager caches;
+
+    /**
+     * Children before parents: wards references provinces, provinces references
+     * countries. V1 and V2 ship no data — TASK-053 has not run — so every row
+     * a test sees is one it inserted itself, which is the point. A test asserting
+     * "34 provinces exist" would be coupled to the real dataset and to today's
+     * politics; these tests seed what they need.
+     *
+     * THE CACHES ARE CLEARED TOO, and that is not tidiness. Spring caches the
+     * context across classes, so Redis outlives a test method; a stale
+     * address:provinces:VN from a previous test would make the next one assert
+     * against data that is no longer in Postgres — and worse, would make a
+     * cache-miss test silently pass as a hit.
+     */
+    @BeforeEach
+    void resetDatabaseAndCaches() {
+        jdbc.update("DELETE FROM wards");
+        jdbc.update("DELETE FROM provinces");
+        jdbc.update("DELETE FROM countries");
+
+        caches.getCacheNames()
+            .forEach(name -> Objects.requireNonNull(caches.getCache(name)).clear());
+    }
+
+    /** VN / Vietnam / +84 — real ISO 3166-1 alpha-2 and E.164 values. */
+    protected void seedCountry() {
+        jdbc.update("INSERT INTO countries (code, name, phone_code) VALUES ('VN', 'Viet Nam', '+84')");
+    }
+
+    protected void seedProvince(int code, String name) {
+        jdbc.update("INSERT INTO provinces (code, country_code, name, type) VALUES (?, 'VN', ?, 'Thanh pho')",
+            code, name);
+    }
+
+    protected void seedWard(int code, int provinceCode, String name) {
+        jdbc.update("INSERT INTO wards (code, province_code, name, type) VALUES (?, ?, ?, 'Phuong')",
+            code, provinceCode, name);
+    }
+}
