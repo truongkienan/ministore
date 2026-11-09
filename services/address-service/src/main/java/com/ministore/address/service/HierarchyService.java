@@ -69,16 +69,26 @@ public class HierarchyService {
     }
 
     /**
-     * Deliberately NOT @Cacheable, unlike the three list methods above.
+     * Deliberately NOT @Cacheable, unlike listProvinces and listWards above.
+     * listCountries is not cached either — two of the three list methods are.
      *
-     * Two reasons. service-communication.md describes this edge as "Addresses
-     * are written rarely. Not a hot path", and three primary-key lookups on
-     * immutable reference data cost almost nothing. More importantly,
-     * CacheConfig still uses GenericJacksonJsonRedisSerializer — the serializer
-     * TASK-067 had to replace in catalog because it writes no @class and every
-     * cache hit came back as a LinkedHashMap. That is invisible here only
-     * because the hierarchy tables are empty. Adding a fourth cache before that
-     * is settled would be building on a known crack.
+     * service-communication.md describes this edge as "Addresses are written
+     * rarely. Not a hot path", and three primary-key lookups on immutable
+     * reference data cost almost nothing.
+     *
+     * THIS REFUSAL IS WHAT KEPT CHECKOUT WORKING, and the reason is worth
+     * keeping. The original comment here declined to cache because
+     * CacheConfig's generic serializer wrote no @class, so every cache hit
+     * returned a LinkedHashMap — and called adding a cache "building on a
+     * known crack". That crack was real: TASK-057 probed a live service and
+     * found both cached endpoints returning HTTP 500 on their second call, for
+     * thirty days per poisoned key. resolveWard is what customer-service calls
+     * to validate every address, so had it been cached too, every second
+     * address save would have failed as well.
+     *
+     * TASK-057 fixed the serializer, so the crack is gone and caching this is
+     * now merely unnecessary rather than unsafe. Left uncached on the hot-path
+     * argument alone.
      *
      * Three separate 404s rather than one, so a caller learns which link of the
      * chain is wrong: a ward that does not exist is a different mistake from a
