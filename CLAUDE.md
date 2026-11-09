@@ -110,9 +110,10 @@ phases arrive (TASK-016).
 
 - **Phases 0–4 and 6–9 are complete.** Phase 10 (Payment, TASK-101–109) is next in plan
   order, but Q-007 blocks TASK-104 inside it.
-- **Phase 5 is NOT complete, despite Phases 6–9 being built on top of it.** Two tasks are
-  still open: TASK-053 (import the real Vietnam administrative dataset) and TASK-057 (the
-  Phase 5 test suite). **A development fixture stands in for TASK-053 at
+- **Phase 5 is NOT complete, despite Phases 6–9 being built on top of it.** One task is
+  still open: TASK-053, the real Vietnam administrative dataset import. Its Stage A
+  (canonical zero-padded codes) is done; Stages B and C are blocked on the published
+  CSVs. **A development fixture stands in for it at
   `infra/postgres/dev-seed/01-address-hierarchy-dev.sql`, and its four ward codes are
   INVENTED** — see Change Log v9.6. Do not treat those codes as real reference data.
 - Nine services run locally: `api-gateway` (8090), `customer-auth-service` (8091),
@@ -121,18 +122,23 @@ phases arrive (TASK-016).
   `cart-service` (8097), `order-service` (8098).
 - Twelve Maven modules are active: the parent, `contracts`, `common`, and the nine services.
   Only `payment-service` and `notification-service` are still commented out in the parent pom.
-- 536 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
+- 561 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
   CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
-- **A backlog exists beyond TASK-195: TASK-196–203.** TASK-196–201 are done. Still open:
-  **TASK-202** (extract the outbox trio into `common` — the next open backlog task), and
+- **A backlog exists beyond TASK-195: TASK-196–203.** TASK-196–202 are done. Still open:
   **stages 2 and 3 of TASK-203** (the `.retry.5m` / `.retry.30m` ladder), deferred with
-  reasons in Change Log v10.9.
+  reasons in Change Log v10.9. Two smaller items are recorded and unblocked: the duplicate
+  `NewTopic` declarations (`order-events` is declared by both inventory and order,
+  `order-events.dlt` by both inventory and cart) and order-service's broker pin, repeated
+  per test class — see v11.2 and v11.3.
 - **Open questions:** Q-007 (PayPal sandbox, blocks TASK-104) and Q-008 (datastores
   in-cluster, blocks TASK-173). Resolved: Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.2. Read the recent entries before starting a task — several record
-  defects and Spring Boot 4 behaviour that will otherwise catch you again.
+- Change Log is at v11.4. Read the recent entries before starting a task — several record
+  defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
+  version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
+  when it drifts, because this section went stale twice in one day and a session that
+  reads an old version skips the entries recording the newest defects.**
