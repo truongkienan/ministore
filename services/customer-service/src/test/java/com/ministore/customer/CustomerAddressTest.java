@@ -240,6 +240,23 @@ class CustomerAddressTest extends AbstractIntegrationTest {
             .andExpect(jsonPath("$.countryName").value("Viet Nam"));
     }
 
+    /**
+     * The codes come back in their CANONICAL form — TASK-053. Stored as the
+     * integers 101 and 1, they serialize zero-padded to the widths the General
+     * Statistics Office publishes: five digits for a ward, two for a province.
+     *
+     * .value("00101") rather than .value(101) is the whole assertion. A client
+     * that round-trips a bare 101 to a carrier or back to the GSO listing is
+     * asking about a code that does not exist, and the request above still
+     * sends 101 because Jackson coerces either form on the way in.
+     */
+    @Test
+    void theCodesAreReturnedZeroPaddedToTheirCanonicalWidth() throws Exception {
+        mvc.perform(create("Alice", true).with(asCustomer(customer)))
+            .andExpect(jsonPath("$.wardCode").value("00101"))
+            .andExpect(jsonPath("$.provinceCode").value("01"));
+    }
+
     // --- ownership ---
 
     /**
