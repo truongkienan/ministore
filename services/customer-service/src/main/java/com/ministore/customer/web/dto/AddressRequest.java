@@ -23,6 +23,13 @@ import jakarta.validation.constraints.Size;
  * No ward, province or country NAMES either. Those are the server's to resolve
  * from address-service — taking them from the client would let a caller store
  * "Ward 1, Hanoi" against a ward code in Da Nang.
+ *
+ * The codes stay Integer on the way IN while AddressResponse returns them as
+ * canonical zero-padded strings — TASK-053. That asymmetry is deliberate, not
+ * an oversight: Jackson coerces "00001" to 1, so a client may send either the
+ * canonical form it was given or a bare number, and both validate. Making the
+ * request a String would buy nothing and would mean rejecting "1" from a
+ * client that had round-tripped its own data.
  */
 public record AddressRequest(
 
