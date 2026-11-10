@@ -29,11 +29,38 @@ spring:
     resources:
       add-mappings: false
 
-# NO `kafka:` BLOCK, and its absence is deliberate rather than pending.
-# TASK-107 adds payment-events publishing; until then there is no producer to
-# configure. When it is added it goes HERE, under `spring:` — catalog-service had
-# this block nested under `management:` for three phases, where it bound to
-# absolutely nothing while looking correct (Change Log v11.1).
+  # UNDER `spring:`, NOT `management:` — TASK-103, and the indentation is the
+  # whole point. catalog-service had this exact block nested under `management:`
+  # for three phases, where `management.kafka.*` bound to absolutely nothing: the
+  # bootstrap address was ignored and the producer published with client defaults
+  # instead of the durability below. It looked correct until someone parsed the
+  # file (Change Log v11.1).
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+    consumer:
+      group-id: payment-service.order-events
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # The listener is @Transactional, so the offset must commit only after the
+      # transaction does. enable-auto-commit=false plus ack-mode=record is the
+      # pairing every other consumer in this project uses.
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+
+
+ministore:
+  outbox:
+    poll-interval-ms: ${PAYMENT_OUTBOX_POLL_MS:1000}
 
 management:
   endpoints:
