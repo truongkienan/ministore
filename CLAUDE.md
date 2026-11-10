@@ -108,20 +108,24 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **Phases 0–4 and 6–9 are complete.** Phase 10 (Payment, TASK-101–109) is next in plan
-  order, but Q-007 blocks TASK-104 inside it.
+- **Phases 0–4 and 6–9 are complete.** Phase 10 (Payment, TASK-101–109) is in progress:
+  TASK-101 is done. **Q-007 blocks TASK-104 and the PayPal chain behind it (105–108), NOT
+  the phase** — TASK-102 (payment schema) and TASK-103 (Cash on Delivery) depend only on
+  work already finished. Answer Q-007's CURRENCY half before TASK-102: it adds an amount
+  column, and VND having no minor unit would make `orders.total_amount`'s NUMERIC(19,4)
+  precedent wrong.
 - **Phase 5 is NOT complete, despite Phases 6–9 being built on top of it.** One task is
   still open: TASK-053, the real Vietnam administrative dataset import. Its Stage A
   (canonical zero-padded codes) is done; Stages B and C are blocked on the published
   CSVs. **A development fixture stands in for it at
   `infra/postgres/dev-seed/01-address-hierarchy-dev.sql`, and its four ward codes are
   INVENTED** — see Change Log v9.6. Do not treat those codes as real reference data.
-- Nine services run locally: `api-gateway` (8090), `customer-auth-service` (8091),
+- Ten services run locally: `api-gateway` (8090), `customer-auth-service` (8091),
   `internal-identity-service` (8092), `address-service` (8093), `catalog-service` (8094,
   gRPC 9094), `inventory-service` (8095, gRPC 9095), `customer-service` (8096),
-  `cart-service` (8097), `order-service` (8098).
-- Twelve Maven modules are active: the parent, `contracts`, `common`, and the nine services.
-  Only `payment-service` and `notification-service` are still commented out in the parent pom.
+  `cart-service` (8097), `order-service` (8098), `payment-service` (8099).
+- Thirteen Maven modules are active: the parent, `contracts`, `common`, and the ten services.
+  Only `notification-service` is still commented out in the parent pom.
 - 564 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
   CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
@@ -129,15 +133,20 @@ phases arrive (TASK-016).
   directly to `main`.
 - **A backlog exists beyond TASK-195: TASK-196–203.** TASK-196–202 are done. Still open:
   **stages 2 and 3 of TASK-203** (the `.retry.5m` / `.retry.30m` ladder), deferred with
-  reasons in Change Log v10.9. Two smaller items are recorded and unblocked: the duplicate
-  `NewTopic` declarations (`order-events` is declared by both inventory and order,
-  `order-events.dlt` by both inventory and cart) and order-service's broker pin, repeated
-  per test class — see v11.2 and v11.3.
+  reasons in Change Log v10.9 and **re-affirmed in v11.5, which corrects them** — the
+  stated blocker was wrong, and the real cost is that Spring's retry-topic machinery would
+  supersede the stage 1+4 error handler. The documented topic names are also unreachable;
+  see the note beside the ladder table in `docs/kafka-events.md`.
+- The two smaller items that were open here are **both resolved, and both by an assertion
+  rather than a change**: the duplicate `NewTopic` declarations are CORRECT and removing
+  them would have broken startup (v11.6 — `auto.create.topics.enable=false` and
+  order-service starts ninth), and order-service's per-class broker pin is now asserted on
+  the resolved value (v11.7).
 - **Open questions:** Q-007 (PayPal sandbox, blocks TASK-104) and Q-008 (datastores
   in-cluster, blocks TASK-173). Resolved: Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.7. Read the recent entries before starting a task — several record
+- Change Log is at v11.9. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
