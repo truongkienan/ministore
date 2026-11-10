@@ -113,11 +113,18 @@ phases arrive (TASK-016).
   UNBLOCKED TASK IN THIS PHASE** — 104 through 108 chain behind Q-007's PayPal
   credentials. **Phase 13 (Angular Dashboard, TASK-134–146) is entirely unblocked:**
   it depends on Phases 4, 6, 7 and 9, all complete, and is the only substantial body
-  of work needing no decision. **Q-007 blocks TASK-104 and the PayPal chain behind it (105–108), NOT
-  the phase** — TASK-102 (payment schema) and TASK-103 (Cash on Delivery) depend only on
-  work already finished. Answer Q-007's CURRENCY half before TASK-102: it adds an amount
-  column, and VND having no minor unit would make `orders.total_amount`'s NUMERIC(19,4)
-  precedent wrong.
+  of work needing no decision. TASK-134 is also done — see v11.12 — which leaves TASK-135
+  as Phase 13's next step, **blocked on one decision: the template is Bootstrap 4.5.3 and
+  jQuery-dependent**, and whether the Angular app takes a jQuery dependency has to be
+  settled before the app is scaffolded.
+- **Q-007's CURRENCY HALF IS ALREADY ANSWERED, by TASK-196** — `docs/README.md` line 87 says
+  so, and `architecture.md` records the design: currency is a per-variant ISO 4217 attribute,
+  a cart adopts its first item's and refuses mixed, and `orders.currency` /
+  `payments.currency` inherit from the cart. There is NO single store currency to choose.
+  What remains of Q-007 is the sandbox credentials, plus confirming which currencies that
+  PayPal account will actually settle — `docs/README.md` line 89 already flags the latter.
+  An earlier version of this section said to answer the currency question before TASK-102;
+  that was wrong and TASK-102 shipped without it.
 - **Phase 5 is NOT complete, despite Phases 6–9 being built on top of it.** One task is
   still open: TASK-053, the real Vietnam administrative dataset import. Its Stage A
   (canonical zero-padded codes) is done; Stages B and C are blocked on the published
@@ -150,7 +157,7 @@ phases arrive (TASK-016).
   in-cluster, blocks TASK-173). Resolved: Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.11. Read the recent entries before starting a task — several record
+- Change Log is at v11.12. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
