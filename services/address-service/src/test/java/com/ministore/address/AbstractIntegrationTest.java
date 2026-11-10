@@ -8,13 +8,15 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 // Boot 4 package. Boot 3 kept this in
 // org.springframework.boot.test.autoconfigure.web.servlet.
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import com.ministore.address.config.CacheConfig;
+import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-import java.util.Objects;
+import java.util.List;
 
 /**
  * address-service's FIRST test harness — TASK-057.
@@ -88,6 +90,17 @@ public abstract class AbstractIntegrationTest {
      * address:provinces:VN from a previous test would make the next one assert
      * against data that is no longer in Postgres — and worse, would make a
      * cache-miss test silently pass as a hit.
+     *
+     * CLEARED BY NAME, not by iterating getCacheNames(), and that change fixed a
+     * FLAKY FAILURE. The first version iterated the manager's known names, which
+     * are populated as caches are first used — so a reset running before a cache
+     * had ever been touched silently cleared nothing. It passed in isolation and
+     * failed once inside a full thirteen-module reactor, with
+     * CanonicalCodeTest reading a stale ward list: expected 900101, got 00101.
+     * Naming the two caches from CacheConfig removes the dependency on what the
+     * manager happens to know yet, and the assertion below fails loudly if a
+     * third cache is added and not reset here rather than letting the next flake
+     * find it.
      */
     @BeforeEach
     void resetDatabaseAndCaches() {
@@ -95,8 +108,20 @@ public abstract class AbstractIntegrationTest {
         jdbc.update("DELETE FROM provinces");
         jdbc.update("DELETE FROM countries");
 
-        caches.getCacheNames()
-            .forEach(name -> Objects.requireNonNull(caches.getCache(name)).clear());
+        for (String name : List.of(CacheConfig.PROVINCES, CacheConfig.WARDS)) {
+            Cache cache = caches.getCache(name);
+            org.assertj.core.api.Assertions.assertThat(cache)
+                .as("cache '%s' is declared in CacheConfig but the manager does not "
+                    + "know it, so this reset would clear nothing", name)
+                .isNotNull();
+            cache.clear();
+        }
+
+        org.assertj.core.api.Assertions.assertThat(caches.getCacheNames())
+            .as("every cache CacheConfig declares must be reset here; an unreset "
+                + "cache leaks state between tests and the symptom is a flake, not "
+                + "a failure")
+            .containsExactlyInAnyOrder(CacheConfig.PROVINCES, CacheConfig.WARDS);
     }
 
     /** VN / Vietnam / +84 — real ISO 3166-1 alpha-2 and E.164 values. */
