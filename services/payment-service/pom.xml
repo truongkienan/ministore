@@ -67,6 +67,38 @@
       <artifactId>flyway-database-postgresql</artifactId>
       <scope>runtime</scope>
     </dependency>
+
+    <!--
+      TASK-102 brings the tests, which is why these arrive now rather than with
+      the skeleton in TASK-101. That ordering was deliberate: address-service
+      carried spring-boot-starter-test with no src/test for three phases and the
+      result was a live HTTP 500 nobody saw (TASK-057, Change Log v11.4).
+
+      No Redis container: this service caches nothing. No webmvc-test either —
+      these tests assert database constraints through JdbcTemplate, not HTTP, so
+      there is no MockMvc to configure. Both get added if and when something
+      needs them.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
