@@ -109,7 +109,11 @@ phases arrive (TASK-016).
 ## Current status (update as it changes)
 
 - **Phases 0–4 and 6–9 are complete.** Phase 10 (Payment, TASK-101–109) is in progress:
-  TASK-101 and TASK-102 are done; TASK-103 (Cash on Delivery) is next and needs nothing from anyone. **Q-007 blocks TASK-104 and the PayPal chain behind it (105–108), NOT
+  TASK-101, TASK-102 and TASK-103 (Cash on Delivery) are done. **TASK-103 WAS THE LAST
+  UNBLOCKED TASK IN THIS PHASE** — 104 through 108 chain behind Q-007's PayPal
+  credentials. **Phase 13 (Angular Dashboard, TASK-134–146) is entirely unblocked:**
+  it depends on Phases 4, 6, 7 and 9, all complete, and is the only substantial body
+  of work needing no decision. **Q-007 blocks TASK-104 and the PayPal chain behind it (105–108), NOT
   the phase** — TASK-102 (payment schema) and TASK-103 (Cash on Delivery) depend only on
   work already finished. Answer Q-007's CURRENCY half before TASK-102: it adds an amount
   column, and VND having no minor unit would make `orders.total_amount`'s NUMERIC(19,4)
@@ -126,7 +130,7 @@ phases arrive (TASK-016).
   `cart-service` (8097), `order-service` (8098), `payment-service` (8099).
 - Thirteen Maven modules are active: the parent, `contracts`, `common`, and the ten services.
   Only `notification-service` is still commented out in the parent pom.
-- 575 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
+- 585 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
   CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
@@ -146,7 +150,7 @@ phases arrive (TASK-016).
   in-cluster, blocks TASK-173). Resolved: Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.10. Read the recent entries before starting a task — several record
+- Change Log is at v11.11. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
