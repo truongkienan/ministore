@@ -19,6 +19,7 @@ SERVICES=(
   "customer:8096:services/customer-service"
     "cart:8097:services/cart-service"
       "order:8098:services/order-service"
+  "payment:8099:services/payment-service"
 )
 
 # Waits for the socket to actually be released rather than assuming a fixed

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.ministore</groupId>
+    <artifactId>ministore-parent</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>payment-service</artifactId>
+  <name>MiniStore Payment Service</name>
+  <description>Payments for an order. COD and PayPal. Owns no order data.</description>
+
+  <!--
+    DELIBERATELY MINIMAL - TASK-101, whose expected result is only "service
+    starts and reports healthy".
+
+    No Kafka: TASK-107 adds payment-events publishing, and a starter here now
+    would mean a KafkaAdmin with nothing to declare and a consumer with nothing
+    to consume.
+
+    No RestClient: TASK-105 calls PayPal and will add
+    spring-boot-starter-restclient then, the same way order-service did in
+    TASK-091. Adding it before there is a call to make would put it on the
+    classpath to serve nothing.
+
+    No test dependencies: TASK-109 is the Phase 10 test suite. address-service
+    carried spring-boot-starter-test with no src/test for three phases and the
+    result was a live HTTP 500 nobody saw (TASK-057, Change Log v11.4), so the
+    starter arrives with the tests rather than ahead of them.
+  -->
+  <dependencies>
+    <dependency>
+      <groupId>com.ministore</groupId>
+      <artifactId>common</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+
+    <!--
+      Flyway with no migrations yet. TASK-102 adds V1__; until then
+      failOnMissingLocations defaults to false, so an empty classpath location
+      warns rather than fails. The starter is here now because the schema task
+      is next and the alternative is a second pom change for one dependency.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>
