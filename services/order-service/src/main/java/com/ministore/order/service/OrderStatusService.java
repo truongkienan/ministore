@@ -6,13 +6,18 @@ import com.ministore.order.domain.Order;
 import com.ministore.order.domain.OrderStatus;
 import com.ministore.order.domain.OrderStatusHistory;
 import com.ministore.order.domain.OrderTransition;
+import com.ministore.order.domain.OutboxAggregate;
 import com.ministore.order.domain.TrackingActor;
+import com.ministore.order.event.OrderDeliveredPayload;
+import com.ministore.common.outbox.OutboxEvent;
+import com.ministore.common.outbox.OutboxEventRepository;
 import com.ministore.order.repository.OrderRepository;
 import com.ministore.order.repository.OrderStatusHistoryRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.StringJoiner;
 import java.util.UUID;
@@ -35,16 +40,25 @@ public class OrderStatusService {
 
     private static final Logger log = LoggerFactory.getLogger(OrderStatusService.class);
 
+    /** `OrderDelivered` on order-events, per kafka-events.md — TASK-103. */
+    public static final String ORDER_DELIVERED = "OrderDelivered";
+
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository history;
     private final AuditWriter audit;
+    private final OutboxEventRepository outbox;
+    private final ObjectMapper objectMapper;
 
     public OrderStatusService(OrderRepository orders,
                               OrderStatusHistoryRepository history,
-                              AuditWriter audit) {
+                              AuditWriter audit,
+                              OutboxEventRepository outbox,
+                              ObjectMapper objectMapper) {
         this.orders = orders;
         this.history = history;
         this.audit = audit;
+        this.outbox = outbox;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -118,6 +132,23 @@ public class OrderStatusService {
         if (TrackingActor.from(changedBy) == TrackingActor.STAFF) {
             audit.orderStatusChanged(orderId, order.getOrderNumber(),
                 from.name(), to.name(), reason, internalNote);
+        }
+
+        // OrderDelivered on order-events, in the SAME transaction as the status
+        // change and the history row — TASK-103. payment-service consumes it to
+        // capture a COD payment, so if this row could commit without the
+        // transition (or the reverse) a delivered order could be charged twice
+        // or never. The outbox is what makes that impossible.
+        //
+        // Only DELIVERED. OrderShipped is specified in kafka-events.md and
+        // remains unimplemented because nothing consumes it yet; publishing it
+        // here would be scope TASK-103 did not ask for.
+        if (to == OrderStatus.DELIVERED) {
+            outbox.save(new OutboxEvent(
+                OutboxAggregate.ORDER.name(),
+                orderId,
+                ORDER_DELIVERED,
+                objectMapper.writeValueAsString(OrderDeliveredPayload.of(order))));
         }
 
         log.info("Order {} moved {} → {} by {}", order.getOrderNumber(), from, to, changedBy);

@@ -69,6 +69,24 @@
     </dependency>
 
     <!--
+      DECLARED HERE, not inherited from common — TASK-103. common declares
+      spring-kafka as <optional>true</optional> precisely so it is NOT
+      transitive: four of the eleven services have no Kafka at all and should
+      not get it merely by depending on common (TASK-203). A service that needs
+      it says so, which is why this arrives with the first consumer rather than
+      with the skeleton.
+
+      starter-kafka, not bare spring-kafka: Boot's starter brings the
+      auto-configuration that creates the KafkaTemplate and the listener
+      container factory, and KafkaErrorHandlingAutoConfiguration in common is
+      ordered afterName that very class.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka</artifactId>
+    </dependency>
+
+    <!--
       TASK-102 brings the tests, which is why these arrive now rather than with
       the skeleton in TASK-101. That ordering was deliberate: address-service
       carried spring-boot-starter-test with no src/test for three phases and the

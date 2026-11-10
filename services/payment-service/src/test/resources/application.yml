@@ -28,11 +28,41 @@ spring:
     resources:
       add-mappings: false
 
-# No spring.kafka block, and none is needed: this service has no producer, no
-# consumer and no relay until TASK-107. KafkaTestIsolationTest in common only
-# requires a broker pin from a service whose MAIN yml declares spring.kafka, so
-# it correctly skips this one — and will start requiring it the moment TASK-107
-# adds that block.
+  # KAFKA MUST NOT REACH A REAL BROKER FROM A TEST — TASK-103 added the main
+  # yml's kafka block, so this guard is now REQUIRED rather than optional:
+  # KafkaTestIsolationTest in common demands a broker pin from any service whose
+  # main yml declares spring.kafka, and it was skipping this service only
+  # because there was nothing to pin.
+  #
+  # Port 1 so an accidental send fails instantly rather than reaching the broker
+  # running in Docker. That is not hypothetical — Change Log v11.2 records
+  # customer-auth-service's tests publishing FIVE REAL EVENTS into the
+  # development broker, and cart-service's joining a production consumer group,
+  # because nothing asserted where their tests pointed.
+  #
+  # listener.auto-startup: false stops the container ever starting.
+  # OrderEventListener is invoked DIRECTLY with a crafted envelope by the tests,
+  # which is how cart-service tests its equivalent — no broker needed, and no
+  # thirty-second KafkaAdmin timeout.
+  #
+  # admin.auto-create: false matters for build time. KafkaConfig declares two
+  # NewTopic beans, and KafkaAdmin would otherwise try to create them at startup
+  # and block until it gave up.
+  kafka:
+    bootstrap-servers: localhost:1
+    listener:
+      auto-startup: false
+    admin:
+      auto-create: false
+
+ministore:
+  outbox:
+    # The relay is @ConditionalOnProperty(matchIfMissing = true), so it runs
+    # unless something explicitly says otherwise. Off by default here: a relay
+    # running under every test would try to publish rows the tests wrote, and
+    # Change Log v11.2 records exactly that going unnoticed in another service.
+    relay:
+      enabled: false
 
 logging:
   level:

@@ -80,9 +80,23 @@ public final class OrderTransition {
         // would make the two indistinguishable in order_status_history.
         ALLOWED.put(OrderStatus.SHIPPED, EnumSet.of(OrderStatus.DELIVERED));
 
-        // Terminal. A delivered order is finished; refunds for delivered goods
-        // are the out-of-scope return process, not a status change.
-        ALLOWED.put(OrderStatus.DELIVERED, EnumSet.noneOf(OrderStatus.class));
+        // DELIVERED → PAID, which makes this NO LONGER TERMINAL — TASK-103, and
+        // it inverts the reasoning recorded at the top of this file.
+        //
+        // That reasoning was "payment settling is what CAUSES confirmation", so
+        // PAID precedes CONFIRMED. Cash on Delivery reverses the premise: the
+        // goods arrive before the money, and payment_methods.requires_online_capture
+        // is false precisely because a human collects it at the door. A COD order
+        // therefore runs PENDING → CONFIRMED → PROCESSING → SHIPPED → DELIVERED
+        // and only then settles, which is TASK-103's expected result verbatim:
+        // "reaches CONFIRMED without an online payment and reaches PAID on
+        // delivery confirmation."
+        //
+        // Still no CANCELLED and still no REFUNDED from here. Returns remain the
+        // out-of-scope business process distributed-transactions.md describes;
+        // the single addition is the money arriving for goods already handed
+        // over. PAID is terminal in turn, so the chain cannot continue past it.
+        ALLOWED.put(OrderStatus.DELIVERED, EnumSet.of(OrderStatus.PAID));
 
         // Money that was captured and has been returned. The only route to
         // REFUNDED: an order must be cancelled before it can be refunded, so the

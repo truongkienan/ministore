@@ -385,6 +385,27 @@ public class CheckoutSaga {
             return;
         }
 
+        // THE MIRROR OF THE CHECK ABOVE, and it exists because TASK-103 made
+        // DELIVERED → PAID legal.
+        //
+        // Confirm from PAID only when the method requires online capture;
+        // confirm from PENDING only when it does not. A COD order reaches
+        // CONFIRMED from PENDING with nothing captured, then runs to DELIVERED,
+        // and only then settles — so a COD order that is PAID has already been
+        // delivered, and confirming it would walk it BACKWARDS from PAID to
+        // CONFIRMED and write a history row saying so.
+        //
+        // The status guard above cannot catch this: it asks what the order is
+        // now, and "PAID" is legitimate for both a prepaid order awaiting
+        // confirmation and a COD order that has already been handed over. The
+        // payment method is what distinguishes them.
+        if (!order.getPaymentMethod().requiresOnlineCapture() && status == OrderStatus.PAID) {
+            log.info("Order {} is a settled {} order; it was confirmed before delivery "
+                    + "and will not be confirmed again",
+                order.getOrderNumber(), order.getPaymentMethod());
+            return;
+        }
+
         log.info("Order {} is ready to confirm: {} line(s) reserved, {}",
             order.getOrderNumber(), expected,
             order.getPaymentMethod().requiresOnlineCapture() ? "payment captured"

@@ -2,7 +2,11 @@ package com.ministore.payment;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+// Boot 4 package, NOT the Boot 3 org.springframework.boot.autoconfigure.domain
+// one that most examples still show — it ships in spring-boot-persistence.
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 /**
  * The tenth service, and the first of the two that had been commented out in the
@@ -14,15 +18,23 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
  * needed no infrastructure work, only the module and three environment
  * variables.
  *
- * No @EntityScan or @EnableJpaRepositories here, unlike the four services
- * TASK-202 touched. Those only need them because they share common.outbox, and
- * this service has no outbox yet — TASK-107 is what would add one. Declaring
- * either annotation now would REPLACE Boot's default scan for the sake of
- * nothing, and the failure mode is "Not a managed type" against a class that
- * never moved (Change Log v11.3).
+ * @EntityScan AND @EnableJpaRepositories ARRIVED WITH TASK-103, which gave this
+ * service an outbox earlier than TASK-101 predicted. TASK-101's comment here
+ * said they were unnecessary "because this service has no outbox yet — TASK-107
+ * is what would add one"; Cash on Delivery needed one first, to publish
+ * PaymentSucceeded in the same transaction as the capture.
+ *
+ * BOTH PACKAGES MUST BE LISTED IN EACH. Declaring either annotation REPLACES
+ * Boot's default scan rather than adding to it, so naming only the common
+ * package would drop every entity and repository this service owns — and the
+ * failure reads "Not a managed type" for a class that never moved, which points
+ * nowhere near this annotation. Change Log v11.3 records it being verified that
+ * way in catalog.
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan
+@EntityScan({"com.ministore.payment", "com.ministore.common.outbox"})
+@EnableJpaRepositories({"com.ministore.payment", "com.ministore.common.outbox"})
 public class PaymentApplication {
 
     public static void main(String[] args) {

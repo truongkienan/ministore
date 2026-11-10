@@ -248,11 +248,38 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
         assertThat(statusOf(orderId)).isEqualTo("REFUNDED");
     }
 
+    /**
+     * REFUNDED alone, because TASK-103 made DELIVERED non-terminal.
+     *
+     * This test asserted both until Cash on Delivery needed a delivered order
+     * to settle. The reasoning it encoded — "a delivered order is finished" —
+     * held only while every payment was captured before fulfilment.
+     */
     @ParameterizedTest
-    @EnumSource(value = OrderStatus.class, names = {"DELIVERED", "REFUNDED"})
+    @EnumSource(value = OrderStatus.class, names = {"REFUNDED"})
     void terminalStatusesAcceptNothing(OrderStatus terminal) {
         assertThat(OrderTransition.isTerminal(terminal)).isTrue();
         assertThat(OrderTransition.allowedFrom(terminal)).isEmpty();
+    }
+
+    /**
+     * DELIVERED accepts PAID and nothing else — TASK-103.
+     *
+     * The single exception to "a delivered order is finished", and it exists
+     * because Cash on Delivery inverts the premise the rest of this machine was
+     * built on: the goods arrive before the money, so a COD order reaches
+     * CONFIRMED with nothing captured and settles at the door.
+     *
+     * Asserting the set rather than just the one transition is the point. It is
+     * what stops CANCELLED or REFUNDED being added here later — returns remain
+     * the out-of-scope business process, and a refund still requires a
+     * cancellation first so the history records why the money went back.
+     */
+    @Test
+    void deliveredAcceptsOnlyPaid() {
+        assertThat(OrderTransition.isTerminal(OrderStatus.DELIVERED)).isFalse();
+        assertThat(OrderTransition.allowedFrom(OrderStatus.DELIVERED))
+            .containsExactly(OrderStatus.PAID);
     }
 
     /** The 409's message carries the table, so a caller is not sent to the source. */
@@ -268,14 +295,35 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
             .hasMessageContaining("CANCELLED");
     }
 
+    /**
+     * REFUNDED rather than DELIVERED, which this used before TASK-103 made
+     * DELIVERED non-terminal. The test is about the WORDING of a refusal from a
+     * status with no onward transitions, and REFUNDED is now the only such
+     * status besides it.
+     */
     @Test
     void aTerminalRefusalSaysSoRatherThanListingNothing() {
-        UUID orderId = insertOrder(OrderStatus.DELIVERED);
+        UUID orderId = insertOrder(OrderStatus.REFUNDED);
 
         assertThatThrownBy(() ->
             statuses.transition(orderId, OrderStatus.PROCESSING, "no", null, "SYSTEM"))
             .isInstanceOf(ConflictException.class)
             .hasMessageContaining("final");
+    }
+
+    /**
+     * And a refusal from DELIVERED now names PAID, because that is what would
+     * work — the COD settlement TASK-103 added. Before it, this refusal said
+     * "final".
+     */
+    @Test
+    void aRefusalFromDeliveredNamesPaidAsTheOnlyAlternative() {
+        UUID orderId = insertOrder(OrderStatus.DELIVERED);
+
+        assertThatThrownBy(() ->
+            statuses.transition(orderId, OrderStatus.PROCESSING, "no", null, "SYSTEM"))
+            .isInstanceOf(ConflictException.class)
+            .hasMessageContaining("PAID");
     }
 
     @Test
