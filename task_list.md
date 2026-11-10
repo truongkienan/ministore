@@ -1490,6 +1490,11 @@ guessing would mean building a structure that later has to be torn out.
   - Why it matters: self-managing stateful systems in Kubernetes is substantially harder than running the stateless services.
   - Recommendation: in-cluster StatefulSets for a learning deployment; managed services for anything production-facing.
 
+- **Q-009 — jQuery and Bootstrap 4 in the Angular dashboard (blocks TASK-135)**
+  - Question: does the Angular dashboard take a jQuery + Bootstrap 4 dependency to reuse the SB Admin template's behaviour, or drop both and re-implement it?
+  - Why it matters: raised by TASK-134's inventory — see Change Log v11.12. The template is **Bootstrap 4.5.3 and jQuery-dependent throughout**: `jquery-3.5.1.slim.min.js` loads on every page, Bootstrap 4's JS bundle requires it, `src/js/scripts.js` is an IIFE taking `jQuery`, and `tables.html` uses **jQuery DataTables 1.10.20** — the pattern behind FOUR of the seven planned routes. Bootstrap 4.5.3 is end-of-life, and jQuery inside Angular means manual DOM manipulation competing with change detection. The answer decides what TASK-135 scaffolds, and it is far cheaper to decide before the app exists than after four list routes are built on it. Note the SCSS half is already settled and is NOT at stake here: TASK-134 chose to compile `src/scss` (which imports Bootstrap 4's own SCSS), so Bootstrap's STYLES are in either way — this question is only about its JavaScript and jQuery.
+  - Recommendation: drop jQuery and Bootstrap 4's JS, keep the compiled SCSS. The only behaviour the template actually ships is a ~15-line sidenav toggle that rewrites trivially as Angular state. DataTables is the real cost, and the honest trade is that Angular Material's table — or a plain component — replaces sorting, filtering and pagination that DataTables gives for free. Four list routes is enough repetition to justify building that once properly rather than inheriting an EOL jQuery plugin into a new application.
+
 Additional non-blocking inputs worth confirming early: target currency and locale, whether the store
 ships internationally or only within one country, and whether email delivery must work for real or a
 local mail catcher is sufficient.

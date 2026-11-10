@@ -55,7 +55,7 @@ failure of the task regardless of how good the output was.
 | File | Role |
 |---|---|
 | `implementation_plan.md` | Requirements brief + Phases 0-20. Append-only. |
-| `task_list.md` | TASK-001 - TASK-195 plus a TASK-196 - TASK-203 backlog, Open Questions Q-001 - Q-008, Change Log. Append-only. |
+| `task_list.md` | TASK-001 - TASK-195 plus a TASK-196 - TASK-203 backlog, Open Questions Q-001 - Q-009, Change Log. Append-only. |
 | `docs/architecture.md` | Service decomposition, recorded decisions, open items. TASK-002 + TASK-005. |
 | `docs/database-design.md` | Ownership map, conventions, per-service schema and ERDs. TASK-005 + TASK-006 + TASK-007. |
 | `docs/service-communication.md` | REST/gRPC/Kafka matrix with a justification per edge. TASK-004. |
@@ -111,12 +111,12 @@ phases arrive (TASK-016).
 - **Phases 0–4 and 6–9 are complete.** Phase 10 (Payment, TASK-101–109) is in progress:
   TASK-101, TASK-102 and TASK-103 (Cash on Delivery) are done. **TASK-103 WAS THE LAST
   UNBLOCKED TASK IN THIS PHASE** — 104 through 108 chain behind Q-007's PayPal
-  credentials. **Phase 13 (Angular Dashboard, TASK-134–146) is entirely unblocked:**
-  it depends on Phases 4, 6, 7 and 9, all complete, and is the only substantial body
-  of work needing no decision. TASK-134 is also done — see v11.12 — which leaves TASK-135
-  as Phase 13's next step, **blocked on one decision: the template is Bootstrap 4.5.3 and
-  jQuery-dependent**, and whether the Angular app takes a jQuery dependency has to be
-  settled before the app is scaffolded.
+  credentials. **Phase 13 (Angular Dashboard, TASK-134–146) is the frontier:** it depends
+  on Phases 4, 6, 7 and 9, all complete. TASK-134 is done — see v11.12 — and **TASK-135 is
+  next but blocked on Q-009**, because the SB Admin template is Bootstrap 4.5.3 and
+  jQuery-dependent and that decides what the Angular app is scaffolded with. So no phase
+  is currently startable without a decision from you: Q-007 gates Phase 10, Q-009 gates
+  Phase 13, and TASK-053's remaining stages need the published CSVs.
 - **Q-007's CURRENCY HALF IS ALREADY ANSWERED, by TASK-196** — `docs/README.md` line 87 says
   so, and `architecture.md` records the design: currency is a per-variant ISO 4217 attribute,
   a cart adopts its first item's and refuses mixed, and `orders.currency` /
@@ -153,8 +153,9 @@ phases arrive (TASK-016).
   them would have broken startup (v11.6 — `auto.create.topics.enable=false` and
   order-service starts ninth), and order-service's per-class broker pin is now asserted on
   the resolved value (v11.7).
-- **Open questions:** Q-007 (PayPal sandbox, blocks TASK-104) and Q-008 (datastores
-  in-cluster, blocks TASK-173). Resolved: Q-001 (reviews in catalog-service), Q-002 (no
+- **Open questions:** Q-007 (PayPal sandbox, blocks TASK-104), Q-008 (datastores
+  in-cluster, blocks TASK-173) and **Q-009 (jQuery + Bootstrap 4 in the Angular
+  dashboard, blocks TASK-135)** — raised by TASK-134, see v11.12. Resolved: Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
 - Change Log is at v11.12. Read the recent entries before starting a task — several record
