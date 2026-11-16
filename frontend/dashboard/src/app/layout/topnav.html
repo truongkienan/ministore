@@ -1,0 +1,54 @@
+<!--
+  `show` on .dropdown-menu is Bootstrap 4's own visibility class, applied here
+  by Angular rather than by Bootstrap's JavaScript. Using the framework's class
+  rather than a custom one means the menu inherits the template's styling and
+  positioning exactly, which is what Q-009 kept the stylesheet for.
+
+  (document:click) closes the menu on an outside click, and the trigger stops
+  propagation so its own click does not immediately reopen-then-close.
+-->
+<nav class="sb-topnav navbar navbar-expand navbar-dark bg-dark" (document:click)="closeUserMenu()">
+  <a class="navbar-brand" routerLink="/">MiniStore</a>
+
+  <button
+    class="btn btn-link btn-sm order-1 order-lg-0"
+    id="sidebarToggle"
+    type="button"
+    aria-label="Toggle navigation"
+    (click)="toggleSidenav.emit()"
+  >
+    <i class="fas fa-bars"></i>
+  </button>
+
+  <form class="d-none d-md-inline-block form-inline ml-auto mr-0 mr-md-3 my-2 my-md-0">
+    <div class="input-group">
+      <input class="form-control" type="text" placeholder="Search for..." aria-label="Search" />
+      <div class="input-group-append">
+        <button class="btn btn-primary" type="button"><i class="fas fa-search"></i></button>
+      </div>
+    </div>
+  </form>
+
+  <ul class="navbar-nav ml-auto ml-md-0">
+    <li class="nav-item dropdown">
+      <a
+        class="nav-link dropdown-toggle"
+        href="#"
+        role="button"
+        [attr.aria-expanded]="userMenuOpen()"
+        (click)="$event.preventDefault(); $event.stopPropagation(); toggleUserMenu()"
+      >
+        <i class="fas fa-user fa-fw"></i>
+      </a>
+
+      @if (userMenuOpen()) {
+        <div class="dropdown-menu dropdown-menu-right show">
+          <!-- TASK-138 wires sign-out to internal authentication. -->
+          <a class="dropdown-item" href="#">Settings</a>
+          <div class="dropdown-divider"></div>
+          <a class="dropdown-item" href="#">Sign out</a>
+        </div>
+      }
+    </li>
+  </ul>
+</nav>

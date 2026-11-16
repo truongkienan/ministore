@@ -116,7 +116,11 @@ phases arrive (TASK-016).
   **Q-009 is resolved: no jQuery, no Bootstrap JS, compiled SCSS only.** The Angular app
   exists at `frontend/dashboard` (Angular 22.2.0, port 4201) with the SB Admin template
   integrated — Bootstrap 4.5.3 and Font Awesome 5.15.4 as npm dependencies, compiled
-  SCSS, no JavaScript from either. **TASK-137 is next and needs no decision.** Q-007 still gates Phase 10 and TASK-053's remaining stages still
+  SCSS, no JavaScript from either. **TASK-137 is done too — see v11.15 — so the layout
+  shell, the permission-filtered navigation and the seven routes all exist. TASK-138 is
+  next, and it deletes `frontend/dashboard/src/app/core/placeholder-permissions.ts`** —
+  a hard-coded permission set standing in until there is a login, with no decision
+  pending. Q-007 still gates Phase 10 and TASK-053's remaining stages still
   need the published CSVs.
 - **Q-007's CURRENCY HALF IS ALREADY ANSWERED, by TASK-196** — `docs/README.md` line 87 says
   so, and `architecture.md` records the design: currency is a per-variant ISO 4217 attribute,
@@ -159,7 +163,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.14. Read the recent entries before starting a task — several record
+- Change Log is at v11.15. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

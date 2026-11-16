@@ -1,126 +1,31 @@
 <!--
-  The SB Admin shell, ported from the template — TASK-136.
+  The shell, reduced to composition — TASK-137. TASK-136 put the whole SB Admin
+  layout here as static markup; the sidenav, topnav and footer are now
+  components, and what remains is the structure that holds them.
 
-  "The shell visually matches the original SB Admin layout" is this task's
-  expected result, so the structure and class names are reproduced verbatim:
-  sb-topnav, #layoutSidenav, #layoutSidenav_nav, sb-sidenav, sb-sidenav-menu,
-  #layoutSidenav_content. Those names are what the compiled SCSS selects on, so
-  changing any of them silently unstyles the page.
+  `sb-sidenav-toggled` is the template's own collapse class, applied by Angular
+  state rather than by jQuery. The original toggled it on <body>; here it sits
+  on the shell wrapper, which is the nearest element that actually contains both
+  the nav and the content.
 
-  STATIC MARKUP, NOT COMPONENTS, deliberately. TASK-137 is "convert the side
-  navigation, top navigation, breadcrumb and footer into components, rendering
-  navigation from a configuration that declares the permission each item
-  requires" — componentising here would leave that task's expected result with
-  nothing left to prove.
-
-  THREE TEMPLATE BEHAVIOURS ARE ABSENT, and their absence is Q-009 rather than
-  an oversight. The original relies on Bootstrap's JavaScript for all three:
-
-    * four data-toggle="collapse" nested nav sections
-    * one data-toggle="dropdown" user menu
-    * the #sidebarToggle button, driven by jQuery in src/js/scripts.js
-
-  Q-009 resolved that the dashboard takes Bootstrap's styles and neither its JS
-  nor jQuery, so these become Angular state in TASK-137. The markup below is
-  shaped so that is a small change: the nav is FLAT, which also suits the seven
-  routes TASK-134's mapping identified — none of them needs nesting, and
-  reproducing four collapsible sections that cannot collapse would look like a
-  bug rather than a deferral.
-
-  The nav items name the real planned routes rather than the template's demo
-  pages. They are plain anchors for now; TASK-137 makes them routerLinks driven
-  by configuration.
+  The ids are reproduced exactly — #layoutSidenav, #layoutSidenav_nav,
+  #layoutSidenav_content — because the compiled SCSS selects on them for the
+  grid that puts the nav beside the content rather than above it.
 -->
+<app-topnav (toggleSidenav)="toggleSidenav()" />
 
-<nav class="sb-topnav navbar navbar-expand navbar-dark bg-dark">
-  <a class="navbar-brand" href="#">MiniStore</a>
-
-  <!-- Inert until TASK-137 gives it Angular state. Kept so the topnav's
-       spacing matches the original, which the expected result asks for. -->
-  <button class="btn btn-link btn-sm order-1 order-lg-0" id="sidebarToggle" type="button">
-    <i class="fas fa-bars"></i>
-  </button>
-
-  <form class="d-none d-md-inline-block form-inline ml-auto mr-0 mr-md-3 my-2 my-md-0">
-    <div class="input-group">
-      <input class="form-control" type="text" placeholder="Search for..." aria-label="Search" />
-      <div class="input-group-append">
-        <button class="btn btn-primary" type="button"><i class="fas fa-search"></i></button>
-      </div>
-    </div>
-  </form>
-
-  <ul class="navbar-nav ml-auto ml-md-0">
-    <li class="nav-item">
-      <!-- A dropdown in the original. Flattened to a single link, because the
-           menu needs Bootstrap's dropdown plugin; TASK-138 wires sign-out to
-           real internal authentication. -->
-      <a class="nav-link" href="#"><i class="fas fa-user fa-fw"></i></a>
-    </li>
-  </ul>
-</nav>
-
-<div id="layoutSidenav">
+<div id="layoutSidenav" [class.sb-sidenav-toggled]="sidenavCollapsed()">
   <div id="layoutSidenav_nav">
-    <nav class="sb-sidenav accordion sb-sidenav-dark" id="sidenavAccordion">
-      <div class="sb-sidenav-menu">
-        <div class="nav">
-
-          <div class="sb-sidenav-menu-heading">Core</div>
-          <a class="nav-link" href="#">
-            <div class="sb-nav-link-icon"><i class="fas fa-tachometer-alt"></i></div>
-            Dashboard
-          </a>
-
-          <div class="sb-sidenav-menu-heading">Commerce</div>
-          <a class="nav-link" href="#">
-            <div class="sb-nav-link-icon"><i class="fas fa-shopping-cart"></i></div>
-            Orders
-          </a>
-          <a class="nav-link" href="#">
-            <div class="sb-nav-link-icon"><i class="fas fa-box"></i></div>
-            Products
-          </a>
-          <a class="nav-link" href="#">
-            <div class="sb-nav-link-icon"><i class="fas fa-warehouse"></i></div>
-            Inventory
-          </a>
-          <a class="nav-link" href="#">
-            <div class="sb-nav-link-icon"><i class="fas fa-users"></i></div>
-            Customers
-          </a>
-
-        </div>
-      </div>
-
-      <div class="sb-sidenav-footer">
-        <div class="small">Signed in as:</div>
-        Internal user
-      </div>
-    </nav>
+    <app-sidenav />
   </div>
 
   <div id="layoutSidenav_content">
     <main>
       <div class="container-fluid">
-        <h1 class="mt-4">Dashboard</h1>
-        <ol class="breadcrumb mb-4">
-          <li class="breadcrumb-item active">MiniStore dashboard</li>
-        </ol>
-
-        <!-- Where routed views land once TASK-137 defines the shell's routes.
-             The four stat cards and charts TASK-134 mapped to this page arrive
-             with the dashboard home itself, not with the shell. -->
         <router-outlet />
       </div>
     </main>
 
-    <footer class="py-4 bg-light mt-auto">
-      <div class="container-fluid">
-        <div class="d-flex align-items-center justify-content-between small">
-          <div class="text-muted">MiniStore internal dashboard</div>
-        </div>
-      </div>
-    </footer>
+    <app-footer />
   </div>
 </div>
