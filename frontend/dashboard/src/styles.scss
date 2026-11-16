@@ -1,1 +1,54 @@
-/* You can add global styles to this file, and also import other style files */
+/* =============================================================================
+   Dashboard global styles — TASK-136
+   =============================================================================
+
+   The SB Admin template's own entry point, copied from
+   template/dashboard/startbootstrap-sb-admin-gh-pages/src/scss/styles.scss and
+   adapted only where Angular's build differs from the template's own.
+
+   THE IMPORT ORDER IS THE MECHANISM, not a preference. Bootstrap 4 is
+   customised by redefining its Sass variables BEFORE its own stylesheet is
+   loaded, so `variables` must precede `bootstrap`. Reversing the two compiles
+   cleanly and silently produces stock Bootstrap — which is exactly why
+   TASK-134 chose to compile these sources rather than consume the prebuilt
+   dist/css/styles.css, where the customisation is already baked in and
+   unreachable.
+
+   @import RATHER THAN @use, deliberately, and it will emit deprecation
+   warnings. Angular 22 bundles Sass 1.104.1, which has deprecated @import, and
+   Bootstrap 4.5.3's internals are @import-based throughout so the warnings
+   arrive whatever this file does. Converting is not a rename: @use is
+   namespaced and NOT transitive, so Bootstrap's variable overrides would stop
+   reaching it and the customisation above would silently stop working. The
+   warnings are the cheaper problem.
+
+   NO JAVASCRIPT IS IMPORTED ANYWHERE. Q-009 resolved that the dashboard takes
+   Bootstrap's styles and neither its JS nor jQuery. Font Awesome is likewise
+   the CSS build, not the all.min.js variant the template loads from a CDN —
+   that one rewrites <i> elements into <svg> at runtime, which is DOM
+   manipulation outside Angular's control and the same objection Q-009 raised
+   against jQuery.
+   ============================================================================= */
+
+/* Font Awesome 5.15.4, CSS build. Pinned to the major the template's markup was
+   written against: its icons are `fas fa-*`, which Font Awesome 6 renames. */
+@import "@fortawesome/fontawesome-free/scss/fontawesome";
+@import "@fortawesome/fontawesome-free/scss/solid";
+
+/* Custom variables, then Bootstrap, then the template's own layers. */
+@import "scss/variables.scss";
+@import "bootstrap/scss/bootstrap.scss";
+@import "scss/global.scss";
+
+/* Layout */
+@import "scss/layout/authentication.scss";
+@import "scss/layout/dashboard-default.scss";
+@import "scss/layout/dashboard-fixed.scss";
+@import "scss/layout/error.scss";
+
+/* Navigation */
+@import "scss/navigation/nav.scss";
+@import "scss/navigation/topnav.scss";
+@import "scss/navigation/sidenav/sidenav.scss";
+@import "scss/navigation/sidenav/sidenav-dark.scss";
+@import "scss/navigation/sidenav/sidenav-light.scss";
