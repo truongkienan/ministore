@@ -21,10 +21,12 @@ import { Injectable, computed, signal } from '@angular/core';
  * docs/authentication.md: "Each service [validates] the specific permission the
  * endpoint requires." That check is the boundary. This one is courtesy.
  *
- * TASK-138 REPLACES THE SOURCE, NOT THIS CLASS. Login will call `grant()` with
- * the `perms` claim it decodes, and sign-out will call `revoke()`. Until then
- * the set comes from PLACEHOLDER_PERMISSIONS — see placeholder-permissions.ts,
- * which that task deletes.
+ * TASK-138 REPLACED THE SOURCE, NOT THIS CLASS, which is what TASK-137
+ * predicted and is recorded here because the prediction held: not a line of
+ * this file changed. AuthService now calls `grant()` with the `perms` claim it
+ * decodes from a real internal token and `revoke()` on sign-out, and
+ * placeholder-permissions.ts — the hard-coded set that stood in until there was
+ * a login — is deleted.
  */
 @Injectable({ providedIn: 'root' })
 export class PermissionService {

@@ -43,10 +43,21 @@
 
       @if (userMenuOpen()) {
         <div class="dropdown-menu dropdown-menu-right show">
-          <!-- TASK-138 wires sign-out to internal authentication. -->
-          <a class="dropdown-item" href="#">Settings</a>
+          @if (username()) {
+            <h6 class="dropdown-header">{{ username() }}</h6>
+            <div class="dropdown-divider"></div>
+          }
+
+          <!--
+            Settings stays inert: there is no internal profile page until
+            TASK-140 builds internal user management. A <span> rather than an
+            <a href="#">, so it cannot be clicked into doing nothing — the
+            inert-link shape TASK-137 was caught by.
+          -->
+          <span class="dropdown-item text-muted">Settings — TASK-140</span>
           <div class="dropdown-divider"></div>
-          <a class="dropdown-item" href="#">Sign out</a>
+
+          <button class="dropdown-item" type="button" (click)="signOut()">Sign out</button>
         </div>
       }
     </li>

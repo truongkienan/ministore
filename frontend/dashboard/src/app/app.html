@@ -1,31 +1,8 @@
 <!--
-  The shell, reduced to composition — TASK-137. TASK-136 put the whole SB Admin
-  layout here as static markup; the sidenav, topnav and footer are now
-  components, and what remains is the structure that holds them.
+  Just the outlet — TASK-138.
 
-  `sb-sidenav-toggled` is the template's own collapse class, applied by Angular
-  state rather than by jQuery. The original toggled it on <body>; here it sits
-  on the shell wrapper, which is the nearest element that actually contains both
-  the nav and the content.
-
-  The ids are reproduced exactly — #layoutSidenav, #layoutSidenav_nav,
-  #layoutSidenav_content — because the compiled SCSS selects on them for the
-  grid that puts the nav beside the content rather than above it.
+  The SB Admin shell that used to be here lives in ShellLayout now, which the
+  dashboard routes nest under. /login and /change-password sit outside it and
+  render the template's #layoutAuthentication instead.
 -->
-<app-topnav (toggleSidenav)="toggleSidenav()" />
-
-<div id="layoutSidenav" [class.sb-sidenav-toggled]="sidenavCollapsed()">
-  <div id="layoutSidenav_nav">
-    <app-sidenav />
-  </div>
-
-  <div id="layoutSidenav_content">
-    <main>
-      <div class="container-fluid">
-        <router-outlet />
-      </div>
-    </main>
-
-    <app-footer />
-  </div>
-</div>
+<router-outlet />

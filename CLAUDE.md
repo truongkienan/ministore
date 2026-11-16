@@ -116,12 +116,25 @@ phases arrive (TASK-016).
   **Q-009 is resolved: no jQuery, no Bootstrap JS, compiled SCSS only.** The Angular app
   exists at `frontend/dashboard` (Angular 22.2.0, port 4201) with the SB Admin template
   integrated — Bootstrap 4.5.3 and Font Awesome 5.15.4 as npm dependencies, compiled
-  SCSS, no JavaScript from either. **TASK-137 is done too — see v11.15 — so the layout
-  shell, the permission-filtered navigation and the seven routes all exist. TASK-138 is
-  next, and it deletes `frontend/dashboard/src/app/core/placeholder-permissions.ts`** —
-  a hard-coded permission set standing in until there is a login, with no decision
-  pending. Q-007 still gates Phase 10 and TASK-053's remaining stages still
-  need the published CSVs.
+  SCSS, no JavaScript from either. **TASK-137 and TASK-138 are done too — see v11.15 and
+  v11.16 — so the layout shell, the permission-filtered navigation, the seven routes, the
+  internal login and the forced password change all exist, and the placeholder permission
+  set is deleted.** Permissions now come from the internal token's `perms` claim, and the
+  session lives in `sessionStorage` under `ministore.dashboard.session`
+  (`ministore.client.session` is reserved for the client app). **TASK-139 is next —
+  route guards and a permission directive — and needs no decision.** Q-007 still gates
+  Phase 10 and TASK-053's remaining stages still need the published CSVs.
+- **The forced password change is every internal user's first login, not a fresh-database
+  edge case.** `InternalUser`'s administrator constructor sets `must_change_password =
+  true` unconditionally, so TASK-140's user-creation pages will funnel every account
+  through the dashboard's change-password screen. The scoped token it issues lasts five
+  minutes, carries no `roles` or `perms` claims at all, and answers **403** on a dashboard
+  endpoint — authenticated, without authority.
+- **Two dashboard verification limits worth knowing before trusting a green suite.** The
+  built-in browser cannot reach a dev server started from this shell, so "it looks right"
+  is always a human check. And **Angular 22's TestBed resolves `HttpClient` against a real
+  `FetchBackend` when nothing provides one** — a spec that forgets
+  `provideHttpClientTesting()` does not fail, it calls `localhost:8090` for real.
 - **Q-007's CURRENCY HALF IS ALREADY ANSWERED, by TASK-196** — `docs/README.md` line 87 says
   so, and `architecture.md` records the design: currency is a per-variant ISO 4217 attribute,
   a cart adopts its first item's and refuses mixed, and `orders.currency` /
@@ -163,7 +176,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.15. Read the recent entries before starting a task — several record
+- Change Log is at v11.16. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -1,7 +1,8 @@
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { provideHttpClient, withFetch } from '@angular/common/http';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { routes } from './app.routes';
-import { providePlaceholderPermissions } from './core/placeholder-permissions';
+import { provideSessionRestore } from './core/session-restore';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -18,8 +19,19 @@ export const appConfig: ApplicationConfig = {
      */
     provideRouter(routes, withComponentInputBinding()),
 
-    // PLACEHOLDER — remove this line in TASK-138, which grants permissions from
-    // the internal token's `perms` claim instead. See placeholder-permissions.ts.
-    providePlaceholderPermissions(),
+    // TASK-138. withFetch because the dashboard talks to the gateway on a
+    // different origin and fetch is the supported backend going forward;
+    // XmlHttpRequest remains the default only for compatibility.
+    provideHttpClient(withFetch()),
+
+    /*
+     * TASK-138, replacing TASK-137's providePlaceholderPermissions().
+     *
+     * The permission set now comes from a real token's `perms` claim rather
+     * than a hard-coded array, and placeholder-permissions.ts is deleted. This
+     * restores it from sessionStorage on start so a page refresh does not leave
+     * a signed-in user looking at an empty sidenav.
+     */
+    provideSessionRestore(),
   ],
 };

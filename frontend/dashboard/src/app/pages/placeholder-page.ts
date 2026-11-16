@@ -11,8 +11,9 @@ import { Breadcrumb } from '../layout/breadcrumb';
    which task replaces it.
 
    Named placeholder-page.ts so `grep -ri placeholder frontend/dashboard/src`
-   finds it alongside placeholder-permissions.ts — the two pieces of temporary
-   scaffolding this task introduces, both deliberately easy to find.
+   finds it. It had a sibling, placeholder-permissions.ts, which TASK-138
+   deleted on schedule when a real login replaced the hard-coded permission
+   set; this is the remaining piece of TASK-137's scaffolding.
    ============================================================================= */
 @Component({
   selector: 'app-placeholder-page',

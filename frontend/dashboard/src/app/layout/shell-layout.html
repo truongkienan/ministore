@@ -1,0 +1,30 @@
+<!--
+  The shell, reduced to composition — TASK-137, moved out of app.html by
+  TASK-138 so that /login can render without it.
+
+  `sb-sidenav-toggled` is the template's own collapse class, applied by Angular
+  state rather than by jQuery. The original toggled it on <body>; here it sits
+  on the shell wrapper, which is the nearest element that actually contains both
+  the nav and the content.
+
+  The ids are reproduced exactly — #layoutSidenav, #layoutSidenav_nav,
+  #layoutSidenav_content — because the compiled SCSS selects on them for the
+  grid that puts the nav beside the content rather than above it.
+-->
+<app-topnav (toggleSidenav)="toggleSidenav()" />
+
+<div id="layoutSidenav" [class.sb-sidenav-toggled]="sidenavCollapsed()">
+  <div id="layoutSidenav_nav">
+    <app-sidenav />
+  </div>
+
+  <div id="layoutSidenav_content">
+    <main>
+      <div class="container-fluid">
+        <router-outlet />
+      </div>
+    </main>
+
+    <app-footer />
+  </div>
+</div>

@@ -1,5 +1,6 @@
-import { Component, output, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, inject, output, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../core/auth.service';
 
 /**
  * The top navigation — TASK-137, and where Q-009's deferred work comes due.
@@ -25,8 +26,14 @@ import { RouterLink } from '@angular/router';
   templateUrl: './topnav.html',
 })
 export class Topnav {
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+
   /** Raised when the hamburger is pressed; the shell collapses the sidenav. */
   readonly toggleSidenav = output<void>();
+
+  /** Who is signed in, from the token's username claim. TASK-138. */
+  protected readonly username = this.auth.username;
 
   /** The user menu, replacing Bootstrap's dropdown plugin. */
   protected readonly userMenuOpen = signal(false);
@@ -44,5 +51,21 @@ export class Topnav {
    */
   protected closeUserMenu(): void {
     this.userMenuOpen.set(false);
+  }
+
+  /**
+   * Signs out and returns to the login page — TASK-138.
+   *
+   * NAVIGATES WHETHER OR NOT THE SERVER-SIDE REVOKE SUCCEEDS, because
+   * AuthService.logout clears the local session before it makes the call. A
+   * user who presses Sign out must end up signed out; a network failure that
+   * left them inside the dashboard would be the worst possible reading of
+   * "the request did not go through".
+   */
+  protected signOut(): void {
+    this.closeUserMenu();
+    this.auth.logout().subscribe(() => {
+      void this.router.navigate(['/login']);
+    });
   }
 }
