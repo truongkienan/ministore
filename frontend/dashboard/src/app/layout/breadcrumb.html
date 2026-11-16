@@ -1,0 +1,5 @@
+<ol class="breadcrumb mb-4">
+  @for (crumb of trail(); track $index; let last = $last) {
+    <li class="breadcrumb-item" [class.active]="last">{{ crumb }}</li>
+  }
+</ol>

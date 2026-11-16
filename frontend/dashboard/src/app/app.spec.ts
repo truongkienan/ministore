@@ -1,114 +1,98 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { App } from './app';
+import { PermissionService } from './core/permission.service';
 
 /**
- * That the SB Admin shell renders — TASK-136.
+ * That the shell composes — TASK-137, rewritten from TASK-136's version.
  *
- * The expected result is "the shell visually matches the original SB Admin
- * layout", and a human has to judge the "visually" part. What a test CAN hold
- * is the structure underneath it: the class and id names the compiled SCSS
- * selects on. Rename any of them and the page silently loses its styling while
- * still rendering, which is the failure this guards.
+ * TASK-136 asserted the SB Admin markup directly, because all of it lived in
+ * app.html. TASK-137 moved the sidenav, topnav and footer into components, so
+ * those assertions now belong to the component that owns each piece —
+ * sidenav.spec.ts and topnav.spec.ts carry them. What is left here is the
+ * composition itself: that the shell renders its three children inside the
+ * structure the compiled SCSS selects on, and that the collapse state it owns
+ * actually reaches the DOM.
  *
- * It also replaces the generated spec's `Hello, dashboard` assertion, which
- * TASK-136 invalidated by replacing the scaffold's placeholder markup. That
- * test failing was the correct outcome; leaving it failing, or deleting it
- * without putting something in its place, would not have been.
- *
- * NOT A SUBSTITUTE FOR LOOKING AT IT. These assertions would all pass against a
- * page whose stylesheet failed to load — the DOM would be right and the layout
- * would be unstyled. Verifying that is a browser's job, and this project's
- * build can only confirm the stylesheet is produced and non-empty.
+ * The six tests failing when the components arrived was the correct outcome.
+ * They asserted a structure that had legitimately moved, and NullInjector is
+ * what a composed shell says when its children need a Router nobody provided.
  */
 describe('App shell', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
+      providers: [provideRouter([])],
     }).compileComponents();
+
+    // The sidenav renders nothing without permissions, so the composition
+    // assertions below would pass vacuously against an empty nav.
+    TestBed.inject(PermissionService).grant([
+      'order:read',
+      'product:read',
+      'inventory:read',
+      'customer:read',
+    ]);
   });
 
-  it('should create the app', () => {
+  async function render() {
     const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, dom: fixture.nativeElement as HTMLElement };
+  }
+
+  it('should create the app', async () => {
+    const { fixture } = await render();
     expect(fixture.componentInstance).toBeTruthy();
   });
 
   /**
-   * The four structural hooks the SCSS depends on. sb-topnav and sb-sidenav
-   * carry the colours; #layoutSidenav and #layoutSidenav_content carry the
-   * grid that puts the nav beside the content rather than above it.
+   * The ids and classes the template's SCSS selects on. #layoutSidenav and
+   * #layoutSidenav_content carry the grid that puts the nav beside the content
+   * rather than above it, so renaming either silently unstyles the page while
+   * it still renders.
    */
   it('renders the SB Admin layout structure', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const dom = fixture.nativeElement as HTMLElement;
+    const { dom } = await render();
 
-    expect(dom.querySelector('nav.sb-topnav')).toBeTruthy();
+    expect(dom.querySelector('app-topnav nav.sb-topnav')).toBeTruthy();
     expect(dom.querySelector('#layoutSidenav')).toBeTruthy();
-    expect(dom.querySelector('#layoutSidenav_nav nav.sb-sidenav')).toBeTruthy();
+    expect(dom.querySelector('#layoutSidenav_nav app-sidenav nav.sb-sidenav')).toBeTruthy();
     expect(dom.querySelector('#layoutSidenav_content main')).toBeTruthy();
-    expect(dom.querySelector('.sb-sidenav-footer')).toBeTruthy();
+    expect(dom.querySelector('#layoutSidenav_content app-footer footer')).toBeTruthy();
+  });
+
+  it('provides a router outlet for routed views', async () => {
+    const { dom } = await render();
+    expect(dom.querySelector('#layoutSidenav_content router-outlet')).toBeTruthy();
   });
 
   /**
-   * The navigation names the routes TASK-134's mapping identified, not the
-   * template's demo pages. TASK-137 replaces these with configuration-driven
-   * items carrying a required permission each.
-   */
-  it('lists the planned dashboard sections', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const dom = fixture.nativeElement as HTMLElement;
-
-    const links = Array.from(dom.querySelectorAll('.sb-sidenav-menu .nav-link'))
-      .map((a) => a.textContent?.trim());
-
-    expect(links).toEqual(
-      expect.arrayContaining(['Dashboard', 'Orders', 'Products', 'Inventory', 'Customers']),
-    );
-  });
-
-  /**
-   * Every nav link carries an icon element, because the sidenav's grid places
-   * .sb-nav-link-icon and the label side by side — a link without one renders
-   * with its text misaligned against the others.
-   */
-  it('gives every navigation link an icon', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const dom = fixture.nativeElement as HTMLElement;
-
-    const links = Array.from(dom.querySelectorAll('.sb-sidenav-menu .nav-link'));
-    expect(links.length).toBeGreaterThan(0);
-
-    for (const link of links) {
-      expect(link.querySelector('.sb-nav-link-icon i.fas')).toBeTruthy();
-    }
-  });
-
-  /**
-   * NOTHING DEPENDS ON BOOTSTRAP'S JAVASCRIPT — Q-009.
+   * THE SHELL'S OWN STATE, and the reason the toggle is an output on the
+   * topnav rather than internal to it: the class belongs on this wrapper.
    *
-   * The original shell uses four data-toggle="collapse" nav sections and one
-   * data-toggle="dropdown" user menu. Both plugins were dropped with jQuery, so
-   * a data-toggle attribute reappearing here means someone has pasted template
-   * markup that cannot work: it renders, it looks right, and clicking it does
-   * nothing. That is precisely the kind of silent breakage worth a test.
+   * This is Q-009's replacement for jQuery's
+   * $("body").toggleClass("sb-sidenav-toggled"), so it is worth asserting that
+   * the class actually lands rather than that a signal flipped.
    */
+  it('collapses the sidenav when the topnav asks it to', async () => {
+    const { fixture, dom } = await render();
+
+    const layout = dom.querySelector('#layoutSidenav')!;
+    expect(layout.classList.contains('sb-sidenav-toggled')).toBe(false);
+
+    dom.querySelector<HTMLButtonElement>('#sidebarToggle')!.click();
+    fixture.detectChanges();
+
+    expect(layout.classList.contains('sb-sidenav-toggled')).toBe(true);
+  });
+
+  /** Nothing in the composed shell may depend on Bootstrap's JavaScript — Q-009. */
   it('uses no Bootstrap JavaScript behaviours', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const dom = fixture.nativeElement as HTMLElement;
+    const { dom } = await render();
 
     expect(dom.querySelectorAll('[data-toggle]').length).toBe(0);
     expect(dom.querySelectorAll('[data-bs-toggle]').length).toBe(0);
-  });
-
-  /** The routed views land here once TASK-137 defines the shell's routes. */
-  it('provides a router outlet for routed views', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const dom = fixture.nativeElement as HTMLElement;
-
-    expect(dom.querySelector('#layoutSidenav_content router-outlet')).toBeTruthy();
   });
 });

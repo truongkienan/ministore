@@ -1,0 +1,36 @@
+<!--
+  Class names reproduced from the SB Admin template exactly — sb-sidenav,
+  sb-sidenav-menu, sb-sidenav-menu-heading, sb-nav-link-icon,
+  sb-sidenav-footer. The compiled SCSS selects on these, so renaming any of
+  them silently unstyles the navigation while it still renders.
+
+  `routerLinkActiveOptions` with exact:true on the dashboard link only: without
+  it, '/' matches every route and the Dashboard item stays highlighted while
+  the user is on /orders.
+-->
+<nav class="sb-sidenav accordion sb-sidenav-dark" id="sidenavAccordion">
+  <div class="sb-sidenav-menu">
+    <div class="nav">
+      @for (section of sections(); track section.heading) {
+        <div class="sb-sidenav-menu-heading">{{ section.heading }}</div>
+
+        @for (item of section.items; track item.route) {
+          <a
+            class="nav-link"
+            [routerLink]="item.route"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: item.route === '/' }"
+          >
+            <div class="sb-nav-link-icon"><i class="fas" [class]="item.icon"></i></div>
+            {{ item.label }}
+          </a>
+        }
+      }
+    </div>
+  </div>
+
+  <div class="sb-sidenav-footer">
+    <div class="small">Signed in as:</div>
+    Internal user
+  </div>
+</nav>
