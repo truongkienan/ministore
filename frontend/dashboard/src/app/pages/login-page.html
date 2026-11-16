@@ -1,0 +1,94 @@
+<!--
+  The template's login.html card — TASK-138.
+
+  #layoutAuthentication and its children are the template's own ids, already in
+  the built stylesheet: TASK-136 copied all 14 SCSS files, which included
+  layout/_authentication.scss. So this page needed no styling work at all.
+
+  The template put `bg-primary` on <body>, which an Angular component cannot
+  reach. It sits on the wrapper here instead; the SCSS positions by id, not by
+  which element carries the background, so the result is the same.
+-->
+<div id="layoutAuthentication" class="bg-primary">
+  <div id="layoutAuthentication_content">
+    <main>
+      <div class="container">
+        <div class="row justify-content-center">
+          <div class="col-lg-5">
+            <div class="card shadow-lg border-0 rounded-lg mt-5">
+              <div class="card-header">
+                <h3 class="text-center font-weight-light my-4">Dashboard sign-in</h3>
+              </div>
+
+              <div class="card-body">
+                @if (error()) {
+                  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+                }
+
+                <form [formGroup]="form" (ngSubmit)="submit()">
+                  <!--
+                    Username, not the template's email field. The backend's
+                    InternalLoginRequest takes `username`, and type="email"
+                    would have the browser reject "admin" before any request.
+                  -->
+                  <div class="form-group">
+                    <label class="small mb-1" for="inputUsername">Username</label>
+                    <input
+                      class="form-control py-4"
+                      id="inputUsername"
+                      type="text"
+                      autocomplete="username"
+                      placeholder="Enter your username"
+                      formControlName="username"
+                    />
+                    @if (form.controls.username.touched && form.controls.username.invalid) {
+                      <small class="text-danger">A username is required.</small>
+                    }
+                  </div>
+
+                  <div class="form-group">
+                    <label class="small mb-1" for="inputPassword">Password</label>
+                    <input
+                      class="form-control py-4"
+                      id="inputPassword"
+                      type="password"
+                      autocomplete="current-password"
+                      placeholder="Enter your password"
+                      formControlName="password"
+                    />
+                    @if (form.controls.password.touched && form.controls.password.invalid) {
+                      <small class="text-danger">A password is required.</small>
+                    }
+                  </div>
+
+                  <!--
+                    The template's "Remember password" checkbox is deliberately
+                    absent: the session lives in sessionStorage and ends with
+                    the tab, so there is nothing for it to change.
+                  -->
+                  <div class="form-group d-flex align-items-center justify-content-end mt-4 mb-0">
+                    <button class="btn btn-primary" type="submit" [disabled]="submitting()">
+                      {{ submitting() ? 'Signing in…' : 'Login' }}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!--
+                The template's card-footer held "Need an account? Sign up!".
+                There is no self-registration into the internal domain —
+                internal accounts are created by an administrator in TASK-140 —
+                so the footer carries the explanation instead of a dead link.
+              -->
+              <div class="card-footer text-center">
+                <div class="small text-muted">
+                  Internal accounts are created by an administrator.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
