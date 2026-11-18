@@ -35,6 +35,13 @@ spring:
               predicates:
                 - Path=/api/v1/admin/products/**
 
+            # TASK-142. The dashboard's product form needs the valid unit codes
+            # for its dropdown; products.unit_code is NOT NULL with an FK.
+            - id: catalog-admin-units
+              uri: ${CATALOG_URI:http://localhost:8094}
+              predicates:
+                - Path=/api/v1/admin/units/**
+
             - id: catalog-media
               uri: ${CATALOG_URI:http://localhost:8094}
               predicates:

@@ -4,6 +4,7 @@ import { ShellLayout } from './layout/shell-layout';
 import { ChangePasswordPage } from './pages/change-password-page';
 import { LoginPage } from './pages/login-page';
 import { PlaceholderPage } from './pages/placeholder-page';
+import { CategoriesPage } from './pages/categories-page';
 import { RolesPage } from './pages/roles-page';
 import { UsersPage } from './pages/users-page';
 import { UnauthorisedPage } from './pages/unauthorised-page';
@@ -94,6 +95,12 @@ export const routes: Routes = [
         path: 'products',
         component: PlaceholderPage,
         data: { title: 'Products', plannedIn: 'TASK-142', requiredPermission: 'product:read' },
+      },
+      {
+        // TASK-142. Must match nav.config.ts's "Categories" item.
+        path: 'categories',
+        component: CategoriesPage,
+        data: { title: 'Categories', requiredPermission: 'category:read' },
       },
       {
         path: 'inventory',
