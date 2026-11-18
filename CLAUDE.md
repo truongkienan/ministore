@@ -121,9 +121,16 @@ phases arrive (TASK-016).
   internal login and the forced password change all exist, and the placeholder permission
   set is deleted.** Permissions now come from the internal token's `perms` claim, and the
   session lives in `sessionStorage` under `ministore.dashboard.session`
-  (`ministore.client.session` is reserved for the client app). **TASK-139 is next —
-  route guards and a permission directive — and needs no decision.** Q-007 still gates
-  Phase 10 and TASK-053's remaining stages still need the published CSVs.
+  (`ministore.client.session` is reserved for the client app). **TASK-139 is done too —
+  see v11.17 — so a route guard, a `*appHasPermission` directive and the real 403 page
+  all exist. TASK-140 (internal user management pages) is next and needs no decision.**
+  Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
+- **Two dashboard pages have no owning task, found while correcting TASK-137's route
+  labels (v11.17).** Nothing in Phase 13 builds the dashboard home or a customer list —
+  140 is internal users, 141 roles, 142 catalog, 143 inventory, 144 orders, 145 audit,
+  146 build config — though TASK-134's mapping routes `index.html` and one of
+  `tables.html`'s four routes to them. Both say `plannedIn: 'no Phase 13 task yet'`.
+  Backlog candidates; not added, because creating tasks is a planning decision.
 - **The forced password change is every internal user's first login, not a fresh-database
   edge case.** `InternalUser`'s administrator constructor sets `must_change_password =
   true` unconditionally, so TASK-140's user-creation pages will funnel every account
@@ -176,7 +183,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.16. Read the recent entries before starting a task — several record
+- Change Log is at v11.17. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
