@@ -121,10 +121,11 @@ phases arrive (TASK-016).
   internal login and the forced password change all exist, and the placeholder permission
   set is deleted.** Permissions now come from the internal token's `perms` claim, and the
   session lives in `sessionStorage` under `ministore.dashboard.session`
-  (`ministore.client.session` is reserved for the client app). **TASK-139 and TASK-140 are done too —
-  see v11.17 and v11.19 — so a route guard, a `*appHasPermission` directive, the real
-  403 page, a reusable `DataTable`, an `authInterceptor` and the internal-user pages all
-  exist. TASK-141 (role and permission management) is next and needs no decision.**
+  (`ministore.client.session` is reserved for the client app). **TASK-139, TASK-140 and TASK-141 are done too —
+  see v11.17, v11.19 and v11.20 — so a route guard, a `*appHasPermission` directive, the
+  real 403 page, a reusable `DataTable`, an `authInterceptor` with token refresh, and the
+  internal-user and role pages all exist. TASK-142 (catalog management) is next and needs
+  no decision.**
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
@@ -145,6 +146,17 @@ phases arrive (TASK-016).
   all three server paths read it. The dashboard's two password forms show 12 as a hint
   from one shared constant, so on a developer machine they are stricter than the server —
   the safe direction, and the server's own message wins when they disagree.
+- **System roles cannot be re-permissioned, and that shapes any work on roles.**
+  `setPermissions` refuses `is_system` roles outright, and ADMIN, CATALOG_MANAGER and
+  ORDER_MANAGER are all system roles — "stripping role:update from ADMIN would leave
+  nobody able to put it back". New roles are always non-system. A system role's
+  DESCRIPTION is editable while its name and permissions are not; the dashboard treats
+  them as fully read-only by choice (v11.20).
+- **A permission change reaches a member on their next token refresh, not at next
+  sign-in.** `InternalTokenRefreshService` re-reads roles and permissions from the
+  database each time. TASK-138 had stored the 12-hour refresh token and never used it, so
+  sessions died after the 15-minute access token; TASK-141 wired it up, with ONE shared
+  in-flight refresh because the server rotates the token (v11.20).
 - **Validation runs before authorization on the internal APIs.** An unauthorised caller
   posting an invalid body gets 400 rather than 403, so the request schema is learnable
   without permission. Not a bypass — a valid body from the same account returns 403 and
@@ -202,7 +214,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.19. Read the recent entries before starting a task — several record
+- Change Log is at v11.20. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

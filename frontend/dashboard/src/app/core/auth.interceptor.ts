@@ -1,8 +1,9 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, throwError } from 'rxjs';
+import { catchError, switchMap, throwError } from 'rxjs';
 import { API_BASE_URL, INTERNAL_AUTH } from './api.config';
+import { AuthService } from './auth.service';
 import { PermissionService } from './permission.service';
 import { SessionStore } from './session.store';
 
@@ -33,9 +34,11 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const session = inject(SessionStore);
   const permissions = inject(PermissionService);
   const router = inject(Router);
+  const auth = inject(AuthService);
 
   const isOurApi = request.url.startsWith(API_BASE_URL);
   const isLogin = request.url === INTERNAL_AUTH.login;
+  const isRefresh = request.url === INTERNAL_AUTH.refresh;
   const alreadyAuthorised = request.headers.has('Authorization');
 
   const token = session.read()?.accessToken;
@@ -62,7 +65,55 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
        * session one — signing them out would be a strange answer to "you may
        * not do that".
        */
-      if (error instanceof HttpErrorResponse && error.status === 401 && isOurApi && !isLogin) {
+      const shouldTryRefresh =
+        error instanceof HttpErrorResponse &&
+        error.status === 401 &&
+        isOurApi &&
+        !isLogin &&
+        !isRefresh;
+
+      if (shouldTryRefresh) {
+        /*
+         * REFRESH ONCE, THEN RETRY — TASK-141.
+         *
+         * Before this, a 401 signed the user out, which meant every dashboard
+         * session ended after the access token's 15 minutes while a 12-hour
+         * refresh token sat unused in sessionStorage.
+         *
+         * isRefresh IS WHAT STOPS THIS RECURSING. The retry goes back through
+         * this same interceptor, so a refresh call that itself 401s would try
+         * to refresh in order to refresh, for ever. Excluding the refresh
+         * endpoint turns that into one clean sign-out.
+         *
+         * AuthService.refresh() shares one in-flight request, so four panels
+         * failing together produce ONE refresh rather than four — which
+         * matters because the server rotates the token and the losers would
+         * present a revoked one.
+         */
+        return auth.refresh().pipe(
+          switchMap((refreshed) => {
+            if (!refreshed) {
+              // refresh() has already cleared the session.
+              void router.navigate(['/login'], { queryParams: { expired: 'true' } });
+              return throwError(() => error);
+            }
+
+            // Rebuilt from the ORIGINAL request, not the outgoing one: that
+            // still carries the stale bearer token, and reusing it would 401
+            // again and look like the refresh had failed.
+            const token = session.read()?.accessToken;
+            const retried =
+              token === undefined
+                ? request
+                : request.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
+
+            return next(retried);
+          }),
+        );
+      }
+
+      if (error instanceof HttpErrorResponse && error.status === 401 && isOurApi && isRefresh) {
+        // The refresh itself was refused: the session is over.
         session.clear();
         permissions.revoke();
         void router.navigate(['/login'], { queryParams: { expired: 'true' } });

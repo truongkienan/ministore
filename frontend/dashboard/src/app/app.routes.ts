@@ -4,6 +4,7 @@ import { ShellLayout } from './layout/shell-layout';
 import { ChangePasswordPage } from './pages/change-password-page';
 import { LoginPage } from './pages/login-page';
 import { PlaceholderPage } from './pages/placeholder-page';
+import { RolesPage } from './pages/roles-page';
 import { UsersPage } from './pages/users-page';
 import { UnauthorisedPage } from './pages/unauthorised-page';
 
@@ -111,6 +112,12 @@ export const routes: Routes = [
         path: 'users',
         component: UsersPage,
         data: { title: 'Internal users', requiredPermission: 'user:read' },
+      },
+      {
+        // TASK-141. Must match nav.config.ts's "Roles" item.
+        path: 'roles',
+        component: RolesPage,
+        data: { title: 'Roles and permissions', requiredPermission: 'role:read' },
       },
       {
         // No requiredPermission: a user refused everything must be able to

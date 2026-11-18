@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, catchError, map, of, tap } from 'rxjs';
+import { Observable, catchError, finalize, map, of, shareReplay, tap } from 'rxjs';
 import { INTERNAL_AUTH } from './api.config';
 import { permissionsIn, usernameIn } from './jwt';
 import { PermissionService } from './permission.service';
@@ -55,6 +55,14 @@ export class AuthService {
 
   private readonly currentUsername = signal<string | null>(null);
 
+  /**
+   * The refresh in progress, if any — see refresh() for why it is shared.
+   *
+   * Not a signal: nothing renders from it, and every reader is inside an
+   * interceptor deciding whether to join or start one.
+   */
+  private refreshInFlight: Observable<boolean> | null = null;
+
   /** The signed-in username, for the topnav. Null when signed out. */
   readonly username = computed(() => this.currentUsername());
 
@@ -103,6 +111,81 @@ export class AuthService {
         map(() => ({ ok: true })),
         catchError((error: unknown) => of({ ok: false, message: messageFrom(error) })),
       );
+  }
+
+  /**
+   * Exchanges the refresh token for a fresh access token — TASK-141, closing a
+   * gap TASK-138 left.
+   *
+   * TASK-138 STORED THE REFRESH TOKEN AND NEVER USED IT. The access token
+   * lives 15 minutes (INTERNAL_ACCESS_TOKEN_TTL=PT15M) and the refresh token
+   * 12 hours, so a dashboard session was dying after a quarter of an hour
+   * while a half-day credential sat unused in sessionStorage — and
+   * authInterceptor's 401 handler then signed the user out mid-task.
+   *
+   * IT ALSO RE-READS PERMISSIONS, which is what makes TASK-141's expected
+   * result true. InternalTokenRefreshService calls findRoleNames and
+   * findPermissionCodes against the database on every refresh rather than
+   * copying the old claims, so a role whose permissions changed reaches its
+   * members on their next refresh instead of at their next sign-in.
+   *
+   * ONE REFRESH AT A TIME, AND THE SHARED OBSERVABLE IS THE WHOLE POINT. Four
+   * table requests failing together would otherwise each post the same
+   * refresh token; the first success ROTATES it, so the other three would
+   * present a revoked credential and sign the user out — a bug that only
+   * appears when more than one request is in flight, which is exactly what a
+   * page of panels does.
+   */
+  refresh(): Observable<boolean> {
+    const inFlight = this.refreshInFlight;
+    if (inFlight !== null) {
+      return inFlight;
+    }
+
+    const refreshToken = this.session.read()?.refreshToken;
+
+    if (refreshToken === null || refreshToken === undefined) {
+      return of(false);
+    }
+
+    const request = this.http
+      .post<InternalLoginResponse>(INTERNAL_AUTH.refresh, { refreshToken })
+      .pipe(
+        map((response) => {
+          // Not `accept`: a refresh response never carries
+          // mustChangePassword true, and routing through the password-change
+          // branch would clear the perms it just re-read.
+          this.session.write({
+            accessToken: response.accessToken,
+            refreshToken: response.refreshToken,
+            expiresAt: Date.now() + response.expiresIn * 1000,
+            mustChangePassword: false,
+          });
+
+          this.permissions.grant(permissionsIn(response.accessToken));
+          this.currentUsername.set(usernameIn(response.accessToken));
+          return true;
+        }),
+        catchError(() => {
+          // The refresh token is expired or revoked; the session is genuinely
+          // over. Clearing here rather than leaving a dead token behind.
+          this.clearLocally();
+          return of(false);
+        }),
+        // finalize rather than tap, so the slot is released on failure too —
+        // otherwise one failed refresh would block every later attempt.
+        finalize(() => (this.refreshInFlight = null)),
+        shareReplay({ bufferSize: 1, refCount: false }),
+      );
+
+    this.refreshInFlight = request;
+
+    // Subscribe once here so the request actually goes out even if the first
+    // caller unsubscribes: shareReplay with refCount false keeps the result
+    // for the others waiting on it.
+    request.subscribe({ error: () => undefined });
+
+    return request;
   }
 
   /**
