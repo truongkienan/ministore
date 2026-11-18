@@ -121,11 +121,11 @@ phases arrive (TASK-016).
   internal login and the forced password change all exist, and the placeholder permission
   set is deleted.** Permissions now come from the internal token's `perms` claim, and the
   session lives in `sessionStorage` under `ministore.dashboard.session`
-  (`ministore.client.session` is reserved for the client app). **TASK-139, TASK-140 and TASK-141 are done too —
-  see v11.17, v11.19 and v11.20 — so a route guard, a `*appHasPermission` directive, the
-  real 403 page, a reusable `DataTable`, an `authInterceptor` with token refresh, and the
-  internal-user and role pages all exist. TASK-142 (catalog management) is next and needs
-  no decision.**
+  (`ministore.client.session` is reserved for the client app). **TASK-139 through TASK-142 are done too —
+  see v11.17, v11.19, v11.20 and v11.21 — so a route guard, a `*appHasPermission`
+  directive, the real 403 page, a reusable `DataTable`, a recursive `CategoryTree`, an
+  `authInterceptor` with token refresh, and the internal-user, role, category and product
+  pages all exist. TASK-143 (inventory) is next and needs no decision.**
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
@@ -146,6 +146,21 @@ phases arrive (TASK-016).
   all three server paths read it. The dashboard's two password forms show 12 as a hint
   from one shared constant, so on a developer machine they are stricter than the server —
   the safe direction, and the server's own message wins when they disagree.
+- **A dashboard task added one backend endpoint: `GET /api/v1/admin/units` in
+  catalog-service (v11.21).** `products.unit_code` is NOT NULL with an FK and nothing
+  exposed the four seeded codes, so the product form had a dropdown it could not fill.
+  Read-only, guarded by `product:read`, routed at the gateway.
+- **A product is invisible to the shop until published, and that is what TASK-142's
+  expected result turns on.** An unpublished product answers 404 rather than 403 on the
+  storefront, because 403 would confirm it exists. `GET /admin/products` deliberately
+  INCLUDES archived products so they can be restored, `DELETE` archives rather than
+  deletes, and there is no variant delete at all — orders and stock point at variant ids
+  with no foreign key (v11.21).
+- **`/media/**` is public at the gateway and in catalog-service, deliberately.** The
+  internal chain matches only `/api/v1/internal/**` and `/api/v1/admin/**`, so media falls
+  through to the open chain — necessary because an `<img>` cannot send an Authorization
+  header. Uploads are accepted on MAGIC BYTES, not the declared content type, so an HTML
+  file named `.png` returns 400 (v11.21).
 - **System roles cannot be re-permissioned, and that shapes any work on roles.**
   `setPermissions` refuses `is_system` roles outright, and ADMIN, CATALOG_MANAGER and
   ORDER_MANAGER are all system roles — "stripping role:update from ADMIN would leave
@@ -214,7 +229,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.20. Read the recent entries before starting a task — several record
+- Change Log is at v11.21. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

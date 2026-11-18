@@ -5,6 +5,7 @@ import { ChangePasswordPage } from './pages/change-password-page';
 import { LoginPage } from './pages/login-page';
 import { PlaceholderPage } from './pages/placeholder-page';
 import { CategoriesPage } from './pages/categories-page';
+import { ProductsPage } from './pages/products-page';
 import { RolesPage } from './pages/roles-page';
 import { UsersPage } from './pages/users-page';
 import { UnauthorisedPage } from './pages/unauthorised-page';
@@ -92,9 +93,10 @@ export const routes: Routes = [
         data: { title: 'Orders', plannedIn: 'TASK-144', requiredPermission: 'order:read' },
       },
       {
+        // TASK-142 replaced the placeholder TASK-137 put here.
         path: 'products',
-        component: PlaceholderPage,
-        data: { title: 'Products', plannedIn: 'TASK-142', requiredPermission: 'product:read' },
+        component: ProductsPage,
+        data: { title: 'Products', requiredPermission: 'product:read' },
       },
       {
         // TASK-142. Must match nav.config.ts's "Categories" item.
