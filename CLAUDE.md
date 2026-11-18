@@ -125,12 +125,17 @@ phases arrive (TASK-016).
   see v11.17 — so a route guard, a `*appHasPermission` directive and the real 403 page
   all exist. TASK-140 (internal user management pages) is next and needs no decision.**
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
-- **Two dashboard pages have no owning task, found while correcting TASK-137's route
-  labels (v11.17).** Nothing in Phase 13 builds the dashboard home or a customer list —
-  140 is internal users, 141 roles, 142 catalog, 143 inventory, 144 orders, 145 audit,
-  146 build config — though TASK-134's mapping routes `index.html` and one of
-  `tables.html`'s four routes to them. Both say `plannedIn: 'no Phase 13 task yet'`.
-  Backlog candidates; not added, because creating tasks is a planning decision.
+- **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
+  backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
+  dashboard home or a customer list — 140 is internal users, 141 roles, 142 catalog,
+  143 inventory, 144 orders, 145 audit, 146 build config. **Each is blocked on
+  something bigger than the page.** TASK-204 waits on a charting decision, because
+  Q-009 rules out the template's CDN Chart.js and its inline jQuery. TASK-205 waits on
+  an internal-facing endpoint that does not exist: TASK-080's customer endpoints
+  authorize by OWNERSHIP against the caller's own id, so an internal token has no path
+  through them by design. **That is not the two-domain rule blocking it** — the rule
+  governs accounts and tokens, and `customer:read` exists for a SUPPORT_AGENT exactly
+  so staff can look a customer up.
 - **The forced password change is every internal user's first login, not a fresh-database
   edge case.** `InternalUser`'s administrator constructor sets `must_change_password =
   true` unconditionally, so TASK-140's user-creation pages will funnel every account
@@ -167,7 +172,8 @@ phases arrive (TASK-016).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
-- **A backlog exists beyond TASK-195: TASK-196–203.** TASK-196–202 are done. Still open:
+- **A backlog exists beyond TASK-195: TASK-196–205.** TASK-196–202 are done; TASK-204
+  and TASK-205 are new in v11.18 and described above. Still open:
   **stages 2 and 3 of TASK-203** (the `.retry.5m` / `.retry.30m` ladder), deferred with
   reasons in Change Log v10.9 and **re-affirmed in v11.5, which corrects them** — the
   stated blocker was wrong, and the real cost is that Spring's retry-topic machinery would
@@ -183,7 +189,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.17. Read the recent entries before starting a task — several record
+- Change Log is at v11.18. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
