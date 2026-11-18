@@ -121,9 +121,10 @@ phases arrive (TASK-016).
   internal login and the forced password change all exist, and the placeholder permission
   set is deleted.** Permissions now come from the internal token's `perms` claim, and the
   session lives in `sessionStorage` under `ministore.dashboard.session`
-  (`ministore.client.session` is reserved for the client app). **TASK-139 is done too —
-  see v11.17 — so a route guard, a `*appHasPermission` directive and the real 403 page
-  all exist. TASK-140 (internal user management pages) is next and needs no decision.**
+  (`ministore.client.session` is reserved for the client app). **TASK-139 and TASK-140 are done too —
+  see v11.17 and v11.19 — so a route guard, a `*appHasPermission` directive, the real
+  403 page, a reusable `DataTable`, an `authInterceptor` and the internal-user pages all
+  exist. TASK-141 (role and permission management) is next and needs no decision.**
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
@@ -136,6 +137,18 @@ phases arrive (TASK-016).
   through them by design. **That is not the two-domain rule blocking it** — the rule
   governs accounts and tokens, and `customer:read` exists for a SUPPORT_AGENT exactly
   so staff can look a customer up.
+- **v11.18 names the wrong role and v11.19 corrects it: the seed defines ADMIN,
+  CATALOG_MANAGER and ORDER_MANAGER only.** There is no seeded SUPPORT_AGENT — it exists
+  in the development database because an earlier task created it at runtime. The seeded
+  holder of `customer:read` is ORDER_MANAGER.
+- **`infra/.env` sets `INTERNAL_PASSWORD_MIN_LENGTH=3` where `.env.example` says 12**, and
+  all three server paths read it. The dashboard's two password forms show 12 as a hint
+  from one shared constant, so on a developer machine they are stricter than the server —
+  the safe direction, and the server's own message wins when they disagree.
+- **Validation runs before authorization on the internal APIs.** An unauthorised caller
+  posting an invalid body gets 400 rather than 403, so the request schema is learnable
+  without permission. Not a bypass — a valid body from the same account returns 403 and
+  writes nothing (probed, v11.19).
 - **The forced password change is every internal user's first login, not a fresh-database
   edge case.** `InternalUser`'s administrator constructor sets `must_change_password =
   true` unconditionally, so TASK-140's user-creation pages will funnel every account
@@ -189,7 +202,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.18. Read the recent entries before starting a task — several record
+- Change Log is at v11.19. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

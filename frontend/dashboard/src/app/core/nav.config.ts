@@ -106,4 +106,28 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       },
     ],
   },
+  /*
+   * Administration — TASK-140, the first section added since TASK-137.
+   *
+   * SEPARATE FROM COMMERCE, because internal users are not a commerce entity
+   * and sitting "Users" beside "Customers" is exactly the confusion the two
+   * account domains exist to prevent. One is an employee who signs in to this
+   * dashboard; the other is a shopper who never can.
+   *
+   * `user:read` is the real permission from V2__seed_roles_and_permissions.sql,
+   * held by ADMIN alone among the seeded roles — so a CATALOG_MANAGER or
+   * ORDER_MANAGER sees no Administration heading at all, since TASK-137's
+   * sidenav drops a section whose every item is hidden.
+   */
+  {
+    heading: 'Administration',
+    items: [
+      {
+        label: 'Internal users',
+        icon: 'fa-user-shield',
+        route: '/users',
+        requiredPermission: 'user:read',
+      },
+    ],
+  },
 ];
