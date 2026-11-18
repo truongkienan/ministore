@@ -128,6 +128,15 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         route: '/users',
         requiredPermission: 'user:read',
       },
+      {
+        // TASK-141. `role:read` also gates the permission catalogue —
+        // PermissionController reuses it, since there is no permission:read in
+        // the seed and the catalogue is only useful to someone managing roles.
+        label: 'Roles',
+        icon: 'fa-user-tag',
+        route: '/roles',
+        requiredPermission: 'role:read',
+      },
     ],
   },
 ];

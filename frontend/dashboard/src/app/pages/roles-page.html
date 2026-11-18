@@ -1,0 +1,260 @@
+<!--
+  Role and permission management — TASK-141.
+
+  Same shape as TASK-140's users page: card, table, inline panels. Modals need
+  Bootstrap's JavaScript, which Q-009 removed.
+-->
+<h1 class="mt-4">Roles and permissions</h1>
+<app-breadcrumb [trail]="['MiniStore dashboard', 'Roles and permissions']" />
+
+@if (error()) {
+  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+}
+
+@if (notice()) {
+  <div class="alert alert-success" role="status">{{ notice() }}</div>
+}
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="fas fa-user-tag mr-1"></i> Roles</span>
+
+    <button
+      *appHasPermission="'role:create'"
+      type="button"
+      class="btn btn-primary btn-sm"
+      (click)="openCreate()"
+    >
+      <i class="fas fa-plus mr-1"></i> New role
+    </button>
+  </div>
+
+  <div class="card-body">
+    @if (loading()) {
+      <p class="text-muted mb-0">Loading roles…</p>
+    } @else {
+      <app-data-table [rows]="rows()" [columns]="columns()" emptyMessage="No roles exist yet." />
+    }
+  </div>
+</div>
+
+<!-- ===================== cell templates ===================== -->
+
+<ng-template #systemCell let-role>
+  @if (role.system) {
+    <span class="badge badge-dark" title="Defined by a migration; cannot be renamed or re-permissioned">
+      system
+    </span>
+  } @else {
+    <span class="badge badge-light border">custom</span>
+  }
+</ng-template>
+
+<ng-template #permsCell let-role>
+  @if (codesFor(role).length) {
+    <!--
+      The count is the useful summary and the codes are the answer to the
+      question that brings people here: what does this role actually grant?
+      Shown in a title so the table stays readable.
+    -->
+    <span [title]="codesFor(role).join(', ')">
+      {{ codesFor(role).length }} permission(s)
+    </span>
+  } @else {
+    <span class="text-muted">none</span>
+  }
+</ng-template>
+
+<ng-template #actionsCell let-role>
+  @if (role.system) {
+    <!--
+      READ-ONLY, AND SAID RATHER THAN IMPLIED BY ABSENCE. The API refuses a
+      rename and any permission change on a system role — SYSTEM_ROLE_IMMUTABLE
+      — because, as RoleService puts it, stripping role:update from ADMIN would
+      leave nobody able to put it back.
+
+      It does permit a description edit. Not exposed: a form that opens with a
+      dead name field and a live description field is more confusing than none.
+    -->
+    <span class="small text-muted">read-only — defined by migration</span>
+  } @else {
+    <div class="btn-group btn-group-sm">
+      <button
+        *appHasPermission="'role:update'"
+        type="button"
+        class="btn btn-outline-secondary"
+        [disabled]="busy()"
+        (click)="openEdit(role)"
+      >
+        Edit
+      </button>
+
+      <button
+        *appHasPermission="'role:update'"
+        type="button"
+        class="btn btn-outline-secondary"
+        [disabled]="busy()"
+        (click)="openPermissions(role)"
+      >
+        Permissions
+      </button>
+
+      <!--
+        Roles CAN be deleted, unlike internal accounts — role:delete exists and
+        so does the endpoint. The server refuses when accounts still hold it
+        (ROLE_IN_USE, with a count), and that message is shown verbatim.
+      -->
+      <button
+        *appHasPermission="'role:delete'"
+        type="button"
+        class="btn btn-outline-danger"
+        [disabled]="busy()"
+        (click)="confirmDelete(role)"
+      >
+        Delete
+      </button>
+    </div>
+  }
+</ng-template>
+
+<!-- ===================== panels ===================== -->
+
+@if (panel(); as open) {
+  @if (open.kind === 'create') {
+    <div class="card mb-4">
+      <div class="card-header">New role</div>
+      <div class="card-body">
+        <form [formGroup]="createForm" (ngSubmit)="submitCreate()">
+          <div class="form-group">
+            <label class="small mb-1" for="newRoleName">Name</label>
+            <input class="form-control" id="newRoleName" type="text" formControlName="name" />
+            <small class="form-text text-muted">
+              Uppercase letters, digits and underscores, starting with a letter — for example
+              SUPPORT_LEAD.
+            </small>
+            @if (createForm.controls.name.touched && createForm.controls.name.invalid) {
+              <small class="text-danger">A name in that format is required.</small>
+            }
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="newRoleDescription">Description</label>
+            <input
+              class="form-control"
+              id="newRoleDescription"
+              type="text"
+              formControlName="description"
+            />
+          </div>
+
+          <!--
+            Worth saying, because a new role granting nothing looks broken when
+            assigned to someone: the permission panel is the next step.
+          -->
+          <p class="small text-muted">
+            A new role starts with no permissions. Assign them after creating it.
+          </p>
+
+          <button class="btn btn-primary mr-2" type="submit" [disabled]="busy()">
+            {{ busy() ? 'Creating…' : 'Create role' }}
+          </button>
+          <button class="btn btn-link" type="button" (click)="closePanel()">Cancel</button>
+        </form>
+      </div>
+    </div>
+  }
+
+  @if (open.kind === 'edit') {
+    <div class="card mb-4">
+      <div class="card-header">Edit {{ open.role.name }}</div>
+      <div class="card-body">
+        <form [formGroup]="editForm" (ngSubmit)="submitEdit(open.role)">
+          <div class="form-group">
+            <label class="small mb-1" for="editRoleName">Name</label>
+            <input class="form-control" id="editRoleName" type="text" formControlName="name" />
+            @if (editForm.controls.name.touched && editForm.controls.name.invalid) {
+              <small class="text-danger">A name in that format is required.</small>
+            }
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="editRoleDescription">Description</label>
+            <input
+              class="form-control"
+              id="editRoleDescription"
+              type="text"
+              formControlName="description"
+            />
+          </div>
+
+          <button class="btn btn-primary mr-2" type="submit" [disabled]="busy()">
+            {{ busy() ? 'Saving…' : 'Save changes' }}
+          </button>
+          <button class="btn btn-link" type="button" (click)="closePanel()">Cancel</button>
+        </form>
+      </div>
+    </div>
+  }
+
+  @if (open.kind === 'permissions') {
+    <div class="card mb-4">
+      <div class="card-header">Permissions for {{ open.role.name }}</div>
+      <div class="card-body">
+        <!--
+          THE SCREEN THIS TASK IS NAMED FOR. Ticked permissions replace the
+          role's set wholesale, because PUT /{id}/permissions is a full
+          replace — so the panel submits everything the role should end up
+          with, not the change.
+        -->
+        <p class="small text-muted">
+          Ticked permissions replace this role's set. Members pick the change up when their
+          session next refreshes — the server re-reads permissions each time a token is reissued.
+        </p>
+
+        @if (groups().length) {
+          <div class="row">
+            @for (group of groups(); track group.resource) {
+              <div class="col-md-4 mb-3">
+                <h6 class="text-uppercase small text-muted">{{ group.resource }}</h6>
+
+                @for (permission of group.permissions; track permission.id) {
+                  <div class="form-check">
+                    <input
+                      class="form-check-input"
+                      type="checkbox"
+                      [id]="'perm-' + permission.id"
+                      [checked]="isPermissionSelected(permission.id)"
+                      (change)="togglePermission(permission.id)"
+                    />
+                    <label class="form-check-label" [for]="'perm-' + permission.id">
+                      <code>{{ permission.code }}</code>
+                      <span class="text-muted d-block small">{{ permission.description }}</span>
+                    </label>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        } @else {
+          <p class="text-muted">The permission catalogue could not be loaded.</p>
+        }
+
+        <button
+          class="btn btn-primary mt-2 mr-2"
+          type="button"
+          [disabled]="busy()"
+          (click)="submitPermissions(open.role)"
+        >
+          {{ busy() ? 'Saving…' : 'Save permissions' }}
+        </button>
+        <button class="btn btn-link mt-2" type="button" (click)="closePanel()">Cancel</button>
+      </div>
+    </div>
+  }
+}
+
+<p class="small text-muted">
+  System roles are created by a migration and cannot be renamed or re-permissioned — stripping
+  <code>role:update</code> from ADMIN would leave nobody able to restore it. Create a custom role
+  to grant a different set.
+</p>
