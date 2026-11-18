@@ -1,0 +1,167 @@
+<!--
+  Category tree management — TASK-142.
+
+  The tree replaces the table here, because a table cannot show a hierarchy and
+  the hierarchy is load-bearing: v5.5 records that the storefront filter rolls
+  up to descendants, so a category's position decides which products it shows.
+-->
+<h1 class="mt-4">Categories</h1>
+<app-breadcrumb [trail]="['MiniStore dashboard', 'Categories']" />
+
+@if (error()) {
+  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+}
+
+@if (notice()) {
+  <div class="alert alert-success" role="status">{{ notice() }}</div>
+}
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="fas fa-sitemap mr-1"></i> Category tree</span>
+
+    <button
+      *appHasPermission="'category:create'"
+      type="button"
+      class="btn btn-primary btn-sm"
+      (click)="openCreate(null)"
+    >
+      <i class="fas fa-plus mr-1"></i> New top-level category
+    </button>
+  </div>
+
+  <div class="card-body">
+    @if (loading()) {
+      <p class="text-muted mb-0">Loading categories…</p>
+    } @else {
+      <app-category-tree [nodes]="tree()" (action)="onAction($event)" />
+    }
+  </div>
+</div>
+
+@if (panel(); as open) {
+  @if (open.kind !== 'none') {
+    <div class="card mb-4">
+      <div class="card-header">
+        @if (open.kind === 'create') {
+          @if (open.parent) {
+            New category under {{ open.parent.name }}
+          } @else {
+            New top-level category
+          }
+        } @else {
+          Edit {{ open.node.name }}
+        }
+      </div>
+
+      <div class="card-body">
+        <form [formGroup]="form" (ngSubmit)="submit()">
+          <div class="form-group">
+            <label class="small mb-1" for="categoryName">Name</label>
+            <input
+              class="form-control"
+              id="categoryName"
+              type="text"
+              formControlName="name"
+              (input)="onNameInput($any($event.target).value)"
+            />
+            @if (form.controls.name.touched && form.controls.name.invalid) {
+              <small class="text-danger">A name is required.</small>
+            }
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="categorySlug">Slug</label>
+            <input class="form-control" id="categorySlug" type="text" formControlName="slug" />
+            <!--
+              Derived from the name while creating, and left alone when
+              editing: changing a slug breaks the storefront URL pointing at
+              the category.
+            -->
+            <small class="form-text text-muted">
+              Lowercase letters and digits separated by single hyphens. Suggested from the name
+              while creating; changing it later breaks existing links.
+            </small>
+            @if (form.controls.slug.touched && form.controls.slug.invalid) {
+              <small class="text-danger">A slug in that format is required.</small>
+            }
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="categoryParent">Parent</label>
+            <!--
+              formControlName, not [value]. A <select> bound with [value]
+              whose options come from @for is applied before the options
+              exist, so the browser finds no match and resets it to '' —
+              which made editing a child show "(top level)" and would have
+              re-parented it to the root on save.
+            -->
+            <select class="form-control" id="categoryParent" formControlName="parentId">
+              <option value="">(top level)</option>
+              @for (option of flat(); track option.id) {
+                <!--
+                  A category cannot be its own parent. Deeper cycles are the
+                  server's to refuse — it owns the tree — but the obvious case
+                  is worth removing from the list rather than offering.
+                -->
+                @if (open.kind !== 'edit' || option.id !== open.node.id) {
+                  <option [value]="option.id">{{ option.label }}</option>
+                }
+              }
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group col-md-4">
+              <label class="small mb-1" for="categoryOrder">Display order</label>
+              <input
+                class="form-control"
+                id="categoryOrder"
+                type="number"
+                min="0"
+                formControlName="displayOrder"
+              />
+            </div>
+
+            <div class="form-group col-md-8 d-flex align-items-end">
+              <div class="form-check mb-2">
+                <input
+                  class="form-check-input"
+                  id="categoryActive"
+                  type="checkbox"
+                  formControlName="active"
+                />
+                <label class="form-check-label" for="categoryActive">
+                  Active
+                  <span class="text-muted small d-block">
+                    An inactive category is hidden from the storefront but stays here.
+                  </span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="categoryDescription">Description</label>
+            <textarea
+              class="form-control"
+              id="categoryDescription"
+              rows="2"
+              formControlName="description"
+            ></textarea>
+          </div>
+
+          <button class="btn btn-primary mr-2" type="submit" [disabled]="busy()">
+            {{ busy() ? 'Saving…' : 'Save category' }}
+          </button>
+          <button class="btn btn-link" type="button" (click)="closePanel()">Cancel</button>
+        </form>
+      </div>
+    </div>
+  }
+}
+
+<p class="small text-muted">
+  The storefront's category filter includes descendants — a product in "Vegetables" appears under
+  "Fresh Food" too — so where a category sits decides what it shows.
+</p>

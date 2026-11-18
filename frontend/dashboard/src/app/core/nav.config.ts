@@ -93,6 +93,14 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         requiredPermission: 'product:read',
       },
       {
+        // TASK-142. Beside Products rather than under Administration: a
+        // category is catalogue structure, not an internal-account concern.
+        label: 'Categories',
+        icon: 'fa-sitemap',
+        route: '/categories',
+        requiredPermission: 'category:read',
+      },
+      {
         label: 'Inventory',
         icon: 'fa-warehouse',
         route: '/inventory',
