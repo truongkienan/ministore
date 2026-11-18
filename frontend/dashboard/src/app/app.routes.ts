@@ -4,6 +4,7 @@ import { ShellLayout } from './layout/shell-layout';
 import { ChangePasswordPage } from './pages/change-password-page';
 import { LoginPage } from './pages/login-page';
 import { PlaceholderPage } from './pages/placeholder-page';
+import { UsersPage } from './pages/users-page';
 import { UnauthorisedPage } from './pages/unauthorised-page';
 
 /**
@@ -102,6 +103,14 @@ export const routes: Routes = [
         path: 'customers',
         component: PlaceholderPage,
         data: { title: 'Customers', plannedIn: 'no Phase 13 task yet', requiredPermission: 'customer:read' },
+      },
+      {
+        // TASK-140, the first route here that is a real page rather than a
+        // placeholder. Its permission must match nav.config.ts's "Internal
+        // users" item, which permission-consistency.spec.ts enforces.
+        path: 'users',
+        component: UsersPage,
+        data: { title: 'Internal users', requiredPermission: 'user:read' },
       },
       {
         // No requiredPermission: a user refused everything must be able to

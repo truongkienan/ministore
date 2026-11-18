@@ -1,0 +1,293 @@
+<!--
+  Internal account management — TASK-140.
+
+  The template's card-and-table page shape, with the three edit panels inline
+  rather than in Bootstrap modals: a modal needs Bootstrap's JavaScript, which
+  Q-009 removed. An inline card does the same job, needs no plugin, and keeps
+  the row being edited visible above it.
+-->
+<h1 class="mt-4">Internal users</h1>
+<app-breadcrumb [trail]="['MiniStore dashboard', 'Internal users']" />
+
+@if (error()) {
+  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+}
+
+@if (notice()) {
+  <div class="alert alert-success" role="status">{{ notice() }}</div>
+}
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="fas fa-users mr-1"></i> Accounts</span>
+
+    <!--
+      TASK-139's directive, first real caller. The route guard has already
+      checked user:read to get here; it has not checked user:create, so an
+      account holding only the read permission sees the directory and no
+      button — rather than a button that 403s.
+    -->
+    <button
+      *appHasPermission="'user:create'"
+      type="button"
+      class="btn btn-primary btn-sm"
+      (click)="openCreate()"
+    >
+      <i class="fas fa-plus mr-1"></i> New account
+    </button>
+  </div>
+
+  <div class="card-body">
+    @if (loading()) {
+      <p class="text-muted mb-0">Loading accounts…</p>
+    } @else {
+      <app-data-table
+        [rows]="rows()"
+        [columns]="columns()"
+        emptyMessage="No internal accounts exist yet."
+      />
+    }
+  </div>
+</div>
+
+<!-- ===================== cell templates ===================== -->
+
+<ng-template #statusCell let-user>
+  <span [class]="badgeClass(user.status)">{{ user.status }}</span>
+
+  @if (user.mustChangePassword) {
+    <!--
+      Worth surfacing: every account created here starts this way, so a row
+      still showing it has never been signed into.
+    -->
+    <span class="badge badge-info ml-1" title="Has not signed in and chosen a password yet">
+      password change pending
+    </span>
+  }
+</ng-template>
+
+<ng-template #rolesCell let-user>
+  @if (rolesByUser().get(user.id); as names) {
+    @if (names.length) {
+      @for (name of names; track name) {
+        <span class="badge badge-light border mr-1">{{ name }}</span>
+      }
+    } @else {
+      <span class="text-muted">no roles</span>
+    }
+  } @else {
+    <span class="text-muted">…</span>
+  }
+</ng-template>
+
+<ng-template #actionsCell let-user>
+  <div class="btn-group btn-group-sm">
+    <button
+      *appHasPermission="'user:update'"
+      type="button"
+      class="btn btn-outline-secondary"
+      [disabled]="busy()"
+      (click)="openEdit(user)"
+    >
+      Edit
+    </button>
+
+    <button
+      *appHasPermission="'user:update'"
+      type="button"
+      class="btn btn-outline-secondary"
+      [disabled]="busy()"
+      (click)="openRoles(user)"
+    >
+      Roles
+    </button>
+
+    <!--
+      Activate / Suspend, and DISABLED gets neither: the enum has three values,
+      the task names two actions, and nothing distinguishes suspended from
+      disabled today. A DISABLED row therefore displays and is left alone
+      rather than being quietly reinterpreted.
+
+      Your own row cannot be suspended. The API would allow it; losing the
+      dashboard mid-session is just a bad outcome with no undo.
+    -->
+    @if (user.status === 'ACTIVE') {
+      <button
+        *appHasPermission="'user:update'"
+        type="button"
+        class="btn btn-outline-warning"
+        [disabled]="busy() || isSelf(user)"
+        [title]="isSelf(user) ? 'You cannot suspend your own account' : 'Suspend this account'"
+        (click)="setStatus(user, 'SUSPENDED')"
+      >
+        Suspend
+      </button>
+    } @else if (user.status === 'SUSPENDED') {
+      <button
+        *appHasPermission="'user:update'"
+        type="button"
+        class="btn btn-outline-success"
+        [disabled]="busy()"
+        (click)="setStatus(user, 'ACTIVE')"
+      >
+        Activate
+      </button>
+    }
+  </div>
+</ng-template>
+
+<!-- ===================== panels ===================== -->
+
+@if (panel(); as open) {
+  @if (open.kind === 'create') {
+    <div class="card mb-4">
+      <div class="card-header">New internal account</div>
+      <div class="card-body">
+        <form [formGroup]="createForm" (ngSubmit)="submitCreate()">
+          <div class="form-group">
+            <label class="small mb-1" for="newUsername">Username</label>
+            <input class="form-control" id="newUsername" type="text" formControlName="username" />
+            <small class="form-text text-muted">
+              Lowercase, starting with a letter; digits, dots, underscores and hyphens allowed.
+              Cannot be changed later.
+            </small>
+            @if (createForm.controls.username.touched && createForm.controls.username.invalid) {
+              <small class="text-danger">
+                A username in that format is required.
+              </small>
+            }
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="newFullName">Full name</label>
+            <input class="form-control" id="newFullName" type="text" formControlName="fullName" />
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="newEmail">Email</label>
+            <input class="form-control" id="newEmail" type="email" formControlName="email" />
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="newPassword">Initial password</label>
+            <input
+              class="form-control"
+              id="newPassword"
+              type="password"
+              autocomplete="new-password"
+              formControlName="password"
+            />
+            <!--
+              Stated plainly because it changes what the admin has to do next:
+              the account is created with must_change_password = true, so this
+              password works exactly once and has to be passed on out of band.
+            -->
+            <small class="form-text text-muted">
+              At least {{ minLength }} characters. The new user must change it at their first
+              sign-in, so pass it to them directly — it will not be shown again.
+            </small>
+            @if (createForm.controls.password.touched && createForm.controls.password.invalid) {
+              <small class="text-danger">
+                A password of at least {{ minLength }} characters is required.
+              </small>
+            }
+          </div>
+
+          <button class="btn btn-primary mr-2" type="submit" [disabled]="busy()">
+            {{ busy() ? 'Creating…' : 'Create account' }}
+          </button>
+          <button class="btn btn-link" type="button" (click)="closePanel()">Cancel</button>
+        </form>
+      </div>
+    </div>
+  }
+
+  @if (open.kind === 'edit') {
+    <div class="card mb-4">
+      <div class="card-header">Edit {{ open.user.username }}</div>
+      <div class="card-body">
+        <form [formGroup]="editForm" (ngSubmit)="submitEdit(open.user)">
+          <!--
+            Username is shown but not editable, and password is absent
+            entirely. UpdateInternalUserRequest is exactly {email, fullName} —
+            offering either field would send something the server drops.
+          -->
+          <div class="form-group">
+            <label class="small mb-1" for="editUsername">Username</label>
+            <input class="form-control" id="editUsername" type="text" [value]="open.user.username" disabled />
+            <small class="form-text text-muted">Usernames cannot be changed.</small>
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="editFullName">Full name</label>
+            <input class="form-control" id="editFullName" type="text" formControlName="fullName" />
+          </div>
+
+          <div class="form-group">
+            <label class="small mb-1" for="editEmail">Email</label>
+            <input class="form-control" id="editEmail" type="email" formControlName="email" />
+          </div>
+
+          <button class="btn btn-primary mr-2" type="submit" [disabled]="busy()">
+            {{ busy() ? 'Saving…' : 'Save changes' }}
+          </button>
+          <button class="btn btn-link" type="button" (click)="closePanel()">Cancel</button>
+        </form>
+      </div>
+    </div>
+  }
+
+  @if (open.kind === 'roles') {
+    <div class="card mb-4">
+      <div class="card-header">Roles for {{ open.user.username }}</div>
+      <div class="card-body">
+        <!--
+          Checkboxes submitted whole, because PUT /{id}/roles is a FULL
+          REPLACE taking the complete list. An add/remove UI would be lying
+          about what the request does.
+        -->
+        <p class="small text-muted">
+          Ticked roles replace the account's current set. Permissions are the union of every
+          role's.
+        </p>
+
+        @for (role of roles(); track role.id) {
+          <div class="form-check">
+            <input
+              class="form-check-input"
+              type="checkbox"
+              [id]="'role-' + role.id"
+              [checked]="isRoleSelected(role.id)"
+              (change)="toggleRole(role.id)"
+            />
+            <label class="form-check-label" [for]="'role-' + role.id">
+              <strong>{{ role.name }}</strong>
+              <span class="text-muted"> — {{ role.description }}</span>
+            </label>
+          </div>
+        } @empty {
+          <p class="text-muted">No roles could be loaded.</p>
+        }
+
+        <button
+          class="btn btn-primary mt-3 mr-2"
+          type="button"
+          [disabled]="busy()"
+          (click)="submitRoles(open.user)"
+        >
+          {{ busy() ? 'Saving…' : 'Save roles' }}
+        </button>
+        <button class="btn btn-link mt-3" type="button" (click)="closePanel()">Cancel</button>
+      </div>
+    </div>
+  }
+}
+
+<!--
+  Said once, where someone looking for a delete button will look. There is no
+  user:delete permission and no DELETE endpoint; accounts that appear in audit
+  records should not vanish from under them.
+-->
+<p class="small text-muted">
+  Accounts cannot be deleted — suspend them instead, so audit records keep naming a real account.
+</p>

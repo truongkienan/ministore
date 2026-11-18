@@ -1,0 +1,114 @@
+<!--
+  The template's own table markup — TASK-140.
+
+  `.card`, `.table`, `.table-bordered` and the header structure are copied from
+  tables.html so this looks like the SB Admin page it replaces. What is NOT
+  copied is everything DataTables supplied: the search box, the sort arrows and
+  the pager below are Angular, because Q-009 removed jQuery and the plugin with
+  it.
+-->
+@if (searchable()) {
+  <div class="row mb-3">
+    <div class="col-md-5">
+      <input
+        type="search"
+        class="form-control"
+        placeholder="Search…"
+        aria-label="Search the table"
+        [value]="search()"
+        (input)="onSearch($any($event.target).value)"
+      />
+    </div>
+  </div>
+}
+
+<div class="table-responsive">
+  <table class="table table-bordered table-hover" width="100%" cellspacing="0">
+    <thead>
+      <tr>
+        @for (column of columns(); track column.header; let index = $index) {
+          <!--
+            A button inside the th, not a click handler on the th itself: a
+            sortable header has to be reachable and operable from a keyboard,
+            and a bare <th (click)> is neither focusable nor announced.
+            Non-sortable columns render plain text so nothing suggests
+            otherwise.
+          -->
+          <th scope="col">
+            @if (column.sortable === false) {
+              {{ column.header }}
+            } @else {
+              <button
+                type="button"
+                class="btn btn-link p-0 text-reset font-weight-bold"
+                [attr.aria-sort]="
+                  sortColumn() === index ? (sortDirection() === 'asc' ? 'ascending' : 'descending') : 'none'
+                "
+                (click)="toggleSort(index)"
+              >
+                {{ column.header }}
+                <span aria-hidden="true">{{ sortIndicator(index) }}</span>
+              </button>
+            }
+          </th>
+        }
+      </tr>
+    </thead>
+
+    <tbody>
+      @for (row of page(); track $index) {
+        <tr>
+          @for (column of columns(); track column.header) {
+            <td [class]="column.cellClass ?? ''">
+              @if (column.template) {
+                <ng-container
+                  [ngTemplateOutlet]="column.template"
+                  [ngTemplateOutletContext]="{ $implicit: row }"
+                />
+              } @else {
+                {{ column.value(row) }}
+              }
+            </td>
+          }
+        </tr>
+      } @empty {
+        <!--
+          An empty table with no message reads as a page that failed to load.
+          Saying so, in a cell spanning every column so the border stays intact.
+        -->
+        <tr>
+          <td [attr.colspan]="columns().length" class="text-center text-muted py-4">
+            {{ search() ? 'Nothing matches that search.' : emptyMessage() }}
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@if (pageCount() > 1) {
+  <div class="d-flex justify-content-between align-items-center">
+    <small class="text-muted">
+      Page {{ currentPage() }} of {{ pageCount() }} — {{ sorted().length }} row(s)
+    </small>
+
+    <div class="btn-group">
+      <button
+        type="button"
+        class="btn btn-outline-secondary btn-sm"
+        [disabled]="currentPage() === 1"
+        (click)="previousPage()"
+      >
+        Previous
+      </button>
+      <button
+        type="button"
+        class="btn btn-outline-secondary btn-sm"
+        [disabled]="currentPage() === pageCount()"
+        (click)="nextPage()"
+      >
+        Next
+      </button>
+    </div>
+  </div>
+}

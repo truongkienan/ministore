@@ -20,6 +20,16 @@ import { SessionStore } from '../core/session.store';
  * it and the POST fails on an expired token, and a user who was not told would
  * read that as the new password being rejected.
  */
+/**
+ * The client-side length hint, matching infra/.env.example's default.
+ *
+ * Exported so the template and TASK-140's user-creation form read the same
+ * number rather than each hard-coding one — two forms drifting on a password
+ * rule is the kind of difference nobody notices until one of them rejects
+ * something the other accepted.
+ */
+export const RECOMMENDED_MIN_LENGTH = 12;
+
 @Component({
   selector: 'app-change-password-page',
   imports: [ReactiveFormsModule],
@@ -33,11 +43,26 @@ export class ChangePasswordPage {
 
   protected readonly form = this.formBuilder.nonNullable.group(
     {
-      // Twelve, matching BootstrapAdminRunner's own floor — it throws
-      // IllegalStateException below that length. Checking here as well means a
-      // short password is refused before a round trip, not instead of one:
-      // the server remains the authority.
-      newPassword: ['', [Validators.required, Validators.minLength(12)]],
+      /*
+       * A HINT, NOT THE RULE, and the first version of this comment was wrong
+       * about that — TASK-140 found it.
+       *
+       * It claimed twelve "matches BootstrapAdminRunner's own floor". There is
+       * no floor to match: all three server paths — bootstrap, user creation
+       * and this change — read `properties.passwordMinLength()`, which is
+       * `${INTERNAL_PASSWORD_MIN_LENGTH:12}`. The default is twelve; this
+       * project's own infra/.env sets 3, so on a developer machine the server
+       * accepts passwords this form refuses.
+       *
+       * THE CLIENT CANNOT KNOW THE REAL MINIMUM — it is server configuration
+       * exposed through no endpoint. So twelve stays as a sensible hint that
+       * matches .env.example, and the mismatch runs in the safe direction:
+       * stricter here than there, so nothing is let through that the server
+       * would reject. When they disagree the server wins and says so —
+       * PasswordTooShortException carries the real number, and the catch in
+       * AuthService.changePassword surfaces its message verbatim.
+       */
+      newPassword: ['', [Validators.required, Validators.minLength(RECOMMENDED_MIN_LENGTH)]],
       confirmPassword: ['', Validators.required],
     },
     { validators: passwordsMatch },
@@ -45,6 +70,9 @@ export class ChangePasswordPage {
 
   protected readonly error = signal<string | null>(null);
   protected readonly submitting = signal(false);
+
+  /** For the template, so the number appears once in this file. */
+  protected readonly minLength = RECOMMENDED_MIN_LENGTH;
 
   /** Whether a password-change session is actually in progress. */
   protected readonly inProgress = signal(this.session.read()?.mustChangePassword === true);

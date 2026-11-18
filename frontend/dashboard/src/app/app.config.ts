@@ -1,7 +1,8 @@
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
-import { provideHttpClient, withFetch } from '@angular/common/http';
+import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { routes } from './app.routes';
+import { authInterceptor } from './core/auth.interceptor';
 import { provideSessionRestore } from './core/session-restore';
 
 export const appConfig: ApplicationConfig = {
@@ -19,10 +20,16 @@ export const appConfig: ApplicationConfig = {
      */
     provideRouter(routes, withComponentInputBinding()),
 
-    // TASK-138. withFetch because the dashboard talks to the gateway on a
-    // different origin and fetch is the supported backend going forward;
-    // XmlHttpRequest remains the default only for compatibility.
-    provideHttpClient(withFetch()),
+    /*
+     * TASK-138. withFetch because the dashboard talks to the gateway on a
+     * different origin and fetch is the supported backend going forward;
+     * XmlHttpRequest remains the default only for compatibility.
+     *
+     * withInterceptors is TASK-140: authInterceptor attaches the session token
+     * to gateway requests, so the six user-management calls — and everything
+     * TASK-141 onwards adds — do not each set the header by hand.
+     */
+    provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
 
     /*
      * TASK-138, replacing TASK-137's providePlaceholderPermissions().
