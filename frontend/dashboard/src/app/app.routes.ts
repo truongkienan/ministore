@@ -1,11 +1,14 @@
 import { Routes } from '@angular/router';
+import { permissionGuard } from './core/permission.guard';
 import { ShellLayout } from './layout/shell-layout';
 import { ChangePasswordPage } from './pages/change-password-page';
 import { LoginPage } from './pages/login-page';
 import { PlaceholderPage } from './pages/placeholder-page';
+import { UnauthorisedPage } from './pages/unauthorised-page';
 
 /**
- * Two layouts, not one — TASK-138 restructuring TASK-137's flat list.
+ * Two layouts, not one — TASK-138 restructuring TASK-137's flat list, now
+ * guarded by TASK-139.
  *
  * /login and /change-password render the template's #layoutAuthentication: a
  * centred card on a coloured background, no sidenav, no topnav. Everything else
@@ -18,13 +21,27 @@ import { PlaceholderPage } from './pages/placeholder-page';
  * pathMatch, which prefix-matches every URL, so it would swallow /login if it
  * came first. The two authentication routes are therefore declared above it.
  *
- * STILL NO ROUTE GUARDS, and now the absence is conspicuous: there is a login,
- * so nothing stops someone typing /orders and getting the shell with an empty
- * sidenav. TASK-139 is exactly that task — "implement a route guard checking
- * the permission a route declares" — and it has the /unauthorised page below to
- * send a refused user to. Guarding here would duplicate what it is about to
- * build, against a `requiredPermission` that nav.config.ts declares per nav
- * item rather than per route.
+ * THE GUARD IS ON THE PARENT, ONCE, NOT ON EACH CHILD — TASK-139. Angular runs
+ * a parent's canActivate before resolving its children, so one declaration
+ * covers every route in the shell including ones added later. Per-child guards
+ * would be the version where TASK-140 adds a page, forgets the guard, and the
+ * page is simply open: the same drift nav.config.ts avoids by making
+ * requiredPermission a required field.
+ *
+ * EVERY DASHBOARD ROUTE NOW DECLARES THE PERMISSION IT NEEDS, and the strings
+ * duplicate what nav.config.ts says per nav item. That duplication is
+ * deliberate and tested: deriving the guard's permission from NAV_SECTIONS
+ * would leave /unauthorised, the wildcard, and every future detail route
+ * (/orders/:id) with no nav item and therefore no permission — and each of
+ * those exceptions is a door. permission-consistency.spec.ts fails if the two
+ * files ever disagree, which is the same shape as TopicDeclarationTest and
+ * ChangeLogVersionTest in `common`.
+ *
+ * /unauthorised AND THE WILDCARD DECLARE NO PERMISSION, deliberately. A user
+ * refused everything must still be able to read the page explaining why —
+ * otherwise the 403 page redirects to itself — and a signed-in user who
+ * mistypes a URL should get the dashboard's 404 rather than a lecture. Both
+ * still require a session, so a signed-out visitor gets /login instead.
  *
  * The dashboard components are still PLACEHOLDERS; TASK-140 onwards replace
  * them. The wildcard maps to TASK-134's 404.html mapping, and sits inside the
@@ -43,37 +60,54 @@ export const routes: Routes = [
   {
     path: '',
     component: ShellLayout,
+    canActivate: [permissionGuard],
     children: [
+      /*
+       * plannedIn CORRECTED HERE — TASK-139. TASK-137 filled these in
+       * sequentially (139, 140, 141, 142, 143) and the sequence was wrong:
+       * TASK-140 is INTERNAL user management, not storefront customers, and
+       * TASK-141 is roles, not products. Checked against task_list.md rather
+       * than assumed, which is how the error was found.
+       *
+       * TWO OF THESE PAGES HAVE NO OWNING TASK, and saying so beats naming a
+       * plausible number. TASK-134's mapping sends index.html to `/` and
+       * tables.html to four routes including /customers, but Phase 13's
+       * remaining tasks are internal users (140), roles (141), catalog (142),
+       * inventory (143), orders (144), audit (145) and build config (146).
+       * Nothing builds the dashboard home, and nothing builds a customer list.
+       * Recorded in the Change Log as a gap for the backlog.
+       */
       {
         path: '',
         component: PlaceholderPage,
         pathMatch: 'full',
-        data: { title: 'Dashboard', plannedIn: 'TASK-139' },
+        data: { title: 'Dashboard', plannedIn: 'no Phase 13 task yet', requiredPermission: 'order:read' },
       },
       {
         path: 'orders',
         component: PlaceholderPage,
-        data: { title: 'Orders', plannedIn: 'TASK-140' },
+        data: { title: 'Orders', plannedIn: 'TASK-144', requiredPermission: 'order:read' },
       },
       {
         path: 'products',
         component: PlaceholderPage,
-        data: { title: 'Products', plannedIn: 'TASK-141' },
+        data: { title: 'Products', plannedIn: 'TASK-142', requiredPermission: 'product:read' },
       },
       {
         path: 'inventory',
         component: PlaceholderPage,
-        data: { title: 'Inventory', plannedIn: 'TASK-142' },
+        data: { title: 'Inventory', plannedIn: 'TASK-143', requiredPermission: 'inventory:read' },
       },
       {
         path: 'customers',
         component: PlaceholderPage,
-        data: { title: 'Customers', plannedIn: 'TASK-143' },
+        data: { title: 'Customers', plannedIn: 'no Phase 13 task yet', requiredPermission: 'customer:read' },
       },
       {
+        // No requiredPermission: a user refused everything must be able to
+        // read this. See the guard — a session is still required.
         path: 'unauthorised',
-        component: PlaceholderPage,
-        data: { title: 'Not permitted', plannedIn: 'TASK-139' },
+        component: UnauthorisedPage,
       },
       {
         path: '**',
