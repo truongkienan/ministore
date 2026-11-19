@@ -82,7 +82,7 @@ public class AuditService {
      * so the sort is not the caller's choice.
      */
     @Transactional(readOnly = true)
-    public AuditLogPage search(String actorUsername, String action,
+    public AuditLogPage search(String actorUsername, String action, String resourceType,
                                Instant from, Instant to,
                                int page, int size) {
 
@@ -95,6 +95,7 @@ public class AuditService {
             effectiveTo,
             blankToNull(actorUsername),
             blankToNull(action),
+            blankToNull(resourceType),
             PageRequest.of(Math.max(page, 0), effectiveSize,
                 Sort.by(Sort.Direction.DESC, "createdAt")));
 

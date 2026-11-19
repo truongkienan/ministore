@@ -121,11 +121,12 @@ phases arrive (TASK-016).
   internal login and the forced password change all exist, and the placeholder permission
   set is deleted.** Permissions now come from the internal token's `perms` claim, and the
   session lives in `sessionStorage` under `ministore.dashboard.session`
-  (`ministore.client.session` is reserved for the client app). **TASK-139 through TASK-144 are done too —
-  see v11.17, v11.19–v11.23 — so a route guard, a `*appHasPermission` directive, the real
+  (`ministore.client.session` is reserved for the client app). **TASK-139 through TASK-145 are done too —
+  see v11.17, v11.19–v11.24 — so a route guard, a `*appHasPermission` directive, the real
   403 page, a reusable `DataTable`, a recursive `CategoryTree`, an `authInterceptor` with
-  token refresh, and the internal-user, role, category, product, inventory and order pages
-  all exist. TASK-145 (audit log viewer) is next and needs no decision.**
+  token refresh, and the internal-user, role, category, product, inventory, order and
+  audit pages all exist. TASK-146 (dashboard build configuration) is the last task in
+  Phase 13 and needs no decision.**
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
@@ -146,6 +147,13 @@ phases arrive (TASK-016).
   all three server paths read it. The dashboard's two password forms show 12 as a hint
   from one shared constant, so on a developer machine they are stricter than the server —
   the safe direction, and the server's own message wins when they disagree.
+- **`AuditLogPage` uses `items`/`totalItems`, NOT `content`/`totalElements`** — it
+  predates `common`'s `PageResponse`. A client reading the usual keys gets an empty table
+  and no error at all, so `audit.service.ts` declares its own interface (v11.24).
+- **Audit action names are inconsistent: `order.status.change` is lowercase dotted where
+  all ten internal-identity actions are UPPER_SNAKE (v11.24).** The Action filter is an
+  exact match, so searching `ORDER_STATUS_CHANGE` finds nothing. Renaming a stored action
+  is a data migration; a backlog candidate, not fixed.
 - **order-service is now routed at the gateway, and was not before TASK-144 (v11.23).**
   `ORDER_URI` had been in `.env` since Phase 9 with no route using it, so
   `/api/v1/internal/orders` fell into the broad `internal-api` predicate and answered 404
@@ -252,7 +260,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.23. Read the recent entries before starting a task — several record
+- Change Log is at v11.24. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -32,6 +32,16 @@ public class AuditController {
     public ResponseEntity<AuditLogPage> search(
         @RequestParam(required = false) String actor,
         @RequestParam(required = false) String action,
+
+        /**
+         * The TARGET of the action — TASK-145.
+         *
+         * Named resourceType rather than "target" to match the column and the
+         * response field, so a reader of the JSON can tell which key the
+         * filter applies to without a mapping in between.
+         */
+        @RequestParam(required = false) String resourceType,
+
         @RequestParam(required = false)
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
         @RequestParam(required = false)
@@ -39,6 +49,7 @@ public class AuditController {
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "50") int size) {
 
-        return ResponseEntity.ok(auditService.search(actor, action, from, to, page, size));
+        return ResponseEntity.ok(
+            auditService.search(actor, action, resourceType, from, to, page, size));
     }
 }

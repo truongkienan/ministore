@@ -1,0 +1,205 @@
+<!--
+  The audit log viewer — TASK-145.
+
+  Read-only by design. The controller's own comment: "a trail an administrator
+  can edit is not an audit trail." So there is no action on a row beyond
+  reading it.
+-->
+<h1 class="mt-4">Audit log</h1>
+<app-breadcrumb [trail]="['MiniStore dashboard', 'Audit log']" />
+
+@if (error()) {
+  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+}
+
+<div class="card mb-4">
+  <div class="card-header"><i class="fas fa-filter mr-1"></i> Filters</div>
+  <div class="card-body">
+    <!--
+      The four the task names: actor, action, target and date range. The target
+      filter is TASK-145's own addition — the column existed and the WHERE
+      clause did not.
+    -->
+    <form [formGroup]="searchForm" (ngSubmit)="search()" class="form-row">
+      <div class="form-group col-md-3">
+        <label class="small mb-1" for="auditActor">Actor</label>
+        <input class="form-control" id="auditActor" type="text" formControlName="actor" />
+        <small class="form-text text-muted">Exact username.</small>
+      </div>
+
+      <div class="form-group col-md-3">
+        <label class="small mb-1" for="auditAction">Action</label>
+        <input class="form-control" id="auditAction" type="text" formControlName="action" />
+        <small class="form-text text-muted">e.g. ROLE_CREATED, LOGIN_FAILED.</small>
+      </div>
+
+      <div class="form-group col-md-2">
+        <label class="small mb-1" for="auditTarget">Target type</label>
+        <input class="form-control" id="auditTarget" type="text" formControlName="resourceType" />
+        <small class="form-text text-muted">e.g. Role, InternalUser.</small>
+      </div>
+
+      <div class="form-group col-md-2">
+        <label class="small mb-1" for="auditFrom">From</label>
+        <input class="form-control" id="auditFrom" type="date" formControlName="from" />
+      </div>
+
+      <div class="form-group col-md-2">
+        <label class="small mb-1" for="auditTo">To</label>
+        <input class="form-control" id="auditTo" type="date" formControlName="to" />
+      </div>
+
+      <div class="form-group col-12 mb-0">
+        <button class="btn btn-primary mr-2" type="submit" [disabled]="loading()">Search</button>
+        <button class="btn btn-link" type="button" (click)="clearSearch()">Clear</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="fas fa-clipboard-list mr-1"></i> Entries</span>
+    <small class="text-muted">{{ totalItems() }} entr{{ totalItems() === 1 ? 'y' : 'ies' }}</small>
+  </div>
+
+  <div class="card-body">
+    @if (loading()) {
+      <p class="text-muted mb-0">Searching…</p>
+    } @else {
+      <!--
+        searchable is false: the filters above are the server's, and the log
+        grows without bound — a client-side box over one page would quietly
+        disagree with the result count beside it.
+      -->
+      <app-data-table
+        [rows]="rows()"
+        [columns]="columns()"
+        [searchable]="false"
+        [pageSize]="100"
+        emptyMessage="No entries match those filters."
+      />
+
+      @if (totalPages() > 1) {
+        <div class="d-flex justify-content-between align-items-center">
+          <small class="text-muted">Page {{ pageIndex() + 1 }} of {{ totalPages() }}</small>
+          <div class="btn-group">
+            <button
+              class="btn btn-outline-secondary btn-sm"
+              type="button"
+              [disabled]="pageIndex() === 0"
+              (click)="previousPage()"
+            >
+              Previous
+            </button>
+            <button
+              class="btn btn-outline-secondary btn-sm"
+              type="button"
+              [disabled]="pageIndex() + 1 >= totalPages()"
+              (click)="nextPage()"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</div>
+
+<!-- ===================== cell templates ===================== -->
+
+<ng-template #actorCell let-entry>
+  @if (entry.actorUsername) {
+    {{ entry.actorUsername }}
+  } @else {
+    <!--
+      No actor is a real case rather than missing data: a failed login records
+      the username that was tried and no actor id at all.
+    -->
+    <span class="text-muted">system</span>
+  }
+</ng-template>
+
+<ng-template #targetCell let-entry>
+  <span class="badge badge-light border">{{ entry.resourceType }}</span>
+  @if (entry.resourceId) {
+    <code class="small ml-1">{{ entry.resourceId }}</code>
+  }
+</ng-template>
+
+<ng-template #detailCell let-entry>
+  @if (hasState(entry)) {
+    <button
+      type="button"
+      class="btn btn-link btn-sm p-0"
+      (click)="toggleDetail(entry)"
+    >
+      {{ isExpanded(entry) ? 'Hide' : 'What changed' }}
+    </button>
+  } @else {
+    <!--
+      Many entries have nothing to expand — a LOGIN_SUCCEEDED records who and
+      when and no before or after. A control that reveals nothing is worse than
+      none.
+    -->
+    <span class="text-muted small">—</span>
+  }
+</ng-template>
+
+<!-- ===================== expanded state ===================== -->
+
+@if (expanded()) {
+  @for (entry of rows(); track entry.id) {
+    @if (isExpanded(entry)) {
+      <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>
+            {{ entry.action }} on
+            <span class="badge badge-light border">{{ entry.resourceType }}</span>
+            @if (entry.resourceId) {
+              <code class="small">{{ entry.resourceId }}</code>
+            }
+          </span>
+          <button class="btn btn-outline-secondary btn-sm" type="button" (click)="toggleDetail(entry)">
+            Close
+          </button>
+        </div>
+
+        <div class="card-body">
+          <p class="small text-muted">
+            {{ entry.actorUsername ?? 'system' }} at {{ entry.createdAt }}
+            @if (entry.ipAddress) {
+              from {{ entry.ipAddress }}
+            }
+            @if (entry.userAgent) {
+              <span class="d-block">{{ entry.userAgent }}</span>
+            }
+          </p>
+
+          <!--
+            The snapshots are free-form JSONB — each action decides what is
+            worth capturing — so they are rendered as formatted JSON rather
+            than as fields. Pretty-printed, because a snapshot on one line is
+            unreadable.
+          -->
+          <div class="row">
+            <div class="col-md-6">
+              <h6 class="text-uppercase small text-muted">Before</h6>
+              <pre class="small bg-light p-2 mb-0">{{ format(entry.beforeState) }}</pre>
+            </div>
+            <div class="col-md-6">
+              <h6 class="text-uppercase small text-muted">After</h6>
+              <pre class="small bg-light p-2 mb-0">{{ format(entry.afterState) }}</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+  }
+}
+
+<p class="small text-muted">
+  The audit log cannot be edited or deleted from here, deliberately — a trail an administrator can
+  change is not a trail.
+</p>

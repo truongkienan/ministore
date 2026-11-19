@@ -145,6 +145,15 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         route: '/roles',
         requiredPermission: 'role:read',
       },
+      {
+        // TASK-145. `audit:read` is held by ADMIN alone among the seeded
+        // roles, so this item is invisible to CATALOG_MANAGER and
+        // ORDER_MANAGER.
+        label: 'Audit log',
+        icon: 'fa-clipboard-list',
+        route: '/audit',
+        requiredPermission: 'audit:read',
+      },
     ],
   },
 ];
