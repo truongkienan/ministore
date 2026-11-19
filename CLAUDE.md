@@ -121,12 +121,13 @@ phases arrive (TASK-016).
   internal login and the forced password change all exist, and the placeholder permission
   set is deleted.** Permissions now come from the internal token's `perms` claim, and the
   session lives in `sessionStorage` under `ministore.dashboard.session`
-  (`ministore.client.session` is reserved for the client app). **TASK-139 through TASK-145 are done too —
-  see v11.17, v11.19–v11.24 — so a route guard, a `*appHasPermission` directive, the real
-  403 page, a reusable `DataTable`, a recursive `CategoryTree`, an `authInterceptor` with
-  token refresh, and the internal-user, role, category, product, inventory, order and
-  audit pages all exist. TASK-146 (dashboard build configuration) is the last task in
-  Phase 13 and needs no decision.**
+  (`ministore.client.session` is reserved for the client app). TASK-139 through TASK-145
+  are done too — see v11.17 and v11.19–v11.24 — so a route guard, a `*appHasPermission`
+  directive, the real 403 page, a reusable `DataTable`, a recursive `CategoryTree`, an
+  `authInterceptor` with token refresh, and the internal-user, role, category, product,
+  inventory, order and audit pages all exist. **PHASE 13 IS COMPLETE: TASK-146 finished it
+  (v11.25).** The dashboard has `src/environments` with `fileReplacements`, every page is
+  `loadComponent`, and the production build is 492 kB under its own 500 kB budget.
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
@@ -147,6 +148,15 @@ phases arrive (TASK-016).
   all three server paths read it. The dashboard's two password forms show 12 as a hint
   from one shared constant, so on a developer machine they are stricter than the server —
   the safe direction, and the server's own message wins when they disagree.
+- **`environment.ts` IS THE PRODUCTION FILE; `environment.development.ts` replaces it in
+  dev (v11.25).** The naming reads backwards and is the one trap in that mechanism.
+  Production's `apiBaseUrl` is EMPTY — same-origin — because TASK-179 proxies API paths.
+  **The deployment-host clause of TASK-146 was deferred to TASK-178, which owns it.**
+  Q-008 does not block it: that question is about datastores, not a static SPA's host.
+- **Every dashboard route is `loadComponent`, and `api.config.spec.ts` enforces it
+  (v11.25).** Adding `component: SomePage` compiles and passes everything else while
+  quietly returning that page to the initial bundle. `ShellLayout` and `permissionGuard`
+  stay eager on purpose.
 - **`AuditLogPage` uses `items`/`totalItems`, NOT `content`/`totalElements`** — it
   predates `common`'s `PageResponse`. A client reading the usual keys gets an empty table
   and no error at all, so `audit.service.ts` declares its own interface (v11.24).
@@ -260,7 +270,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.24. Read the recent entries before starting a task — several record
+- Change Log is at v11.25. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -1,21 +1,21 @@
 import { Routes } from '@angular/router';
 import { permissionGuard } from './core/permission.guard';
 import { ShellLayout } from './layout/shell-layout';
-import { ChangePasswordPage } from './pages/change-password-page';
-import { LoginPage } from './pages/login-page';
-import { PlaceholderPage } from './pages/placeholder-page';
-import { AuditPage } from './pages/audit-page';
-import { CategoriesPage } from './pages/categories-page';
-import { InventoryPage } from './pages/inventory-page';
-import { OrdersPage } from './pages/orders-page';
-import { ProductsPage } from './pages/products-page';
-import { RolesPage } from './pages/roles-page';
-import { UsersPage } from './pages/users-page';
-import { UnauthorisedPage } from './pages/unauthorised-page';
 
 /**
  * Two layouts, not one — TASK-138 restructuring TASK-137's flat list, now
- * guarded by TASK-139.
+ * guarded by TASK-139 and lazily loaded by TASK-146.
+ *
+ * EVERY PAGE IS loadComponent, NOT component — TASK-146. All eleven were
+ * eagerly imported, so the initial bundle carried every page whether or not a
+ * user visited it: 652 kB against the scaffold's own 500 kB warning budget,
+ * and getting worse with each page added. Splitting them means the shell plus
+ * one page on first paint.
+ *
+ * ShellLayout AND permissionGuard STAY EAGER, deliberately. The shell renders
+ * on every dashboard route, so deferring it would buy nothing and add a wait
+ * before the first paint; and a lazily-loaded guard would have to be fetched
+ * before it could refuse anyone, which is the wrong order for a check.
  *
  * /login and /change-password render the template's #layoutAuthentication: a
  * centred card on a coloured background, no sidenav, no topnav. Everything else
@@ -58,11 +58,11 @@ import { UnauthorisedPage } from './pages/unauthorised-page';
 export const routes: Routes = [
   {
     path: 'login',
-    component: LoginPage,
+    loadComponent: () => import('./pages/login-page').then((m) => m.LoginPage),
   },
   {
     path: 'change-password',
-    component: ChangePasswordPage,
+    loadComponent: () => import('./pages/change-password-page').then((m) => m.ChangePasswordPage),
   },
   {
     path: '',
@@ -86,37 +86,37 @@ export const routes: Routes = [
        */
       {
         path: '',
-        component: PlaceholderPage,
+        loadComponent: () => import('./pages/placeholder-page').then((m) => m.PlaceholderPage),
         pathMatch: 'full',
         data: { title: 'Dashboard', plannedIn: 'no Phase 13 task yet', requiredPermission: 'order:read' },
       },
       {
         // TASK-144 replaced the placeholder TASK-137 put here.
         path: 'orders',
-        component: OrdersPage,
+        loadComponent: () => import('./pages/orders-page').then((m) => m.OrdersPage),
         data: { title: 'Orders', requiredPermission: 'order:read' },
       },
       {
         // TASK-142 replaced the placeholder TASK-137 put here.
         path: 'products',
-        component: ProductsPage,
+        loadComponent: () => import('./pages/products-page').then((m) => m.ProductsPage),
         data: { title: 'Products', requiredPermission: 'product:read' },
       },
       {
         // TASK-142. Must match nav.config.ts's "Categories" item.
         path: 'categories',
-        component: CategoriesPage,
+        loadComponent: () => import('./pages/categories-page').then((m) => m.CategoriesPage),
         data: { title: 'Categories', requiredPermission: 'category:read' },
       },
       {
         // TASK-143 replaced the placeholder TASK-137 put here.
         path: 'inventory',
-        component: InventoryPage,
+        loadComponent: () => import('./pages/inventory-page').then((m) => m.InventoryPage),
         data: { title: 'Inventory', requiredPermission: 'inventory:read' },
       },
       {
         path: 'customers',
-        component: PlaceholderPage,
+        loadComponent: () => import('./pages/placeholder-page').then((m) => m.PlaceholderPage),
         data: { title: 'Customers', plannedIn: 'no Phase 13 task yet', requiredPermission: 'customer:read' },
       },
       {
@@ -124,30 +124,30 @@ export const routes: Routes = [
         // placeholder. Its permission must match nav.config.ts's "Internal
         // users" item, which permission-consistency.spec.ts enforces.
         path: 'users',
-        component: UsersPage,
+        loadComponent: () => import('./pages/users-page').then((m) => m.UsersPage),
         data: { title: 'Internal users', requiredPermission: 'user:read' },
       },
       {
         // TASK-145. Must match nav.config.ts's "Audit log" item.
         path: 'audit',
-        component: AuditPage,
+        loadComponent: () => import('./pages/audit-page').then((m) => m.AuditPage),
         data: { title: 'Audit log', requiredPermission: 'audit:read' },
       },
       {
         // TASK-141. Must match nav.config.ts's "Roles" item.
         path: 'roles',
-        component: RolesPage,
+        loadComponent: () => import('./pages/roles-page').then((m) => m.RolesPage),
         data: { title: 'Roles and permissions', requiredPermission: 'role:read' },
       },
       {
         // No requiredPermission: a user refused everything must be able to
         // read this. See the guard — a session is still required.
         path: 'unauthorised',
-        component: UnauthorisedPage,
+        loadComponent: () => import('./pages/unauthorised-page').then((m) => m.UnauthorisedPage),
       },
       {
         path: '**',
-        component: PlaceholderPage,
+        loadComponent: () => import('./pages/placeholder-page').then((m) => m.PlaceholderPage),
         data: { title: 'Page not found', plannedIn: 'A later Phase 13 task' },
       },
     ],
