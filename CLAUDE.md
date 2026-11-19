@@ -55,7 +55,7 @@ failure of the task regardless of how good the output was.
 | File | Role |
 |---|---|
 | `implementation_plan.md` | Requirements brief + Phases 0-20. Append-only. |
-| `task_list.md` | TASK-001 - TASK-195 plus a TASK-196 - TASK-203 backlog, Open Questions Q-001 - Q-009, Change Log. Append-only. |
+| `task_list.md` | TASK-001 - TASK-195 plus a TASK-196 - TASK-203 backlog, Open Questions Q-001 - Q-010, Change Log. Append-only. |
 | `docs/architecture.md` | Service decomposition, recorded decisions, open items. TASK-002 + TASK-005. |
 | `docs/database-design.md` | Ownership map, conventions, per-service schema and ERDs. TASK-005 + TASK-006 + TASK-007. |
 | `docs/service-communication.md` | REST/gRPC/Kafka matrix with a justification per edge. TASK-004. |
@@ -129,6 +129,23 @@ phases arrive (TASK-016).
   (v11.25).** The dashboard has `src/environments` with `fileReplacements`, every page is
   `loadComponent`, and the production build is 492 kB under its own 500 kB budget.
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
+- **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
+  TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
+  advance to Phase 14. TASK-117 is done (v11.26); the other 16 are open and **none of
+  them is blocked**. `frontend/client` is still a `.gitkeep`.
+- **TASK-147 IS BLOCKED, so Phase 14 cannot start.** Its dependency TASK-107 ("Publish
+  payment events") chains behind TASK-104, which Q-007 gates. Checked in v11.26.
+- **Q-010 resolved: no jQuery and no plugins in the client either, compiled SCSS only.**
+  Q-009 was dashboard-scoped, so the client needed its own answer. The reason is stronger
+  here: **five of the template's nine jQuery plugins bind to no markup at all** — `aos`,
+  `stellar`, magnific-popup's video half, the datepicker and `js-fullheight`. What must be
+  rebuilt is a home carousel, a testimonial carousel, one image lightbox, a scroll-reveal
+  fade and one counter. jQuery is loaded THREE times in that template (v11.26).
+- **The client template's icons: 30 distinct glyphs for 133 kB of CSS across four font
+  families.** `open-iconic` is 9 kB and a whole font for ONE glyph (`oi-menu`) and is
+  dropped; subsetting icomoon and ionicons belongs to TASK-119. **`blog.html` and
+  `blog-single.html` are dropped** — no blog service, no posts table, no task. `about` and
+  `contact` have no owning task (v11.26).
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
   dashboard home or a customer list — 140 is internal users, 141 roles, 142 catalog,
@@ -270,7 +287,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.25. Read the recent entries before starting a task — several record
+- Change Log is at v11.26. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
