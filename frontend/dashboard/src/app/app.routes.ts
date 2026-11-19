@@ -6,6 +6,7 @@ import { LoginPage } from './pages/login-page';
 import { PlaceholderPage } from './pages/placeholder-page';
 import { CategoriesPage } from './pages/categories-page';
 import { InventoryPage } from './pages/inventory-page';
+import { OrdersPage } from './pages/orders-page';
 import { ProductsPage } from './pages/products-page';
 import { RolesPage } from './pages/roles-page';
 import { UsersPage } from './pages/users-page';
@@ -89,9 +90,10 @@ export const routes: Routes = [
         data: { title: 'Dashboard', plannedIn: 'no Phase 13 task yet', requiredPermission: 'order:read' },
       },
       {
+        // TASK-144 replaced the placeholder TASK-137 put here.
         path: 'orders',
-        component: PlaceholderPage,
-        data: { title: 'Orders', plannedIn: 'TASK-144', requiredPermission: 'order:read' },
+        component: OrdersPage,
+        data: { title: 'Orders', requiredPermission: 'order:read' },
       },
       {
         // TASK-142 replaced the placeholder TASK-137 put here.
