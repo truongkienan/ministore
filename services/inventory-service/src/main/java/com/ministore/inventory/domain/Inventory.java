@@ -93,6 +93,41 @@ public class Inventory {
         return available() >= quantity;
     }
 
+    /**
+     * A manual receipt or correction — TASK-143.
+     *
+     * THE FIRST THING IN THIS SERVICE THAT CHANGES HOW MUCH STOCK EXISTS.
+     * reserve, release and ship all move units between on_hand and reserved or
+     * retire a hold; none of them creates or destroys stock, so every variant
+     * arrived at zero from ProductCreated and stayed there. v9.7 found that
+     * while verifying checkout and had to raise it with a direct UPDATE.
+     *
+     * A DELTA RATHER THAN AN ABSOLUTE VALUE, and `version` is why. Two
+     * concurrent set-to-47 calls both succeed and one is simply lost; two
+     * deltas compose, and optimistic locking makes the second retry against
+     * the first's result. A stocktake is expressed as the difference.
+     */
+    public void applyDelta(int delta) {
+        this.quantityOnHand += delta;
+    }
+
+    /**
+     * Whether a delta would leave the row valid.
+     *
+     * TWO CONSTRAINTS, AND THE SECOND IS THE ONE THAT SURPRISES PEOPLE.
+     * ck_inventories_on_hand_not_negative is obvious; but
+     * ck_inventories_reserved_within_stock requires reserved <= on_hand, so
+     * removing units that are already promised to an order is refused even
+     * when on_hand would stay positive. Writing off 10 damaged units with 12
+     * on hand and 8 reserved would leave 2 on hand against 8 reserved — a
+     * constraint violation, and the right answer is to refuse it with an
+     * explanation rather than let the database say no.
+     */
+    public boolean canApplyDelta(int delta) {
+        int resulting = quantityOnHand + delta;
+        return resulting >= 0 && resulting >= quantityReserved;
+    }
+
     public UUID getVariantId() {
         return variantId;
     }

@@ -2,6 +2,8 @@ package com.ministore.inventory.repository;
 
 import com.ministore.inventory.domain.InventoryTransaction;
 import com.ministore.inventory.domain.TransactionType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -26,4 +28,24 @@ public interface InventoryTransactionRepository
 
     List<InventoryTransaction> findByReferenceTypeAndReferenceIdOrderByCreatedAtAsc(
         String referenceType, String referenceId);
+
+    /**
+     * The movement history, newest first — TASK-143.
+     *
+     * THE FIRST READ OF THIS TABLE THAT IS NOT AN IDEMPOTENCY CHECK. Rows have
+     * accumulated since TASK-073 and the only queries were the pre-check above
+     * and a per-order lookup used internally, so nothing could show the
+     * history the table had been keeping.
+     *
+     * DESCENDING, because a movement log is read from the most recent change.
+     * Ties are broken by id so paging is stable: two movements written in the
+     * same instant — which an order with several lines produces — would
+     * otherwise be free to swap between pages, and a row could appear twice or
+     * not at all.
+     */
+    Page<InventoryTransaction> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
+
+    /** The same, for one variant. */
+    Page<InventoryTransaction> findByVariantIdOrderByCreatedAtDescIdDesc(
+        UUID variantId, Pageable pageable);
 }

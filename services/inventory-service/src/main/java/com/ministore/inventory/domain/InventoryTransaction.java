@@ -95,6 +95,22 @@ public class InventoryTransaction {
         return quantity;
     }
 
+    /** Added by TASK-143: the movement history view reads it. */
+    public String getReferenceType() {
+        return referenceType;
+    }
+
+    /**
+     * The reason a manual adjustment was made — TASK-143 is the first writer.
+     *
+     * The column has existed since V1 and nothing ever set it, so every row in
+     * the log so far has a null note. That is correct for an automatic
+     * movement: a reservation's reason is the order it names.
+     */
+    public String getNote() {
+        return note;
+    }
+
     public String getReferenceId() {
         return referenceId;
     }
