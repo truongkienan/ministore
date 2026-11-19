@@ -2,17 +2,24 @@ package com.ministore.inventory.web;
 
 import com.ministore.common.exception.BadRequestException;
 import com.ministore.common.exception.ResourceNotFoundException;
+import com.ministore.common.web.PageResponse;
 import com.ministore.inventory.service.ReservationOutcome;
 import com.ministore.inventory.service.ReservationService;
+import com.ministore.inventory.service.StockAdjustmentService;
+import com.ministore.inventory.web.dto.MovementRecordResponse;
 import com.ministore.inventory.web.dto.MovementRequest;
 import com.ministore.inventory.web.dto.MovementResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
 
 /**
  * These exist for dashboard correction and for testing the movement rules
@@ -26,9 +33,29 @@ import org.springframework.web.bind.annotation.RestController;
 public class StockMovementController {
 
     private final ReservationService reservations;
+    private final StockAdjustmentService adjustmentService;
 
-    public StockMovementController(ReservationService reservations) {
+    public StockMovementController(ReservationService reservations,
+                                   StockAdjustmentService adjustmentService) {
         this.reservations = reservations;
+        this.adjustmentService = adjustmentService;
+    }
+
+    /**
+     * The movement log — TASK-143, the first reader this table has ever had.
+     *
+     * Rows have accumulated since TASK-073 while the only queries were an
+     * idempotency pre-check and an internal per-order lookup, so the history
+     * was being kept and never shown.
+     */
+    @GetMapping
+    @PreAuthorize("hasAuthority('inventory:read')")
+    public ResponseEntity<PageResponse<MovementRecordResponse>> history(
+        @RequestParam(required = false) UUID variantId,
+        @RequestParam(defaultValue = "0") int page,
+        @RequestParam(defaultValue = "20") int size) {
+
+        return ResponseEntity.ok(adjustmentService.history(variantId, page, size));
     }
 
     @PostMapping("/reserve")

@@ -1,0 +1,247 @@
+<!--
+  Stock levels, adjustments and movement history — TASK-143.
+
+  Both the adjustment and the log read are endpoints this task's first half
+  added: before them nothing could change how much stock existed, and nothing
+  could read a log that had been filling up since TASK-073.
+-->
+<h1 class="mt-4">Inventory</h1>
+<app-breadcrumb [trail]="['MiniStore dashboard', 'Inventory']" />
+
+@if (error()) {
+  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+}
+
+@if (notice()) {
+  <div class="alert alert-success" role="status">{{ notice() }}</div>
+}
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="fas fa-warehouse mr-1"></i> Stock levels</span>
+
+    <!--
+      The server does the filtering, so "low" means exactly what the
+      belowReorder query means. A client-side filter would be a second
+      definition free to drift.
+    -->
+    <div class="form-check mb-0">
+      <input
+        class="form-check-input"
+        id="lowOnly"
+        type="checkbox"
+        [checked]="lowOnly()"
+        [disabled]="loading()"
+        (change)="toggleLowOnly()"
+      />
+      <label class="form-check-label small" for="lowOnly">Low stock only</label>
+    </div>
+  </div>
+
+  <div class="card-body">
+    @if (loading()) {
+      <p class="text-muted mb-0">Loading stock…</p>
+    } @else {
+      <app-data-table
+        [rows]="rows()"
+        [columns]="columns()"
+        [emptyMessage]="
+          lowOnly() ? 'Nothing is at or below its reorder level.' : 'No stock rows exist yet.'
+        "
+      />
+    }
+  </div>
+</div>
+
+<!-- ===================== cell templates ===================== -->
+
+<ng-template #availableCell let-row>
+  <!--
+    belowReorderLevel arrives computed: Inventory defines it as
+    available <= reorderLevel, which counts reserved units as gone. Comparing
+    the numbers here would be a second definition of "low".
+  -->
+  @if (row.belowReorderLevel) {
+    <span class="badge badge-danger">{{ row.available }}</span>
+    <span class="small text-danger d-block">at or below reorder level</span>
+  } @else {
+    {{ row.available }}
+  }
+</ng-template>
+
+<ng-template #actionsCell let-row>
+  <div class="btn-group btn-group-sm">
+    <button
+      *appHasPermission="'inventory:update'"
+      type="button"
+      class="btn btn-outline-secondary"
+      [disabled]="busy()"
+      (click)="openAdjust(row)"
+    >
+      Adjust
+    </button>
+
+    <button
+      type="button"
+      class="btn btn-outline-secondary"
+      [disabled]="busy()"
+      (click)="openHistory(row)"
+    >
+      History
+    </button>
+  </div>
+</ng-template>
+
+<!-- ===================== panels ===================== -->
+
+@if (panel(); as open) {
+  @if (open.kind === 'adjust') {
+    <div class="card mb-4">
+      <div class="card-header">Adjust stock</div>
+      <div class="card-body">
+        <p class="small text-muted">
+          Variant <code>{{ open.row.variantId }}</code> —
+          {{ open.row.quantityOnHand }} on hand, {{ open.row.quantityReserved }} reserved,
+          {{ open.row.available }} available.
+        </p>
+
+        <form [formGroup]="form" (ngSubmit)="submit(open.row)">
+          <div class="form-row">
+            <div class="form-group col-md-4">
+              <label class="small mb-1" for="adjustType">What happened</label>
+              <!--
+                Both types exist so the log can tell a delivery from a
+                stocktake, which is most of what a history view is read for.
+              -->
+              <select class="form-control" id="adjustType" formControlName="type">
+                <option value="RECEIPT">Receipt — stock arrived</option>
+                <option value="ADJUST">Correction — stocktake, damage, loss</option>
+              </select>
+            </div>
+
+            <div class="form-group col-md-3">
+              <label class="small mb-1" for="adjustQuantity">Change</label>
+              <input
+                class="form-control"
+                id="adjustQuantity"
+                type="number"
+                formControlName="quantity"
+              />
+              <!--
+                A DELTA, NOT A NEW TOTAL. Two concurrent "set to 47" calls both
+                succeed and one is lost; two deltas compose.
+              -->
+              <small class="form-text text-muted">
+                A change, not a new total. Use a negative number to remove stock.
+              </small>
+            </div>
+
+            <div class="form-group col-md-5">
+              <label class="small mb-1" for="adjustReason">Reason</label>
+              <input
+                class="form-control"
+                id="adjustReason"
+                type="text"
+                placeholder="Delivery 4471, or: stocktake, 3 missing"
+                formControlName="reason"
+              />
+              @if (form.controls.reason.touched && form.controls.reason.invalid) {
+                <small class="text-danger">A reason is required.</small>
+              }
+            </div>
+          </div>
+
+          @if (effect(); as preview) {
+            <p class="small text-info">{{ preview }}</p>
+          }
+
+          <!--
+            Stated because it is the refusal that surprises people:
+            ck_inventories_reserved_within_stock requires reserved <= on_hand,
+            so units already promised to an order cannot be written off.
+          -->
+          @if (open.row.quantityReserved > 0) {
+            <p class="small text-muted">
+              {{ open.row.quantityReserved }} unit(s) are reserved for orders and cannot be
+              removed — on-hand stock cannot drop below what is reserved.
+            </p>
+          }
+
+          <button class="btn btn-primary mr-2" type="submit" [disabled]="busy()">
+            {{ busy() ? 'Applying…' : 'Apply adjustment' }}
+          </button>
+          <button class="btn btn-link" type="button" (click)="closePanel()">Cancel</button>
+        </form>
+      </div>
+    </div>
+  }
+
+  @if (open.kind === 'history') {
+    <div class="card mb-4">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Movement history</span>
+        <button class="btn btn-outline-secondary btn-sm" type="button" (click)="closePanel()">
+          Close
+        </button>
+      </div>
+
+      <div class="card-body">
+        <p class="small text-muted">
+          Variant <code>{{ open.row.variantId }}</code>, newest first. Quantities are signed by
+          their effect on sellable stock.
+        </p>
+
+        @if (loadingHistory()) {
+          <p class="text-muted mb-0">Loading history…</p>
+        } @else {
+          <table class="table table-sm table-bordered">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Type</th>
+                <th class="text-right">Change</th>
+                <th>Cause</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (movement of movements(); track movement.id) {
+                <tr>
+                  <td class="small">{{ movement.createdAt }}</td>
+                  <td>{{ movement.type }}</td>
+                  <td class="text-right" [class]="movementClass(movement)">
+                    {{ signed(movement.quantity) }}
+                  </td>
+                  <td class="small">
+                    <!--
+                      MANUAL rows carry the acting user; ORDER rows carry the
+                      order id. Showing which distinguishes a person's decision
+                      from an automatic consequence of a sale.
+                    -->
+                    {{ movement.referenceType ?? '—' }}
+                    @if (movement.referenceId) {
+                      <code class="d-block">{{ movement.referenceId }}</code>
+                    }
+                  </td>
+                  <td class="small">{{ movement.note ?? '—' }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="5" class="text-center text-muted py-3">
+                    No movements recorded for this variant.
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </div>
+    </div>
+  }
+}
+
+<p class="small text-muted">
+  Stock can only be changed by a receipt or a correction, both of which require a reason and are
+  recorded permanently. Reservations and shipments appear here too, caused by orders rather than
+  by anyone here.
+</p>

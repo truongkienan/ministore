@@ -14,6 +14,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -40,6 +42,18 @@ public abstract class AbstractIntegrationTest {
 
     private static Path publicKeyPath;
 
+    /**
+     * Kept, not discarded — TASK-143.
+     *
+     * The first version generated a pair, wrote the public half and dropped the
+     * private one, which is why no test in this service had ever called an
+     * authenticated endpoint: there was nothing to sign a token with. Holding
+     * the pair lets a test mint one and exercise @PreAuthorize for real rather
+     * than mocking an authentication and taking the guard on trust.
+     * catalog-service's base already does this.
+     */
+    private static KeyPair keyPair;
+
     @Autowired
     protected JdbcTemplate jdbc;
 
@@ -53,8 +67,8 @@ public abstract class AbstractIntegrationTest {
         if (publicKeyPath == null) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048);
-            KeyPair pair = generator.generateKeyPair();
-            publicKeyPath = writePem("PUBLIC KEY", pair.getPublic().getEncoded());
+            keyPair = generator.generateKeyPair();
+            publicKeyPath = writePem("PUBLIC KEY", keyPair.getPublic().getEncoded());
         }
         registry.add("ministore.internal-token.public-key-path", () -> publicKeyPath.toString());
     }
@@ -66,6 +80,14 @@ public abstract class AbstractIntegrationTest {
         jdbc.update("DELETE FROM inventory_transactions");
         jdbc.update("DELETE FROM inventories");
         // warehouses is reference data seeded by V2 and deliberately left alone.
+    }
+
+    protected static RSAPublicKey testPublicKey() {
+        return (RSAPublicKey) keyPair.getPublic();
+    }
+
+    protected static RSAPrivateKey testPrivateKey() {
+        return (RSAPrivateKey) keyPair.getPrivate();
     }
 
     /** The DEFAULT warehouse V2 seeds. Cast to text so the driver cannot surprise us. */
@@ -80,8 +102,11 @@ public abstract class AbstractIntegrationTest {
      * the service can produce one. RECEIPT and ADJUST exist in TransactionType
      * and in ck_inventory_transactions_type, but no endpoint, consumer or
      * service method writes either, and ProductCreated creates rows at zero.
-     * Recorded as a gap in v6.7; until a goods-receipt path exists, every test
-     * needing stock on hand has to do this.
+     * Recorded as a gap in v6.7 and again in v9.7. TASK-143 finally closed it —
+     * POST /api/v1/admin/stock/adjust writes RECEIPT and ADJUST — so this is no
+     * longer the ONLY way to get stock on hand. It stays because a direct
+     * INSERT is faster and does not couple every reservation test to the
+     * adjustment endpoint's own rules.
      */
     protected UUID seedStock(int onHand) {
         UUID variantId = UUID.randomUUID();

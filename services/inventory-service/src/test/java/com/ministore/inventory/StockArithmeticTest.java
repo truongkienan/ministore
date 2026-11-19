@@ -109,4 +109,55 @@ class StockArithmeticTest {
 
         assertThat(s.getQuantityReserved()).isEqualTo(-5);
     }
+
+    // ---- TASK-143: manual receipts and corrections --------------------------
+
+    @Test
+    void applyDeltaAddsStockWithoutTouchingHolds() {
+        Inventory s = stock(100, 30, 0);
+        s.applyDelta(50);
+
+        assertThat(s.getQuantityOnHand()).isEqualTo(150);
+        assertThat(s.getQuantityReserved()).isEqualTo(30);
+        assertThat(s.available()).isEqualTo(120);
+    }
+
+    @Test
+    void applyDeltaRemovesStock() {
+        Inventory s = stock(100, 0, 0);
+        s.applyDelta(-40);
+
+        assertThat(s.getQuantityOnHand()).isEqualTo(60);
+    }
+
+    @Test
+    void canApplyDeltaAllowsAnythingThatStaysPositive() {
+        assertThat(stock(100, 0, 0).canApplyDelta(-100)).isTrue();
+        assertThat(stock(100, 0, 0).canApplyDelta(-101)).isFalse();
+    }
+
+    /**
+     * THE CASE THAT SURPRISES PEOPLE, and the reason canApplyDelta exists
+     * rather than a bare on_hand >= 0 check.
+     *
+     * ck_inventories_reserved_within_stock requires reserved <= on_hand, so
+     * writing off 10 damaged units with 12 on hand and 8 reserved would leave
+     * 2 against 8 — refused by the database. Catching it here turns a
+     * constraint violation into a message naming the reserved quantity.
+     */
+    @Test
+    void canApplyDeltaRefusesRemovingStockThatIsAlreadyReserved() {
+        Inventory s = stock(12, 8, 0);
+
+        assertThat(s.canApplyDelta(-10)).isFalse();
+        // Down to exactly the reserved quantity is still fine.
+        assertThat(s.canApplyDelta(-4)).isTrue();
+        assertThat(s.canApplyDelta(-5)).isFalse();
+    }
+
+    @Test
+    void canApplyDeltaAlwaysAllowsAnIncrease() {
+        assertThat(stock(0, 0, 0).canApplyDelta(1)).isTrue();
+        assertThat(stock(12, 12, 0).canApplyDelta(1_000)).isTrue();
+    }
 }

@@ -59,6 +59,20 @@
       <scope>test</scope>
     </dependency>
 
+    <!--
+      TASK-143. @AutoConfigureMockMvc lives in
+      org.springframework.boot.webmvc.test.autoconfigure under Spring Boot 4,
+      which spring-boot-starter-test does NOT bring in — the package simply
+      does not exist on the test classpath without this. catalog-service
+      already had it; inventory-service had never called an authenticated
+      endpoint from a test, so it never needed one.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
     <!-- @WithMockUser, for testing the @PreAuthorize on the gRPC stock check.
          catalog already has this; inventory did not need it until TASK-085 made
          checkAvailability require a scope. -->
