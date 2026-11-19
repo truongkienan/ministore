@@ -4,6 +4,7 @@ import { ShellLayout } from './layout/shell-layout';
 import { ChangePasswordPage } from './pages/change-password-page';
 import { LoginPage } from './pages/login-page';
 import { PlaceholderPage } from './pages/placeholder-page';
+import { AuditPage } from './pages/audit-page';
 import { CategoriesPage } from './pages/categories-page';
 import { InventoryPage } from './pages/inventory-page';
 import { OrdersPage } from './pages/orders-page';
@@ -125,6 +126,12 @@ export const routes: Routes = [
         path: 'users',
         component: UsersPage,
         data: { title: 'Internal users', requiredPermission: 'user:read' },
+      },
+      {
+        // TASK-145. Must match nav.config.ts's "Audit log" item.
+        path: 'audit',
+        component: AuditPage,
+        data: { title: 'Audit log', requiredPermission: 'audit:read' },
       },
       {
         // TASK-141. Must match nav.config.ts's "Roles" item.
