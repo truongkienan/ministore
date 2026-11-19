@@ -20,6 +20,21 @@ spring:
               predicates:
                 - Path=/api/v1/auth/internal/**
 
+            # TASK-144. order-service was never routed at all: ORDER_URI has
+            # been in .env and .env.example since Phase 9 and no route used it,
+            # so every one of its endpoints was reachable only on port 8098.
+            #
+            # DECLARED BEFORE internal-api, AND THAT ORDER IS LOAD-BEARING.
+            # Spring Cloud Gateway matches routes in declaration order, and
+            # internal-api's Path=/api/v1/internal/** would otherwise swallow
+            # /api/v1/internal/orders and send it to internal-identity-service,
+            # which answers 404 ENDPOINT_NOT_FOUND. That is exactly what it did
+            # until this route was added.
+            - id: order-internal
+              uri: ${ORDER_URI:http://localhost:8098}
+              predicates:
+                - Path=/api/v1/internal/orders/**
+
             - id: internal-api
               uri: ${INTERNAL_IDENTITY_URI:http://localhost:8092}
               predicates:
@@ -66,6 +81,20 @@ spring:
               uri: ${CUSTOMER_URI:http://localhost:8096}
               predicates:
                 - Path=/api/v1/customers/**
+
+            # Also unrouted until TASK-144. Not exercised by this task — the
+            # client app does not exist yet — but ORDER_URI was plainly meant
+            # to serve all of order-service, and routing one path group while
+            # leaving two would be arbitrary.
+            - id: order-checkout
+              uri: ${ORDER_URI:http://localhost:8098}
+              predicates:
+                - Path=/api/v1/checkout/**
+
+            - id: order-customer
+              uri: ${ORDER_URI:http://localhost:8098}
+              predicates:
+                - Path=/api/v1/orders/**
   # Both are required for an unmatched path to reach the exception handler.
   # Without them Spring returns its own default error page instead.
   mvc:

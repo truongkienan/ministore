@@ -1,0 +1,353 @@
+<!--
+  Order search, detail and status advancement — TASK-144.
+
+  The advancement buttons come from allowedTransitions on the detail response,
+  computed server-side from OrderTransition. This page keeps no copy of the
+  state machine, which is why "disallowed transitions are not offered" holds by
+  construction rather than by a rule written twice.
+-->
+<h1 class="mt-4">Orders</h1>
+<app-breadcrumb [trail]="['MiniStore dashboard', 'Orders']" />
+
+@if (error()) {
+  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+}
+
+@if (notice()) {
+  <div class="alert alert-success" role="status">{{ notice() }}</div>
+}
+
+<div class="card mb-4">
+  <div class="card-header"><i class="fas fa-search mr-1"></i> Find orders</div>
+  <div class="card-body">
+    <!--
+      SERVER-SIDE SEARCH, unlike every other page here. DataTable's filter
+      searches the rows it was handed, which for a paged order history is one
+      page — so it is disabled below and these parameters do the work.
+    -->
+    <form [formGroup]="searchForm" (ngSubmit)="search()" class="form-row">
+      <div class="form-group col-md-3">
+        <label class="small mb-1" for="searchOrderNumber">Order number</label>
+        <input class="form-control" id="searchOrderNumber" type="text" formControlName="orderNumber" />
+      </div>
+
+      <div class="form-group col-md-3">
+        <label class="small mb-1" for="searchEmail">Customer email</label>
+        <input class="form-control" id="searchEmail" type="text" formControlName="customerEmail" />
+      </div>
+
+      <div class="form-group col-md-2">
+        <label class="small mb-1" for="searchStatus">Status</label>
+        <!--
+          Every status is a legitimate FILTER, including the terminal ones.
+          This list is deliberately not used to build advancement buttons —
+          that comes from the server.
+        -->
+        <select class="form-control" id="searchStatus" formControlName="status">
+          <option value="">Any</option>
+          @for (status of statuses; track status) {
+            <option [value]="status">{{ status }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="form-group col-md-2">
+        <label class="small mb-1" for="searchFrom">Placed from</label>
+        <input class="form-control" id="searchFrom" type="date" formControlName="placedFrom" />
+      </div>
+
+      <div class="form-group col-md-2">
+        <label class="small mb-1" for="searchTo">Placed to</label>
+        <input class="form-control" id="searchTo" type="date" formControlName="placedTo" />
+      </div>
+
+      <div class="form-group col-12 mb-0">
+        <button class="btn btn-primary mr-2" type="submit" [disabled]="loading()">Search</button>
+        <button class="btn btn-link" type="button" (click)="clearSearch()">Clear</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="fas fa-shopping-cart mr-1"></i> Results</span>
+    <small class="text-muted">{{ totalOrders() }} order(s)</small>
+  </div>
+
+  <div class="card-body">
+    @if (loading()) {
+      <p class="text-muted mb-0">Searching…</p>
+    } @else {
+      <!--
+        searchable is false: the filter above is the server's, and a second
+        client-side box over one page of results would quietly disagree with it.
+      -->
+      <app-data-table
+        [rows]="rows()"
+        [columns]="columns()"
+        [searchable]="false"
+        [pageSize]="100"
+        emptyMessage="No orders match that search."
+      />
+
+      @if (totalPages() > 1) {
+        <div class="d-flex justify-content-between align-items-center">
+          <small class="text-muted">Page {{ pageIndex() + 1 }} of {{ totalPages() }}</small>
+          <div class="btn-group">
+            <button
+              class="btn btn-outline-secondary btn-sm"
+              type="button"
+              [disabled]="pageIndex() === 0"
+              (click)="previousPage()"
+            >
+              Previous
+            </button>
+            <button
+              class="btn btn-outline-secondary btn-sm"
+              type="button"
+              [disabled]="pageIndex() + 1 >= totalPages()"
+              (click)="nextPage()"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</div>
+
+<!-- ===================== cell templates ===================== -->
+
+<ng-template #statusCell let-order>
+  <span [class]="badgeClass(order.status)">{{ order.status }}</span>
+</ng-template>
+
+<ng-template #actionsCell let-order>
+  <button
+    type="button"
+    class="btn btn-outline-secondary btn-sm"
+    [disabled]="busy()"
+    (click)="open(order)"
+  >
+    Open
+  </button>
+</ng-template>
+
+<!-- ===================== detail / confirmation ===================== -->
+
+@if (panel(); as open) {
+  @if (open.kind !== 'none') {
+    @if (loadingDetail()) {
+      <div class="card mb-4">
+        <div class="card-body"><p class="text-muted mb-0">Loading order…</p></div>
+      </div>
+    } @else if (detail(); as order) {
+      <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <span>
+            {{ order.orderNumber }}
+            <span [class]="badgeClass(order.status)">{{ order.status }}</span>
+          </span>
+          <button class="btn btn-outline-secondary btn-sm" type="button" (click)="closePanel()">
+            Close
+          </button>
+        </div>
+
+        <div class="card-body">
+          @if (open.kind === 'detail') {
+            <div class="row">
+              <div class="col-md-6">
+                <h6 class="text-uppercase small text-muted">Customer</h6>
+                <p class="mb-1">{{ order.customerName }}</p>
+                <p class="mb-1 small">{{ order.customerEmail }}</p>
+
+                <h6 class="text-uppercase small text-muted mt-3">Delivery</h6>
+                <p class="mb-1 small">
+                  {{ order.shippingAddress.recipientName }} — {{ order.shippingAddress.phone }}<br />
+                  {{ order.shippingAddress.line1 }}<br />
+                  {{ order.shippingAddress.wardName }}, {{ order.shippingAddress.provinceName }}<br />
+                  {{ order.shippingAddress.countryName }}
+                </p>
+              </div>
+
+              <div class="col-md-6">
+                <h6 class="text-uppercase small text-muted">Payment</h6>
+                <p class="mb-1 small">
+                  {{ order.paymentMethod }} — placed {{ order.placedAt }}
+                </p>
+
+                <table class="table table-sm mt-2 mb-0">
+                  <tbody>
+                    <tr><td>Subtotal</td><td class="text-right">{{ order.subtotalAmount }}</td></tr>
+                    <tr><td>Shipping</td><td class="text-right">{{ order.shippingAmount }}</td></tr>
+                    <tr><td>Discount</td><td class="text-right">{{ order.discountAmount }}</td></tr>
+                    <tr class="font-weight-bold">
+                      <td>Total</td>
+                      <td class="text-right">{{ order.totalAmount }} {{ order.currency }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <h6 class="text-uppercase small text-muted mt-3">Items</h6>
+            <table class="table table-sm table-bordered">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Product</th>
+                  <th class="text-right">Unit</th>
+                  <th class="text-right">Qty</th>
+                  <th class="text-right">Line total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (line of order.lines; track line.variantId) {
+                  <tr>
+                    <td><code>{{ line.sku }}</code></td>
+                    <td>
+                      {{ line.productName }}
+                      @if (line.variantName) {
+                        <span class="text-muted small"> — {{ line.variantName }}</span>
+                      }
+                    </td>
+                    <td class="text-right">{{ line.unitPrice }}</td>
+                    <td class="text-right">{{ line.quantity }} {{ line.unitCode }}</td>
+                    <td class="text-right">{{ line.lineTotal }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+
+            <h6 class="text-uppercase small text-muted mt-3">Timeline</h6>
+            <table class="table table-sm table-bordered">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Change</th>
+                  <th>Reason (customer sees this)</th>
+                  <th>Internal note</th>
+                  <th>By</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (entry of order.timeline; track entry.id) {
+                  <tr>
+                    <td class="small">{{ entry.occurredAt }}</td>
+                    <td class="small">
+                      {{ entry.fromStatus ?? '—' }} → <strong>{{ entry.toStatus }}</strong>
+                    </td>
+                    <td class="small">{{ entry.reason ?? '—' }}</td>
+                    <!--
+                      The only place internalNote is readable at all — the
+                      customer's tracking endpoint does not carry it.
+                    -->
+                    <td class="small text-muted">{{ entry.internalNote ?? '—' }}</td>
+                    <td class="small">{{ entry.changedBy ?? 'system' }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="text-center text-muted py-2">No history yet.</td></tr>
+                }
+              </tbody>
+            </table>
+
+            <!-- ---------- advancement ---------- -->
+            <h6 class="text-uppercase small text-muted mt-3">Advance this order</h6>
+
+            @if (order.allowedTransitions.length) {
+              <!--
+                ONE BUTTON PER ALLOWED STATUS, and the list is the server's.
+                The page has no state machine of its own, so a disallowed
+                transition cannot be offered even by mistake.
+              -->
+              <div class="btn-group" *appHasPermission="'order:update'">
+                @for (next of order.allowedTransitions; track next) {
+                  <button
+                    type="button"
+                    class="btn btn-outline-primary btn-sm"
+                    [disabled]="busy()"
+                    (click)="confirm(next)"
+                  >
+                    Mark {{ next }}
+                  </button>
+                }
+              </div>
+
+              <p class="small text-muted mt-2 mb-0">
+                Only the transitions this order's current status allows are shown.
+              </p>
+            } @else {
+              <p class="text-muted mb-0">
+                {{ order.status }} is a final status — this order cannot be advanced further.
+              </p>
+            }
+          }
+
+          @if (open.kind === 'confirm') {
+            <!--
+              "with confirmation" is the task's own wording, and it earns its
+              place: cancelling a paid order needs a refund, shipping cannot be
+              undone, and the reason text reaches the customer verbatim.
+            -->
+            <h5>Mark {{ order.orderNumber }} as {{ open.to }}?</h5>
+
+            @if (caution(order.status, open.to); as warning) {
+              <div class="alert alert-warning" role="alert">{{ warning }}</div>
+            }
+
+            <form [formGroup]="changeForm" (ngSubmit)="applyChange(order, open.to)">
+              <!--
+                TWO FIELDS, LABELLED, because OrderStatusChangeRequest's own
+                comment says a single notes box "is how a note about a customer
+                ends up on that customer's tracking page".
+              -->
+              <div class="form-group">
+                <label class="small mb-1" for="changeReason">
+                  Reason — <strong>the customer will see this</strong>
+                </label>
+                <input class="form-control" id="changeReason" type="text" formControlName="reason" />
+                <small class="form-text text-muted">
+                  Published verbatim on the customer's tracking timeline. Optional for a routine
+                  step; worth writing for a cancellation.
+                </small>
+                @if (changeForm.controls.reason.invalid) {
+                  <small class="text-danger">At most 255 characters.</small>
+                }
+              </div>
+
+              <div class="form-group">
+                <label class="small mb-1" for="changeNote">
+                  Internal note — <strong>staff only</strong>
+                </label>
+                <textarea
+                  class="form-control"
+                  id="changeNote"
+                  rows="2"
+                  formControlName="internalNote"
+                ></textarea>
+                <small class="form-text text-muted">
+                  Never shown to the customer. The only place this is readable is this page.
+                </small>
+                @if (changeForm.controls.internalNote.invalid) {
+                  <small class="text-danger">At most 500 characters.</small>
+                }
+              </div>
+
+              <button class="btn btn-primary mr-2" type="submit" [disabled]="busy()">
+                {{ busy() ? 'Applying…' : 'Confirm — mark ' + open.to }}
+              </button>
+              <button class="btn btn-link" type="button" (click)="backToDetail()">Cancel</button>
+            </form>
+          }
+        </div>
+      </div>
+    }
+  }
+}
+
+<p class="small text-muted">
+  Which statuses an order may move to is decided by the server's state machine, not by this page —
+  so a step that is not offered is one the order genuinely cannot take.
+</p>

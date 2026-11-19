@@ -121,11 +121,11 @@ phases arrive (TASK-016).
   internal login and the forced password change all exist, and the placeholder permission
   set is deleted.** Permissions now come from the internal token's `perms` claim, and the
   session lives in `sessionStorage` under `ministore.dashboard.session`
-  (`ministore.client.session` is reserved for the client app). **TASK-139 through TASK-143 are done too —
-  see v11.17, v11.19–v11.22 — so a route guard, a `*appHasPermission` directive, the real
+  (`ministore.client.session` is reserved for the client app). **TASK-139 through TASK-144 are done too —
+  see v11.17, v11.19–v11.23 — so a route guard, a `*appHasPermission` directive, the real
   403 page, a reusable `DataTable`, a recursive `CategoryTree`, an `authInterceptor` with
-  token refresh, and the internal-user, role, category, product and inventory pages all
-  exist. TASK-144 (orders) is next and needs no decision.**
+  token refresh, and the internal-user, role, category, product, inventory and order pages
+  all exist. TASK-145 (audit log viewer) is next and needs no decision.**
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
@@ -146,6 +146,18 @@ phases arrive (TASK-016).
   all three server paths read it. The dashboard's two password forms show 12 as a hint
   from one shared constant, so on a developer machine they are stricter than the server —
   the safe direction, and the server's own message wins when they disagree.
+- **order-service is now routed at the gateway, and was not before TASK-144 (v11.23).**
+  `ORDER_URI` had been in `.env` since Phase 9 with no route using it, so
+  `/api/v1/internal/orders` fell into the broad `internal-api` predicate and answered 404
+  from internal-identity-service. Three routes added; **the internal one must stay
+  declared BEFORE `internal-api`**, because Spring Cloud Gateway matches in declaration
+  order. Nothing had noticed because every order-service test is a MockMvc test inside
+  the service.
+- **The dashboard holds NO copy of the order state machine.**
+  `InternalOrderDetailResponse.allowedTransitions` is computed from `OrderTransition`, and
+  the page renders one button per entry. The edges are not guessable — DELIVERED still
+  allows PAID for Cash on Delivery, and SHIPPED allows only DELIVERED — so a client
+  reasoning from the status names gets them wrong (v11.23).
 - **STOCK CAN NOW BE CHANGED, which it could not before TASK-143 (v11.22).** v6.7 and
   v9.7 both recorded that nothing wrote a RECEIPT or an ADJUST, so every variant sat at
   zero and a live run needed a direct `UPDATE`. `POST /api/v1/admin/stock/adjust` takes a
@@ -240,7 +252,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.22. Read the recent entries before starting a task — several record
+- Change Log is at v11.23. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

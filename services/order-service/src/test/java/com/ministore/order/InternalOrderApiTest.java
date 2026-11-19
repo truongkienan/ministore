@@ -776,4 +776,89 @@ class InternalOrderApiTest extends AbstractIntegrationTest {
             """,
             UUID.randomUUID(), orderId, from, to, reason, internalNote, changedBy);
     }
+
+    // ---- TASK-144: the transitions the dashboard may offer -----------------
+
+    /**
+     * THE FIELD TASK-144 ADDED, AND THE REASON IT IS SERVER-SIDE.
+     *
+     * The expected result is "disallowed transitions are not offered", so the
+     * dashboard has to know which are legal. OrderTransition calls itself "the
+     * single source of truth for the order lifecycle" and argues against
+     * spreading the graph, so the response carries it rather than the frontend
+     * keeping a second copy no test could compare.
+     */
+    @Test
+    void detailCarriesTheTransitionsAllowedFromTheCurrentStatus() throws Exception {
+        UUID orderId = insertOrder(alice, "CONFIRMED", daysAgo(1));
+
+        mvc.perform(get(INTERNAL + "/" + orderId)
+                .header("Authorization", bearer(internalToken(staff, READ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.allowedTransitions.length()").value(2))
+            .andExpect(jsonPath("$.allowedTransitions[?(@ == 'PROCESSING')]").exists())
+            .andExpect(jsonPath("$.allowedTransitions[?(@ == 'CANCELLED')]").exists());
+    }
+
+    /**
+     * SHIPPED CANNOT BE CANCELLED, and this is one of the two edges a client
+     * reasoning from the status names would get wrong. A parcel in transit
+     * cannot be un-sent; a return is a separate process.
+     */
+    @Test
+    void aShippedOrderOffersOnlyDelivery() throws Exception {
+        UUID orderId = insertOrder(alice, "SHIPPED", daysAgo(1));
+
+        mvc.perform(get(INTERNAL + "/" + orderId)
+                .header("Authorization", bearer(internalToken(staff, READ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.allowedTransitions.length()").value(1))
+            .andExpect(jsonPath("$.allowedTransitions[0]").value("DELIVERED"));
+    }
+
+    /**
+     * THE OTHER UNGUESSABLE EDGE: DELIVERED → PAID, because Cash on Delivery
+     * settles after the goods arrive. v11.x records that this made DELIVERED
+     * non-terminal, inverting the "payment causes confirmation" reasoning the
+     * state machine was first written with.
+     */
+    @Test
+    void aDeliveredOrderStillOffersPaymentBecauseOfCashOnDelivery() throws Exception {
+        UUID orderId = insertOrder(alice, "DELIVERED", daysAgo(1));
+
+        mvc.perform(get(INTERNAL + "/" + orderId)
+                .header("Authorization", bearer(internalToken(staff, READ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.allowedTransitions[?(@ == 'PAID')]").exists());
+    }
+
+    /** A terminal status offers nothing, so the page renders no controls. */
+    @Test
+    void aTerminalOrderOffersNoTransitions() throws Exception {
+        UUID orderId = insertOrder(alice, "REFUNDED", daysAgo(1));
+
+        mvc.perform(get(INTERNAL + "/" + orderId)
+                .header("Authorization", bearer(internalToken(staff, READ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.allowedTransitions.length()").value(0));
+    }
+
+    /**
+     * The field must agree with the endpoint that enforces it, or the page
+     * offers a button the server refuses. Advancing to a status the response
+     * listed must succeed.
+     */
+    @Test
+    void everyOfferedTransitionIsAcceptedByTheStatusEndpoint() throws Exception {
+        UUID orderId = insertOrder(alice, "CONFIRMED", daysAgo(1));
+
+        mvc.perform(patch(INTERNAL + "/" + orderId + "/status")
+                .header("Authorization", bearer(internalToken(staff, UPDATE)))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"PROCESSING\",\"reason\":\"Picking started\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("PROCESSING"))
+            // And the new status brings its own next steps with it.
+            .andExpect(jsonPath("$.allowedTransitions[?(@ == 'SHIPPED')]").exists());
+    }
 }

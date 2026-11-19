@@ -2,11 +2,13 @@ package com.ministore.order.web.dto;
 
 import com.ministore.order.domain.Order;
 import com.ministore.order.domain.OrderStatus;
+import com.ministore.order.domain.OrderTransition;
 import com.ministore.order.domain.OrderStatusHistory;
 import com.ministore.order.domain.PaymentMethod;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -47,6 +49,30 @@ public record InternalOrderDetailResponse(
     List<QuotedLineResponse> lines,
     CheckoutQuoteResponse.ShippingAddressResponse shippingAddress,
     List<InternalStatusHistoryResponse> timeline,
+
+    /**
+     * The statuses this order may legally move to next — TASK-144.
+     *
+     * COMPUTED FROM OrderTransition, WHICH IS THE WHOLE POINT. That class calls
+     * itself "the single source of truth for the order lifecycle" and argues
+     * against spreading the graph: "A state machine spread between an enum, a
+     * service and a controller is one nobody can read in full." The dashboard
+     * has to render only the transitions it is allowed to make — TASK-144's
+     * expected result says "disallowed transitions are not offered" — and the
+     * alternative was a second copy of the graph in TypeScript, one layer
+     * further from the truth and with no test able to compare the two.
+     *
+     * The edges are NOT guessable from the status names. DELIVERED → PAID
+     * exists because Cash on Delivery settles after arrival; SHIPPED cannot be
+     * cancelled, because a parcel in transit cannot be un-sent and a return is
+     * a separate process. A client reasoning from first principles would get
+     * both wrong.
+     *
+     * Empty means terminal. The page renders no advancement controls at all,
+     * rather than disabled ones.
+     */
+    Set<OrderStatus> allowedTransitions,
+
     Instant placedAt,
     Instant updatedAt
 ) {
@@ -92,6 +118,7 @@ public record InternalOrderDetailResponse(
                 order.getShippingProvinceName(),
                 order.getShippingCountryName()),
             history.stream().map(InternalStatusHistoryResponse::from).toList(),
+            OrderTransition.allowedFrom(order.getStatus()),
             order.getPlacedAt(),
             order.getUpdatedAt());
     }
