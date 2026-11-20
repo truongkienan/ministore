@@ -1,1 +1,29 @@
-/* You can add global styles to this file, and also import other style files */
+/* The vegefoods theme, compiled from source — TASK-119.
+ *
+ * COMPILED RATHER THAN CONSUMED, following TASK-134's decision for the
+ * dashboard: `assets/scss/style.scss` is 2493 lines importing 42 Bootstrap
+ * partials, so the variables stay editable. Dropping in the prebuilt 263 kB
+ * `css/style.css` instead would have made the whole `scss/` tree dead files and
+ * no template variable could ever be changed.
+ *
+ * THE IMPORT ORDER INSIDE style.scss IS PRESERVED EXACTLY, AND IT LOOKS WRONG.
+ * It imports `bootstrap/bootstrap` BEFORE `bootstrap/variables`, so the
+ * template's `$primary: #82ae46` never reaches Bootstrap's own generated
+ * classes — `.btn-primary` compiles to Bootstrap's stock `#007bff`. That is not
+ * a bug to fix: the template gets its green by overriding Bootstrap LATER and
+ * more specifically, `.btn.btn-primary` at line 8516 of the compiled output
+ * beating `.btn-primary` at 2071 on both order and specificity. Reordering the
+ * imports would turn Bootstrap's 34 stock-blue occurrences green and break this
+ * task's expected result, which is that a page "looks identical to the original
+ * static page".
+ *
+ * EXPECT @import DEPRECATION WARNINGS, and they are deliberate — v11.14 records
+ * the same trade for the dashboard. `@use` is namespaced and NOT transitive, so
+ * Bootstrap 4's variable overrides would stop reaching it and the customisation
+ * would silently revert to stock.
+ *
+ * The three icon stylesheets are registered in angular.json rather than
+ * imported here, so each one's relative font paths resolve against its own
+ * location and the cascade order is explicit in the build configuration.
+ */
+@import 'assets/scss/style.scss';
