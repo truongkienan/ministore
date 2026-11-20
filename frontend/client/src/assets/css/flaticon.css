@@ -1,0 +1,52 @@
+/* Format list trimmed and paths flattened by TASK-119.
+ *
+ * The template shipped .eot, .ttf, .woff(2) and .svg of the same font: .eot is
+ * Internet Explorer only and .svg is iOS 4 only, neither of which Angular
+ * targets, so roughly three-quarters of every font directory was dead weight
+ * with no visual consequence. Dropping them took the icon assets from ~2.8 MB
+ * to 436 kB.
+ *
+ * The paths are flattened too, because the kept files were copied without the
+ * template's intermediate directories. A src pointing at a file that is no
+ * longer there fails SILENTLY — the glyph renders as a blank box and nothing
+ * logs an error. That cannot be a unit test: vitest runs in a browser
+ * environment with no filesystem, so every url() in this directory was checked
+ * against the copied files as a build-time probe instead, and the result is
+ * recorded in the Change Log rather than implied.
+ */
+	/*
+  	Flaticon icon font: Flaticon
+  	Creation date: 12/08/2018 13:24
+  	*/
+
+
+@font-face {
+  font-family: "Flaticon";
+  src: url("../fonts/flaticon/Flaticon.woff2") format("woff2"),
+       url("../fonts/flaticon/Flaticon.woff") format("woff");
+  font-weight: normal;
+  font-style: normal;
+}
+
+
+
+[class^="flaticon-"]:before, [class*=" flaticon-"]:before,
+[class^="flaticon-"]:after, [class*=" flaticon-"]:after {   
+  font-family: Flaticon;
+  font-style: normal;
+  font-weight: normal;
+  font-variant: normal;
+  text-transform: none;
+  line-height: 1;
+
+  /* Better Font Rendering =========== */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.flaticon-shipped:before { content: "\f100"; }
+.flaticon-box:before { content: "\f101"; }
+.flaticon-award:before { content: "\f102"; }
+.flaticon-customer-service:before { content: "\f103"; }
+.flaticon-salad:before { content: "\f104"; }
+.flaticon-diet:before { content: "\f105"; }

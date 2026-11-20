@@ -27,9 +27,17 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "**/*",
+                "input": "src/assets/images",
+                "output": "images"
               }
             ],
             "styles": [
+              "src/assets/css/ionicons.min.css",
+              "src/assets/css/flaticon.css",
+              "src/assets/css/icomoon.css",
               "src/styles.scss"
             ]
           },
@@ -38,7 +46,7 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "500kB",
+                  "maximumWarning": "600kB",
                   "maximumError": "1MB"
                 },
                 {

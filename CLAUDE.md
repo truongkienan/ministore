@@ -131,11 +131,29 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 and TASK-118 are done (v11.26, v11.27); the other 15 are
-  open and **none of them is blocked**. The app exists at `frontend/client`
+  advance to Phase 14. TASK-117, TASK-118 and TASK-119 are done (v11.26–v11.28); the
+  other 14 are open and **none of them is blocked**. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
+- **THE CLIENT TEMPLATE'S IMPORT ORDER LOOKS WRONG AND MUST NOT BE FIXED (v11.28).**
+  `assets/scss/style.scss` imports `bootstrap/bootstrap` BEFORE `bootstrap/variables`, so
+  the template's `$primary: #82ae46` never reaches Bootstrap's generated classes —
+  `.btn-primary` compiles to Bootstrap's stock `#007bff`. The design is green because the
+  template overrides Bootstrap later and more specifically (`.btn.btn-primary` wins on
+  order and specificity). Reordering would turn 34 stock-blue occurrences green and break
+  TASK-119's "looks identical" result. **This is the opposite of the dashboard**, where
+  TASK-134 compiled the SCSS precisely so overrides WOULD reach Bootstrap.
+- **The client's icon assets are trimmed to modern formats only (v11.28).** Every family
+  shipped `.eot` (IE), `.ttf`, `.woff(2)` and `.svg` (iOS 4) of the same font; dropping
+  the dead formats and the whole of open-iconic took ~2.8 MB to 436 kB with no visual
+  change. **`oi-menu` is remapped to `ion-ios-menu`** — open-iconic was 152 kB for that
+  one glyph. A `@font-face` src pointing at a dropped file fails SILENTLY as a blank box,
+  so every `url()` under `src/assets/css/` was checked against the copied files.
+- **The client's bundle budget is 600 kB, not the scaffold's 500 kB (v11.28), and lazy
+  loading cannot lower it** — 291 kB of the initial total is the GLOBAL stylesheet, which
+  is not route-splittable, so TASK-146's remedy does not apply here. The real lever is
+  subsetting icomoon and ionicons; TASK-133 owns client build configuration.
 - **`ng analytics` IS GLOBALLY ENABLED on this machine**, which is why TASK-146 found a
   UUID written into the dashboard's `angular.json` and reverted it. TASK-118 passed
   `NG_CLI_ANALYTICS=false` for its one `ng new`, so the client's `angular.json` is clean —
@@ -296,7 +314,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.27. Read the recent entries before starting a task — several record
+- Change Log is at v11.28. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
