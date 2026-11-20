@@ -131,8 +131,17 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 is done (v11.26); the other 16 are open and **none of
-  them is blocked**. `frontend/client` is still a `.gitkeep`.
+  advance to Phase 14. TASK-117 and TASK-118 are done (v11.26, v11.27); the other 15 are
+  open and **none of them is blocked**. The app exists at `frontend/client`
+  (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
+  **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
+  Angular or rxjs. TASK-119 (integrate the template assets) is next.
+- **`ng analytics` IS GLOBALLY ENABLED on this machine**, which is why TASK-146 found a
+  UUID written into the dashboard's `angular.json` and reverted it. TASK-118 passed
+  `NG_CLI_ANALYTICS=false` for its one `ng new`, so the client's `angular.json` is clean —
+  but **the global setting is unchanged, so any future `ng` command can write one again**
+  (v11.27). Scaffolds also want `--ai-config none --defaults` to avoid the CLI's
+  interactive prompts.
 - **TASK-147 IS BLOCKED, so Phase 14 cannot start.** Its dependency TASK-107 ("Publish
   payment events") chains behind TASK-104, which Q-007 gates. Checked in v11.26.
 - **Q-010 resolved: no jQuery and no plugins in the client either, compiled SCSS only.**
@@ -287,7 +296,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.26. Read the recent entries before starting a task — several record
+- Change Log is at v11.27. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
