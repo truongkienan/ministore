@@ -1,7 +1,8 @@
 import { Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 /**
- * The storefront footer — TASK-120.
+ * The storefront footer — TASK-120, routed by TASK-121.
  *
  * THREE THINGS IN THE TEMPLATE'S FOOTER COULD NOT BE COPIED VERBATIM.
  *
@@ -28,9 +29,33 @@ import { Component } from '@angular/core';
  * which TASK-124 onwards owns. The class carries no styling of its own, so
  * leaving it changes nothing visually and keeps the hook where the markup
  * expects it.
+ *
+ * ---------------------------------------------------------------------------
+ * TASK-121 CONVERTED FOUR OF THE FOOTER'S SIXTEEN LINKS AND LEFT TWELVE, and
+ * which twelve is the interesting half.
+ *
+ * Four point at real routes: Shop, About and Contact Us in the Menu column,
+ * and Contact in the Help column. Those are routerLinks now.
+ *
+ * THE COLORLIB LINK MUST NEVER BECOME A routerLink. It is external, and the
+ * attribution is the licence condition described above — a routerLink would
+ * route internally, leave the user on a 404, and break CC BY compliance while
+ * looking like a working link. A test asserts it is still a plain href.
+ *
+ * FIVE HELP LINKS STAY href="#" DELIBERATELY: Shipping Information, Returns &
+ * Exchange, Terms & Conditions, Privacy Policy and FAQs. No task in any phase
+ * builds those pages and no service supplies their content, so inventing
+ * routes would produce five links to placeholders nothing will ever replace.
+ * A recorded gap of the same shape as `about` and `contact` — those at least
+ * have template pages behind them.
+ *
+ * The three social links, the phone and the email are the template's own
+ * placeholders, and the scroll-to-top is a button wearing an href. None is a
+ * destination inside this app.
  */
 @Component({
   selector: 'app-site-footer',
+  imports: [RouterLink],
   templateUrl: './site-footer.html',
 })
 export class SiteFooter {

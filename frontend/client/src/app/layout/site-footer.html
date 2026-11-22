@@ -38,10 +38,11 @@
       <div class="col-md">
         <div class="ftco-footer-widget mb-4 ml-md-5">
           <h2 class="ftco-heading-2">Menu</h2>
+          <!-- All three point at real routes, so all three are routerLinks — TASK-121. -->
           <ul class="list-unstyled">
-            <li><a href="#" class="py-2 d-block">Shop</a></li>
-            <li><a href="#" class="py-2 d-block">About</a></li>
-            <li><a href="#" class="py-2 d-block">Contact Us</a></li>
+            <li><a routerLink="/shop" class="py-2 d-block">Shop</a></li>
+            <li><a routerLink="/about" class="py-2 d-block">About</a></li>
+            <li><a routerLink="/contact" class="py-2 d-block">Contact Us</a></li>
           </ul>
         </div>
       </div>
@@ -49,6 +50,13 @@
       <div class="col-md-4">
         <div class="ftco-footer-widget mb-4">
           <h2 class="ftco-heading-2">Help</h2>
+          <!--
+            FIVE OF THESE SIX STAY href="#" DELIBERATELY — TASK-121. No task in
+            any phase builds a shipping, returns, terms, privacy or FAQ page,
+            and no service supplies their content, so a route here would link
+            to a placeholder nothing will ever replace. Only Contact has a
+            real destination.
+          -->
           <div class="d-flex">
             <ul class="list-unstyled mr-l-5 pr-l-3 mr-4">
               <li><a href="#" class="py-2 d-block">Shipping Information</a></li>
@@ -58,7 +66,7 @@
             </ul>
             <ul class="list-unstyled">
               <li><a href="#" class="py-2 d-block">FAQs</a></li>
-              <li><a href="#" class="py-2 d-block">Contact</a></li>
+              <li><a routerLink="/contact" class="py-2 d-block">Contact</a></li>
             </ul>
           </div>
         </div>
@@ -97,6 +105,11 @@
           template's own comment reads "Link back to Colorlib can't be removed.
           Template is licensed under CC BY 3.0." CC BY requires attribution, so
           the link stays and this note stays with it.
+
+          IT MUST ALSO STAY A PLAIN href — TASK-121. It is external, so a
+          routerLink would route internally, land the user on this app's 404,
+          and break CC BY compliance while still looking like a working link.
+          A test asserts no routerLink reaches it.
 
           The year was an inline <script>document.write(...)</script>, which
           Angular does not execute in templates — and which, had it run after
