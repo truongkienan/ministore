@@ -131,10 +131,10 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 through TASK-122 are done (v11.26–v11.31) — the app,
-  the theme, the layout shell, fourteen routes and the HTTP layer all exist — and the
-  other 11 are open with **none of them blocked**. TASK-123 (authentication pages and
-  guards) is next. The app exists at `frontend/client`
+  advance to Phase 14. TASK-117 through TASK-123 are done (v11.26–v11.32) — the app,
+  the theme, the layout shell, fourteen routes, the HTTP layer and the authentication
+  pages all exist — and the other 10 are open with **none of them blocked**. TASK-124
+  (shop, category and search pages) is next. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
@@ -159,6 +159,25 @@ phases arrive (TASK-016).
   lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
   dies with the tab. Cost: an injected script gets 30 days. The proper fix is a backend
   change and is unscheduled.
+- **`input<string>('x')` DOES NOT KEEP ITS DEFAULT under `withComponentInputBinding`
+  (v11.32).** A missing query parameter is BOUND AS `undefined`, overwriting the
+  declared default — so a typed `string` input holds undefined. **The router then hides
+  it**: `navigateByUrl(undefined)` logs `NG04018` and falls back to `/` anyway, which is
+  often the right destination by accident. Declare such inputs nullable and coalesce in
+  a `computed`. Caught only by asserting the ARGUMENT, not the outcome.
+- **THE CLIENT'S REGISTRATION ERRORS: two of three carry NO `fieldErrors` and both
+  belong on a field (v11.32, probed).** `EMAIL_ALREADY_EXISTS` is a **409** from
+  `ConflictException`, `PASSWORD_TOO_SHORT` a **400** from `BusinessException` — neither
+  goes through bean validation. Only `VALIDATION_FAILED` populates `fieldErrors`, so
+  `codeFor()` routes the other two. **Register returns no tokens**, so the page signs in
+  afterwards and handles the two failures separately — by then the account exists.
+  **A locked account is indistinguishable from a wrong password**: `CustomerLoginService`
+  throws `InvalidCredentialsException` for locked, inactive AND wrong-password alike, so
+  the login page cannot surface the documented lockout and must not pretend to.
+- **`CUSTOMER_PASSWORD_MIN_LENGTH=3` in `infra/.env` against 12 in `.env.example`
+  (v11.32)** — the customer twin of the internal trap. The client's forms ask for 12 from
+  one shared constant and let the server's own message win when they disagree; stricter
+  client than dev server is the safe direction.
 - **TWO DIFFERENT 401s COME BACK FROM THIS BACKEND, and they need opposite handling
   (v11.31, probed live).** Spring Security's rejection of a missing or expired token
   carries a **ZERO-BYTE body** — headers only, plus a `WWW-Authenticate` header
@@ -371,7 +390,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.31. Read the recent entries before starting a task — several record
+- Change Log is at v11.32. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

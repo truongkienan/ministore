@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { SiteNav } from './site-nav';
 import { routes } from '../app.routes';
+import { SessionStore } from '../core/session.store';
 
 /**
  * The navigation's behaviour — TASK-120's two Q-010 rewrites, plus what
@@ -245,10 +246,20 @@ describe('SiteNav', () => {
      * its shop-family pages. Four are dropdown destinations and are marked
      * here; /product/:slug is not, because nothing in the navigation links to
      * a specific product.
+     *
+     * A SESSION IS REQUIRED NOW, AND TASK-123 IS WHY. Two of the four
+     * destinations — /wishlist and /checkout — moved inside that task's
+     * guarded group, so navigating anonymously no longer lands on them at all:
+     * customerGuard redirects to /login and the dropdown is correctly not
+     * active for a page the shopper never reached. This test failed when the
+     * guard arrived and the failure was right. What it is about is nav
+     * highlighting, so it signs in and leaves the guarding to
+     * app.routes.spec.ts.
      */
     it('marks the Shop dropdown active on its own destinations', async () => {
       const { fixture, dom } = render();
       const router = TestBed.inject(Router);
+      TestBed.inject(SessionStore).setAccessToken('a-live-token', 900);
 
       for (const url of ['/shop', '/wishlist', '/cart', '/checkout']) {
         await router.navigateByUrl(url);

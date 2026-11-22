@@ -1,0 +1,109 @@
+<!--
+  Sign in — TASK-123.
+
+  The heading band and section are the template's own, lifted from shop.html so
+  this page looks like part of the site rather than a bolted-on form. The image
+  path is `images/bg_1.jpg`: angular.json serves src/assets/images at `images`,
+  and `assets/images/...` renders a band with no background and logs nothing.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <h1 class="mb-0 bread">Sign in</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section">
+  <div class="container">
+    <div class="row justify-content-center">
+      <div class="col-md-7 col-lg-5">
+        <!--
+          The flag TASK-122's refresh interceptor sends when a refresh was
+          refused. Distinct from the error banner: nothing went wrong with what
+          the shopper just did, their session simply ran out.
+        -->
+        @if (expired() === 'true' && banner() === null) {
+          <div class="alert alert-warning" role="status">
+            Your session has ended. Please sign in again.
+          </div>
+        }
+
+        @if (banner() !== null) {
+          <!--
+            role="alert" rather than a bare div: a sign-in failure has to reach
+            a screen-reader user, and nothing moves focus here.
+          -->
+          <div class="alert alert-danger" role="alert">{{ banner() }}</div>
+        }
+
+        <form class="bg-white p-5 contact-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+          <div class="form-group">
+            <label for="login-email">Email</label>
+            <input
+              id="login-email"
+              type="email"
+              class="form-control"
+              formControlName="email"
+              autocomplete="email"
+              [class.is-invalid]="invalid('email')"
+              [attr.aria-invalid]="invalid('email')"
+              [attr.aria-describedby]="invalid('email') ? 'login-email-error' : null"
+            />
+            @if (message('email') !== null) {
+              <!--
+                d-block is required. Bootstrap hides .invalid-feedback unless a
+                sibling carries .is-invalid in the right position, and Angular
+                does not reproduce that sibling order — so the message exists,
+                styles correctly, and is display:none without it.
+              -->
+              <div id="login-email-error" class="invalid-feedback d-block">
+                {{ message('email') }}
+              </div>
+            }
+          </div>
+
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <input
+              id="login-password"
+              type="password"
+              class="form-control"
+              formControlName="password"
+              autocomplete="current-password"
+              [class.is-invalid]="invalid('password')"
+              [attr.aria-invalid]="invalid('password')"
+              [attr.aria-describedby]="invalid('password') ? 'login-password-error' : null"
+            />
+            @if (message('password') !== null) {
+              <div id="login-password-error" class="invalid-feedback d-block">
+                {{ message('password') }}
+              </div>
+            }
+          </div>
+
+          <div class="form-group">
+            <button type="submit" class="btn btn-primary py-3 px-5" [disabled]="submitting()">
+              {{ submitting() ? 'Signing in…' : 'Sign in' }}
+            </button>
+          </div>
+
+          <p class="mb-0">
+            No account yet?
+            <a [routerLink]="['/register']" [queryParams]="{ returnUrl: returnTo() }">
+              Create one
+            </a>
+            <!--
+              THE returnUrl IS CARRIED ACROSS. A shopper sent here from
+              /checkout who registers instead of signing in should still land
+              back at /checkout; dropping it strands them on the home page
+              having forgotten what they came to do.
+            -->
+          </p>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>

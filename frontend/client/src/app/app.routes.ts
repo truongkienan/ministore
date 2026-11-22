@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { customerGuard } from './core/customer.guard';
 
 /**
  * The storefront's routes — TASK-121.
@@ -79,58 +80,94 @@ export const routes: Routes = [
     title: 'Cart — Vegefoods',
     data: { title: 'My cart', plannedIn: 'TASK-126' },
   },
-  {
-    path: 'wishlist',
-    loadComponent: placeholder,
-    title: 'Wishlist — Vegefoods',
-    data: { title: 'My wishlist', plannedIn: 'TASK-127' },
-  },
-  {
-    path: 'checkout',
-    loadComponent: placeholder,
-    title: 'Checkout — Vegefoods',
-    data: { title: 'Checkout', plannedIn: 'TASK-128' },
-  },
-
   /*
-   * 'orders' DOES NOT SWALLOW '/orders/123'. A childless route left with
-   * unconsumed segments fails to match and the router backtracks to the next
-   * candidate, so declaration order between these two is not load-bearing.
-   * The wildcard is the one that must stay last.
+   * ===========================================================================
+   * THE GUARDED GROUP — TASK-123, and the shape is the point.
+   * ===========================================================================
+   *
+   * ONE canActivate ON ONE PARENT, NOT FIVE ON FIVE CHILDREN. Angular runs a
+   * parent's guard before resolving children, so this covers routes added
+   * later: TASK-130 adds nothing new here because order detail is already
+   * inside, and TASK-131's account sub-pages will inherit it for free.
+   * Per-child guards are the version where someone adds a page, forgets the
+   * guard, and the page is simply open — which no test fails on, because an
+   * unguarded page works perfectly for whoever reaches it. v11.17 records the
+   * dashboard reaching the same conclusion.
+   *
+   * COMPONENTLESS, because this application has no layout route to hang it on:
+   * `App` holds the shell directly (TASK-120), so there is nothing to render
+   * here. The children render into the same outlet they would have anyway and
+   * every URL is unchanged — /checkout is still /checkout.
+   *
+   * THIS path: '' PREFIX-MATCHES, which is the trap the dashboard's
+   * ShellLayout route recorded. It is harmless here only because the home
+   * route above keeps pathMatch: 'full' and is declared FIRST. Remove either
+   * and '/' starts matching this group, finding no child, and backtracking.
+   * app.routes.spec.ts asserts both.
+   *
+   * THE FOUR ROUTES THE TASK NAMES ARE account, checkout, orders AND wishlist.
+   * orders/:id is in as well, because a guard on the list and not the detail
+   * would leave a bookmarked order page open to anyone with the id.
    */
   {
-    path: 'orders',
-    loadComponent: placeholder,
-    title: 'My orders — Vegefoods',
-    data: { title: 'My orders', plannedIn: 'TASK-130' },
-  },
-  {
-    path: 'orders/:id',
-    loadComponent: placeholder,
-    title: 'Order — Vegefoods',
-    data: { title: 'Order detail', plannedIn: 'TASK-130' },
-  },
-  {
-    path: 'account',
-    loadComponent: placeholder,
-    title: 'My account — Vegefoods',
-    data: { title: 'My account', plannedIn: 'TASK-131' },
+    path: '',
+    canActivate: [customerGuard],
+    children: [
+      {
+        path: 'wishlist',
+        loadComponent: placeholder,
+        title: 'Wishlist — Vegefoods',
+        data: { title: 'My wishlist', plannedIn: 'TASK-127' },
+      },
+      {
+        path: 'checkout',
+        loadComponent: placeholder,
+        title: 'Checkout — Vegefoods',
+        data: { title: 'Checkout', plannedIn: 'TASK-128' },
+      },
+      /*
+       * 'orders' DOES NOT SWALLOW '/orders/123'. A childless route left with
+       * unconsumed segments fails to match and the router backtracks to the
+       * next candidate, so declaration order between these two is not
+       * load-bearing. The wildcard is the one that must stay last.
+       */
+      {
+        path: 'orders',
+        loadComponent: placeholder,
+        title: 'My orders — Vegefoods',
+        data: { title: 'My orders', plannedIn: 'TASK-130' },
+      },
+      {
+        path: 'orders/:id',
+        loadComponent: placeholder,
+        title: 'Order — Vegefoods',
+        data: { title: 'Order detail', plannedIn: 'TASK-130' },
+      },
+      {
+        path: 'account',
+        loadComponent: placeholder,
+        title: 'My account — Vegefoods',
+        data: { title: 'My account', plannedIn: 'TASK-131' },
+      },
+    ],
   },
 
   /*
-   * NOT IN THIS TASK'S DESCRIPTION, declared anyway and flagged rather than
-   * slipped in. TASK-123's guard has to redirect somewhere, and the dashboard
-   * set the precedent: TASK-137 declared /login and TASK-138 built it.
+   * UNGUARDED ON PURPOSE, AND THAT IS NOT AN OVERSIGHT. A visitor must be able
+   * to reach the sign-in and registration pages without a session — guarding
+   * them would make the guard redirect to a page the guard refuses, which is a
+   * loop. TASK-121 declared both as placeholders ahead of this task; these are
+   * the real pages.
    */
   {
     path: 'login',
-    loadComponent: placeholder,
+    loadComponent: () => import('./pages/login-page').then((m) => m.LoginPage),
     title: 'Sign in — Vegefoods',
     data: { title: 'Sign in', plannedIn: 'TASK-123' },
   },
   {
     path: 'register',
-    loadComponent: placeholder,
+    loadComponent: () => import('./pages/register-page').then((m) => m.RegisterPage),
     title: 'Create an account — Vegefoods',
     data: { title: 'Create an account', plannedIn: 'TASK-123' },
   },
