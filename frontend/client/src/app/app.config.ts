@@ -1,6 +1,11 @@
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app.routes';
+import { authInterceptor } from './core/auth.interceptor';
+import { errorInterceptor } from './core/error.interceptor';
+import { refreshInterceptor } from './core/refresh.interceptor';
+import { provideSessionRestore } from './core/session-restore';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -32,5 +37,45 @@ export const appConfig: ApplicationConfig = {
         anchorScrolling: 'enabled',
       }),
     ),
+
+    /*
+     * THE INTERCEPTOR ORDER IS THE DESIGN — TASK-122.
+     *
+     * Angular runs interceptors left to right on the way out and unwinds them
+     * right to left on the way back, so this ordering gives each one exactly
+     * the view it needs:
+     *
+     *   errorInterceptor    outermost — sees an error only AFTER the refresh
+     *                       interceptor has had its attempt, so a 401 that was
+     *                       transparently repaired never reaches the shopper.
+     *   refreshInterceptor  catches the 401, refreshes once, and calls next()
+     *                       to retry.
+     *   authInterceptor     innermost — attaches the token on the original
+     *                       request AND on the retry, because the retry
+     *                       re-enters the chain from the refresh interceptor
+     *                       and passes through here again with the FRESH
+     *                       token.
+     *
+     * That last point is why these are three files rather than the dashboard's
+     * two: there, attach-and-refresh lived in one function, which had to
+     * re-clone the retried request with the new token by hand. Here nothing
+     * does, because the chain already does it.
+     *
+     * withFetch because the storefront talks to the gateway on a different
+     * origin in development and fetch is the supported backend going forward;
+     * XmlHttpRequest remains the default only for compatibility.
+     */
+    provideHttpClient(
+      withFetch(),
+      withInterceptors([errorInterceptor, refreshInterceptor, authInterceptor]),
+    ),
+
+    /*
+     * Exchanges the surviving refresh token for a new access token before the
+     * first render, because the access token is held in memory and a reload
+     * drops it. See session-restore.ts for why this is awaited and why a
+     * failure must NOT redirect.
+     */
+    provideSessionRestore(),
   ],
 };
