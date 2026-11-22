@@ -1,0 +1,205 @@
+<!--
+  The shop — TASK-124.
+
+  The heading band, the horizontal category list, the four-wide tile grid and
+  the .block-27 pager are all the template's own markup. The TOOLBAR is not:
+  shop.html has no sort control, no price filter and no search box, and the
+  only .search-form in the whole template is in blog.html and blog-single.html,
+  both of which TASK-117 dropped. So it is assembled from the template's
+  vocabulary and sits ABOVE the grid, which leaves the full-width four-wide
+  layout TASK-119 verified exactly as it was.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <h1 class="mb-0 bread">Products</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section">
+  <div class="container">
+    <!-- The toolbar: search, sort, price range. -->
+    <div class="row justify-content-center mb-4">
+      <div class="col-md-12">
+        <form class="search-form" (ngSubmit)="$event.preventDefault()" novalidate>
+          <div class="row">
+            <div class="col-md-4 form-group">
+              <label class="sr-only" for="shop-search">Search products</label>
+              <span class="icon ion-ios-search"></span>
+              <input
+                id="shop-search"
+                type="search"
+                class="form-control"
+                placeholder="Search products…"
+                [value]="searchTerm()"
+                (change)="onSearch($any($event.target).value)"
+              />
+            </div>
+
+            <div class="col-md-3 form-group">
+              <label class="sr-only" for="shop-sort">Sort by</label>
+              <!--
+                THE EMPTY OPTION MEANS "OMITTED", NOT "name". The server picks
+                its own default and the choice is contextual — name when
+                browsing, relevance when searching — so sending sort=name on
+                every request would silently return search results
+                alphabetically. See shop.service.ts.
+              -->
+              <select
+                id="shop-sort"
+                class="form-control"
+                [value]="activeSort() ?? ''"
+                (change)="onSort($any($event.target).value)"
+              >
+                <option value="">{{ hasQuery() ? 'Best match' : 'Default order' }}</option>
+                @for (option of sortOptions(); track option) {
+                  <option [value]="option">{{ sortLabels[option] }}</option>
+                }
+              </select>
+            </div>
+
+            <div class="col-md-2 form-group">
+              <label class="sr-only" for="shop-min">Minimum price</label>
+              <input
+                id="shop-min"
+                #min
+                type="number"
+                min="0"
+                class="form-control"
+                placeholder="Min price"
+                [value]="minValue() ?? ''"
+                [class.is-invalid]="rangeInvalid()"
+                (change)="onPrice(min.value, max.value)"
+              />
+            </div>
+
+            <div class="col-md-2 form-group">
+              <label class="sr-only" for="shop-max">Maximum price</label>
+              <input
+                id="shop-max"
+                #max
+                type="number"
+                min="0"
+                class="form-control"
+                placeholder="Max price"
+                [value]="maxValue() ?? ''"
+                [class.is-invalid]="rangeInvalid()"
+                (change)="onPrice(min.value, max.value)"
+              />
+            </div>
+
+            <div class="col-md-1 form-group">
+              <button type="button" class="btn btn-primary w-100" (click)="clearAll()">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          @if (rangeInvalid()) {
+            <!--
+              Checked here so the server's 400 INVALID_PRICE_RANGE is never
+              provoked — and the resource suppresses its request entirely
+              while this holds, so no round trip is wasted either.
+            -->
+            <div class="invalid-feedback d-block">
+              The minimum price must not be higher than the maximum.
+            </div>
+          }
+        </form>
+      </div>
+    </div>
+
+    <!--
+      The template's category filter: a flat horizontal list. TOP-LEVEL ONLY,
+      which is complete coverage rather than a compromise — the server filters
+      by subtree, so choosing a parent includes everything beneath it.
+    -->
+    <div class="row justify-content-center">
+      <div class="col-md-10 mb-5 text-center">
+        <ul class="product-category">
+          <li>
+            <a href="#" [class.active]="category() === undefined" (click)="$event.preventDefault(); onCategory(null)">
+              All
+            </a>
+          </li>
+          @for (node of topLevel(); track node.id) {
+            <li>
+              <a
+                href="#"
+                [class.active]="category() === node.slug"
+                (click)="$event.preventDefault(); onCategory(node.slug)"
+              >
+                {{ node.name }}
+              </a>
+            </li>
+          }
+        </ul>
+      </div>
+    </div>
+
+    @if (products.isLoading()) {
+      <div class="row justify-content-center">
+        <div class="col-md-6 text-center py-5" role="status">
+          <p class="mb-0">Loading products…</p>
+        </div>
+      </div>
+    } @else if (errorMessage() !== null) {
+      <div class="row justify-content-center">
+        <div class="col-md-8">
+          <div class="alert alert-danger" role="alert">{{ errorMessage() }}</div>
+        </div>
+      </div>
+    } @else if (isEmpty()) {
+      <!--
+        WORDED SO IT DOES NOT OVERCLAIM. An unknown category slug returns 200
+        with an empty page, so this state cannot tell "nothing matches" from
+        "no such category". And search applies no stemming — "spinaches" finds
+        nothing where "spinach" finds a product — so the suggestion is fewer
+        words rather than an implication that the shop is empty.
+      -->
+      <div class="row justify-content-center">
+        <div class="col-md-8 text-center py-5">
+          <h3 class="mb-3">No products match</h3>
+          @if (hasQuery()) {
+            <p class="mb-0">
+              Nothing found for “{{ searchTerm() }}”. Try fewer or shorter words, or
+              <a href="#" (click)="$event.preventDefault(); clearAll()">clear the filters</a>.
+            </p>
+          } @else {
+            <p class="mb-0">
+              Try a different category or price range, or
+              <a href="#" (click)="$event.preventDefault(); clearAll()">clear the filters</a>.
+            </p>
+          }
+        </div>
+      </div>
+    } @else {
+      <p class="text-center text-muted">
+        {{ total() }} {{ total() === 1 ? 'product' : 'products' }}
+      </p>
+
+      <div class="row">
+        @for (item of items(); track item.id) {
+          <div class="col-md-6 col-lg-3 ftco-animate">
+            <app-product-card [product]="item" />
+          </div>
+        }
+      </div>
+
+      <div class="row mt-5">
+        <div class="col text-center">
+          <app-pagination
+            [page]="products.value()!.page"
+            [totalPages]="products.value()!.totalPages"
+            [first]="products.value()!.first"
+            [last]="products.value()!.last"
+            (pageChange)="onPage($event)"
+          />
+        </div>
+      </div>
+    }
+  </div>
+</section>

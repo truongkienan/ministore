@@ -1,4 +1,4 @@
-import { API_BASE_URL, CUSTOMER_AUTH } from './api.config';
+import { API_BASE_URL, CUSTOMER_AUTH, SHOP } from './api.config';
 import { environment } from '../../environments/environment';
 
 /**
@@ -48,6 +48,24 @@ describe('api.config', () => {
         expect(url).not.toContain(port);
       }
     }
+  });
+
+  /**
+   * TASK-124's shop endpoints, held to the same rules. Moved here rather than
+   * living in shop.service.spec.ts, where the category resource's open request
+   * made http.verify() fail a test that needs no TestBed at all.
+   */
+  it('composes the shop endpoints from the same base, never a service port', () => {
+    for (const url of [SHOP.products, SHOP.categories, SHOP.product('slug')]) {
+      expect(url.startsWith(API_BASE_URL)).toBe(true);
+      expect(url).toContain('/api/v1/shop/');
+      expect(url).not.toContain('8094');
+    }
+  });
+
+  /** A slug with a slash or a space must not break the path. */
+  it('encodes the product slug', () => {
+    expect(SHOP.product('a b/c')).toContain('a%20b%2Fc');
   });
 
   /** The four paths verified against CustomerAuthController, not guessed. */

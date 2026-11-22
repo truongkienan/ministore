@@ -63,8 +63,14 @@ export const routes: Routes = [
     data: { title: 'Home', plannedIn: 'TASK-124' },
   },
   {
+    /*
+     * SEARCH AND EVERY FILTER ARE QUERY PARAMETERS ON THIS ROUTE, not routes
+     * of their own — TASK-117's mapping (v11.26), and the API agrees: `q`,
+     * `category`, `minPrice`, `maxPrice`, `sort`, `page` and `size` are all
+     * parameters on one GET /api/v1/shop/products. So TASK-124 adds no route.
+     */
     path: 'shop',
-    loadComponent: placeholder,
+    loadComponent: () => import('./pages/shop-page').then((m) => m.ShopPage),
     title: 'Shop — Vegefoods',
     data: { title: 'Products', plannedIn: 'TASK-124' },
   },
