@@ -13,6 +13,18 @@ export interface CustomerTokenResponse {
 }
 
 /**
+ * customer-auth-service's RegisterCustomerResponse — AND NOTE WHAT IS NOT IN
+ * IT. No access token, no refresh token: registering does not sign anyone in.
+ * Probed live, which returns 201 with exactly these two fields. The register
+ * page therefore calls login() afterwards, and handles the two failures
+ * separately because they mean different things.
+ */
+export interface CustomerRegistrationResponse {
+  readonly customerId: string;
+  readonly email: string;
+}
+
+/**
  * The storefront's session — TASK-122.
  *
  * TASK-123 builds the register and login PAGES; this is the service they call,
@@ -33,6 +45,31 @@ export class AuthService {
   private refreshInFlight: Observable<boolean> | null = null;
 
   readonly isSignedIn = this.session.isSignedIn;
+
+  /**
+   * Creates an account — TASK-123. It does NOT sign the new customer in.
+   *
+   * THE POST ONLY, deliberately, rather than a register-then-login helper.
+   * Whether a successful registration should immediately sign someone in is a
+   * product decision belonging to the page, and conflating the two here would
+   * hide the fact that the second call can fail on its own — leaving an
+   * account that exists while the page reports "registration failed".
+   *
+   * `fullName` IS REQUIRED BY THE SERVER: RegisterCustomerRequest declares it
+   * @NotBlank with @Size(max = 150), and a blank one comes back as a
+   * VALIDATION_FAILED fieldError keyed `fullName` (probed).
+   */
+  register(
+    email: string,
+    password: string,
+    fullName: string,
+  ): Observable<CustomerRegistrationResponse> {
+    return this.http.post<CustomerRegistrationResponse>(CUSTOMER_AUTH.register, {
+      email,
+      password,
+      fullName,
+    });
+  }
 
   login(email: string, password: string): Observable<boolean> {
     return this.http.post<CustomerTokenResponse>(CUSTOMER_AUTH.login, { email, password }).pipe(

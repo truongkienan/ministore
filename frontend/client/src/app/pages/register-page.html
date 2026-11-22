@@ -1,0 +1,117 @@
+<!--
+  Create an account — TASK-123. Assembled from the template's vocabulary: no
+  register.html exists to port (TASK-117's inventory, v11.26).
+
+  Labelled, following checkout.html rather than contact.html — the template
+  disagrees with itself and this is the accessible half.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <h1 class="mb-0 bread">Create an account</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section">
+  <div class="container">
+    <div class="row justify-content-center">
+      <div class="col-md-7 col-lg-5">
+        <!--
+          The account was created and only the automatic sign-in failed. A
+          SUCCESS style, not a danger one: nothing the shopper did went wrong,
+          and alert-danger here would send them off to register again.
+        -->
+        @if (notice() !== null) {
+          <div class="alert alert-success" role="status">
+            {{ notice() }}
+            <a [routerLink]="['/login']" [queryParams]="{ returnUrl: returnTo() }">Sign in</a>
+          </div>
+        }
+
+        @if (banner() !== null) {
+          <div class="alert alert-danger" role="alert">{{ banner() }}</div>
+        }
+
+        <form class="bg-white p-5 contact-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+          <div class="form-group">
+            <label for="register-name">Full name</label>
+            <input
+              id="register-name"
+              type="text"
+              class="form-control"
+              formControlName="fullName"
+              autocomplete="name"
+              [class.is-invalid]="invalid('fullName')"
+              [attr.aria-invalid]="invalid('fullName')"
+              [attr.aria-describedby]="invalid('fullName') ? 'register-name-error' : null"
+            />
+            @if (message('fullName') !== null) {
+              <div id="register-name-error" class="invalid-feedback d-block">
+                {{ message('fullName') }}
+              </div>
+            }
+          </div>
+
+          <div class="form-group">
+            <label for="register-email">Email</label>
+            <input
+              id="register-email"
+              type="email"
+              class="form-control"
+              formControlName="email"
+              autocomplete="email"
+              [class.is-invalid]="invalid('email')"
+              [attr.aria-invalid]="invalid('email')"
+              [attr.aria-describedby]="invalid('email') ? 'register-email-error' : null"
+            />
+            @if (message('email') !== null) {
+              <div id="register-email-error" class="invalid-feedback d-block">
+                {{ message('email') }}
+              </div>
+            }
+          </div>
+
+          <div class="form-group">
+            <label for="register-password">Password</label>
+            <input
+              id="register-password"
+              type="password"
+              class="form-control"
+              formControlName="password"
+              autocomplete="new-password"
+              [class.is-invalid]="invalid('password')"
+              [attr.aria-invalid]="invalid('password')"
+              aria-describedby="register-password-hint"
+            />
+            <!--
+              The hint reads from the same constant the validator does, so the
+              number a shopper is told is necessarily the number enforced. It
+              is NOT this machine's server minimum, which is 3 — see
+              password-policy.ts.
+            -->
+            <small id="register-password-hint" class="form-text text-muted">
+              At least {{ minLength }} characters.
+            </small>
+            @if (message('password') !== null) {
+              <div class="invalid-feedback d-block">{{ message('password') }}</div>
+            }
+          </div>
+
+          <div class="form-group">
+            <button type="submit" class="btn btn-primary py-3 px-5" [disabled]="submitting()">
+              {{ submitting() ? 'Creating your account…' : 'Create account' }}
+            </button>
+          </div>
+
+          <p class="mb-0">
+            Already have an account?
+            <a [routerLink]="['/login']" [queryParams]="{ returnUrl: returnTo() }">Sign in</a>
+          </p>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,40 +1,63 @@
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { Route, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { routes } from './app.routes';
 import { appConfig } from './app.config';
+import { SessionStore } from './core/session.store';
 
 /**
- * The route table's invariants — TASK-121.
+ * Every route in the table, parent and child alike — TASK-123 restructured
+ * what TASK-121 could treat as a flat list.
  *
- * THESE PROVIDERS ARE THE APPLICATION'S OWN, not a reconstruction, and that is
- * the point of importing appConfig rather than calling provideRouter here. A
- * spec that declared `provideRouter(routes, withComponentInputBinding())`
- * itself would keep passing after app.config.ts dropped the feature — it would
- * be testing its own setup. Taking the real providers means the test fails if
- * the application is misconfigured, which is the only version worth having.
+ * THE GUARDED GROUP IS A ROUTE WITH NO COMPONENT, NO TITLE AND NO DATA, which
+ * is exactly what a componentless grouping route is. Four of TASK-121's
+ * assertions failed when it arrived and all four were right to: they walked
+ * `routes` flat and demanded a loader of everything they found. The fix is to
+ * walk the tree and hold grouping routes to a different standard, not to
+ * loosen the standard for pages.
  */
+const group = routes.find((route) => route.children !== undefined);
+const pages: Route[] = [
+  ...routes.filter((route) => route.children === undefined),
+  ...(group?.children ?? []),
+];
+
 describe('app routes', () => {
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [...appConfig.providers] });
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [...appConfig.providers, provideHttpClientTesting()],
+    });
   });
 
+  afterEach(() => localStorage.clear());
+
   it('finds the routes it depends on, rather than passing vacuously', () => {
-    expect(routes.length).toBeGreaterThan(10);
+    expect(routes.length).toBeGreaterThan(5);
+    expect(group, 'the guarded group was not found').toBeDefined();
+    expect(group?.children?.length).toBe(5);
+    expect(pages.length).toBe(14);
   });
 
   /**
    * THE REGRESSION THIS GUARDS IS INVISIBLE. Writing `component: SomePage` on
    * a new route compiles, runs, and passes every other test in this file — it
-   * just quietly returns that page to the initial bundle, and the budget
-   * warning appears only once enough of them accumulate. The dashboard reached
-   * 652 kB against a 500 kB budget that way before TASK-146 noticed.
+   * just quietly returns that page to the initial bundle. The dashboard
+   * reached 652 kB against a 500 kB budget that way before TASK-146 noticed.
    */
   it('loads every page lazily, with no eager component', () => {
-    for (const route of routes) {
+    for (const route of pages) {
       expect(route.component, `route "${route.path}" is eagerly loaded`).toBeUndefined();
       expect(route.loadComponent, `route "${route.path}" has no loader`).toBeDefined();
     }
+  });
+
+  /** The grouping route renders nothing itself — that is what makes it one. */
+  it('keeps the guarded group componentless', () => {
+    expect(group?.component).toBeUndefined();
+    expect(group?.loadComponent).toBeUndefined();
+    expect(group?.canActivate?.length).toBe(1);
   });
 
   /** Angular matches in declaration order, so anything after '**' is dead. */
@@ -43,13 +66,8 @@ describe('app routes', () => {
     expect(routes.filter((route) => route.path === '**')).toHaveLength(1);
   });
 
-  /**
-   * Both are required inputs on PlaceholderPage. A route missing either one
-   * fails at runtime when a user reaches it, not at build time — so the table
-   * is checked here instead.
-   */
-  it('gives every route the data the placeholder requires', () => {
-    for (const route of routes) {
+  it('gives every page the data the placeholder requires', () => {
+    for (const route of pages) {
       const data = route.data as { title?: string; plannedIn?: string } | undefined;
 
       expect(data?.title, `route "${route.path}" has no data.title`).toBeTruthy();
@@ -60,44 +78,96 @@ describe('app routes', () => {
   /**
    * Every template page had its own <title>. A SPA keeps whatever index.html
    * set unless each route says otherwise, so a missing `title` means the tab
-   * silently reads "Vegefoods" on that page — nothing looks broken, which is
-   * why it needs a test rather than a glance.
+   * silently reads "Vegefoods" on that page.
    */
-  it('names every route for the browser tab', () => {
-    for (const route of routes) {
+  it('names every page for the browser tab', () => {
+    for (const route of pages) {
       expect(route.title, `route "${route.path}" sets no document title`).toBeTruthy();
     }
   });
 
   /**
-   * '' MUST NOT PREFIX-MATCH. Today a childless '' route fails over correctly
-   * on its own, because a route left with unconsumed segments does not match.
-   * This asserts the explicit form, which is what keeps it correct if the
-   * route ever gains children — the case the dashboard's ShellLayout records,
-   * where a bare '' swallowed /login.
+   * BOTH HALVES ARE LOAD-BEARING TOGETHER — TASK-123.
+   *
+   * The guarded group's path is '' with no pathMatch, so it PREFIX-matches
+   * every URL. That is harmless only because home is also '' but pinned to
+   * 'full' and declared FIRST. Drop either and '/' begins matching the group,
+   * which has no '' child, so the router backtracks — and on a signed-out
+   * visitor it runs customerGuard on the way, redirecting the home page to
+   * /login. The dashboard's ShellLayout route records the same hazard.
    */
-  it('pins the home route to a full match', () => {
-    const home = routes.find((route) => route.path === '');
+  it('keeps home pinned to a full match and ahead of the guarded group', () => {
+    const home = routes.find((route) => route.path === '' && route.children === undefined);
 
-    expect(home).toBeDefined();
     expect(home?.pathMatch).toBe('full');
+    expect(routes.indexOf(home!)).toBeLessThan(routes.indexOf(group!));
   });
 });
 
 /**
- * THE TEST FOR withComponentInputBinding — TASK-121.
+ * WHICH ROUTES ARE PROTECTED, ASSERTED AS AN EXACT SET — TASK-123.
  *
- * PlaceholderPage takes `title` and `plannedIn` as input.required(), fed from
- * route `data`. Without that router feature the data never arrives, the
- * required inputs stay unset, and the page throws when a user opens it. The
- * wiring looks correct in app.routes.ts and in placeholder-page.ts
- * independently; only rendering a real route through the real providers shows
- * whether it connects.
+ * This is the test that catches a future task adding a page to the wrong
+ * group. Putting /shop inside the guard would hide the shop from every
+ * anonymous visitor — a catastrophe for a storefront that no other test here
+ * would notice, because the shop page itself would work perfectly for anyone
+ * signed in. Putting /account outside it would leave the account page open.
+ *
+ * The task names account, checkout, orders and wishlist. orders/:id is in as
+ * well: a guard on the list and not the detail leaves a bookmarked order page
+ * readable by anyone holding the id.
  */
+describe('the protected set', () => {
+  it('guards exactly the signed-in routes', () => {
+    expect((group?.children ?? []).map((child) => child.path).sort()).toEqual([
+      'account',
+      'checkout',
+      'orders',
+      'orders/:id',
+      'wishlist',
+    ]);
+  });
+
+  it('leaves the storefront and the auth pages open', () => {
+    const open = routes
+      .filter((route) => route.children === undefined)
+      .map((route) => route.path)
+      .sort();
+
+    expect(open).toEqual([
+      '',
+      '**',
+      'about',
+      'cart',
+      'contact',
+      'login',
+      'product/:slug',
+      'register',
+      'shop',
+    ]);
+  });
+
+  /**
+   * /cart IS DELIBERATELY PUBLIC. A shopper fills a basket before they have an
+   * account — that is the whole funnel — and cart-service keys an anonymous
+   * cart without a customer id. Guarding it would demand a sign-in before the
+   * shopper has any reason to want one. /checkout is where the session starts
+   * to matter, and /checkout is guarded.
+   */
+  it('keeps the cart reachable without a session', () => {
+    expect((group?.children ?? []).map((child) => child.path)).not.toContain('cart');
+  });
+});
+
 describe('route data reaching the page', () => {
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [...appConfig.providers] });
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [...appConfig.providers, provideHttpClientTesting()],
+    });
   });
+
+  afterEach(() => localStorage.clear());
 
   it('feeds route data into the placeholder inputs', async () => {
     const harness = await RouterTestingHarness.create('/cart');
@@ -131,12 +201,13 @@ describe('route data reaching the page', () => {
   /**
    * The background band is the template's own, and the asset path is the one
    * angular.json actually serves. `assets/images/...` would compile, render,
-   * and show a band with no background while logging nothing — see v11.28 on
-   * the output mapping.
+   * and show a band with no background while logging nothing.
    */
   it('points the heading band at the served image path', async () => {
     const harness = await RouterTestingHarness.create('/shop');
-    const band = (harness.routeNativeElement as HTMLElement).querySelector<HTMLElement>('.hero-bread')!;
+    const band = (harness.routeNativeElement as HTMLElement).querySelector<HTMLElement>(
+      '.hero-bread',
+    )!;
 
     expect(band.style.backgroundImage).toContain('images/bg_1.jpg');
     expect(band.style.backgroundImage).not.toContain('assets/images');
@@ -144,53 +215,81 @@ describe('route data reaching the page', () => {
 });
 
 /**
- * That the destinations the shell links to are real — TASK-121.
+ * That the destinations the shell links to are real — TASK-121, split by
+ * TASK-123 because four of them now require a session.
  *
  * A routerLink pointing at a path with no route does not error: it navigates,
- * the wildcard matches, and the user lands on a 404 that looks deliberate. The
- * paths here are checked against the router itself rather than read back out
- * of the route table, so a typo in either file shows up as a mismatch.
+ * the wildcard matches, and the shopper lands on a 404 that looks deliberate.
  */
 describe('shell destinations', () => {
-  const linked = [
-    '/',
-    '/shop',
-    '/wishlist',
-    '/cart',
-    '/checkout',
-    '/about',
-    '/contact',
-    '/orders',
-    '/account',
-    '/login',
-    '/register',
-  ];
+  const open = ['/', '/shop', '/cart', '/about', '/contact', '/login', '/register'];
+  const guarded = ['/wishlist', '/checkout', '/orders', '/account'];
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [...appConfig.providers] });
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [...appConfig.providers, provideHttpClientTesting()],
+    });
   });
 
-  it('resolves each one to a real route rather than the 404', async () => {
+  afterEach(() => localStorage.clear());
+
+  function matched(router: Router): string | undefined {
+    return router.routerState.snapshot.root.firstChild?.routeConfig?.path;
+  }
+
+  it('resolves every public destination to its own route', async () => {
     const router = TestBed.inject(Router);
 
-    for (const url of linked) {
+    for (const url of open) {
       await router.navigateByUrl(url);
-      const matched = router.routerState.snapshot.root.firstChild?.routeConfig?.path;
 
-      expect(matched, `${url} fell through to the wildcard`).not.toBe('**');
-      expect(matched, `${url} matched nothing at all`).toBeDefined();
+      expect(matched(router), `${url} fell through to the wildcard`).not.toBe('**');
+      expect(router.url, `${url} did not stay put`).toBe(url);
     }
   });
 
   /**
-   * Proves the check above can fail. Without this, a bug that made every URL
-   * resolve to something would leave the previous test green and meaningless.
+   * THE EXPECTED RESULT'S FIRST HALF: "an anonymous visitor is redirected away
+   * from protected routes". Asserted on the resulting URL rather than on a
+   * boolean, and with the returnUrl checked, because a redirect that loses the
+   * destination still looks like a working redirect.
+   */
+  it('redirects an anonymous visitor away from every protected destination', async () => {
+    const router = TestBed.inject(Router);
+
+    for (const url of guarded) {
+      await router.navigateByUrl(url);
+
+      expect(router.url.startsWith('/login'), `${url} was not guarded`).toBe(true);
+      expect(router.url, `${url} lost its returnUrl`).toContain(
+        `returnUrl=${encodeURIComponent(url)}`,
+      );
+    }
+  });
+
+  /** And with a session, the same URLs resolve to themselves. */
+  it('lets a signed-in shopper reach every protected destination', async () => {
+    const router = TestBed.inject(Router);
+    TestBed.inject(SessionStore).setAccessToken('a-live-token', 900);
+
+    for (const url of guarded) {
+      await router.navigateByUrl(url);
+
+      expect(router.url, `${url} was refused to a signed-in shopper`).toBe(url);
+      expect(matched(router)).not.toBe('**');
+    }
+  });
+
+  /**
+   * Proves the public check above can fail. Without this, a bug making every
+   * URL resolve to something would leave that test green and meaningless.
    */
   it('does fall through for a path that has no route', async () => {
     const router = TestBed.inject(Router);
 
     await router.navigateByUrl('/definitely-not-a-route');
 
-    expect(router.routerState.snapshot.root.firstChild?.routeConfig?.path).toBe('**');
+    expect(matched(router)).toBe('**');
   });
 });
