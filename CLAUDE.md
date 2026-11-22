@@ -131,10 +131,10 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 through TASK-123 are done (v11.26–v11.32) — the app,
-  the theme, the layout shell, fourteen routes, the HTTP layer and the authentication
-  pages all exist — and the other 10 are open with **none of them blocked**. TASK-124
-  (shop, category and search pages) is next. The app exists at `frontend/client`
+  advance to Phase 14. TASK-117 through TASK-124 are done (v11.26–v11.33) — the app,
+  the theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages
+  and the shop all exist — and the other 9 are open with **none of them blocked**.
+  TASK-125 (the product detail page) is next. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
@@ -159,6 +159,30 @@ phases arrive (TASK-016).
   lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
   dies with the tab. Cost: an injected script gets 30 days. The proper fix is a backend
   change and is unscheduled.
+- **THE SHOP'S `sort` PARAMETER MUST BE OMITTED, NEVER DEFAULTED (v11.33).**
+  `ShopService.browse` picks contextually — `name` when browsing, **`relevance` when
+  searching** — and its own comment says it cannot default in the controller because it
+  "could not tell sort=name from sort omitted". A `<select>` always has a value, so
+  sending `sort=name` every time returns searches ALPHABETICALLY with every result still
+  plausible and nothing raised. **There is also no separate search endpoint**: `q` is a
+  parameter on `GET /api/v1/shop/products`. Three 400s the UI must never provoke:
+  `RELEVANCE_NEEDS_QUERY` (relevance with no q), `UNKNOWN_SORT`, `INVALID_PRICE_RANGE`.
+  An unknown category is **200 with an empty page**, not 404, and search does **no
+  stemming** — "spinaches" finds nothing where "spinach" finds a product.
+- **`httpResource` TESTING HAS THREE TRAPS, each of which costs a failing run (v11.33).**
+  It schedules its fetch through an **effect**, so nothing is requested when the resource
+  is constructed and `expectOne` says "found none" — `ApplicationRef.tick()` flushes it.
+  **`whenStable()` DEADLOCKS before a flush**, because an unanswered request is itself a
+  pending task; it is correct only after. With a navigation in flight neither ordering
+  works, so interleave drain/tick/flush in a loop. And
+  **`HttpTestingController.match()` CONSUMES what it returns** — a helper wrapping it is
+  single-use.
+- **The dev catalogue holds ONE published product and it is a probe artifact (v11.33):**
+  "Live Probe Spinach", `imageUrl: null`, `125.5000` **VND**. So image fallbacks and
+  empty states are the NORMAL paths in development, and **currency is per product** with
+  no store-wide setting (Q-007). **VND has no minor unit**, so Angular's currency pipe
+  and any hard-coded `1.2-2` render "₫125.50" — wrong for the currency. Ask
+  `Intl.NumberFormat` for the digits.
 - **`input<string>('x')` DOES NOT KEEP ITS DEFAULT under `withComponentInputBinding`
   (v11.32).** A missing query parameter is BOUND AS `undefined`, overwriting the
   declared default — so a typed `string` input holds undefined. **The router then hides
@@ -390,7 +414,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.32. Read the recent entries before starting a task — several record
+- Change Log is at v11.33. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -38,3 +38,24 @@ export const CUSTOMER_AUTH = {
   refresh: `${API_BASE_URL}/api/v1/auth/customers/refresh`,
   logout: `${API_BASE_URL}/api/v1/auth/customers/logout`,
 } as const;
+
+/**
+ * catalog-service's public browsing endpoints — TASK-124.
+ *
+ * PUBLIC, AND DELIBERATELY SO. ShopController carries no @PreAuthorize
+ * anywhere and its own comment says why: "a guest shopper browses before any
+ * account exists, which cart-service depends on." So authInterceptor attaches
+ * a token when there is one and these work perfectly without.
+ *
+ * THERE IS NO SEPARATE SEARCH ENDPOINT. TASK-124's description asks for "the
+ * search box against the search endpoint", but search is the `q` parameter on
+ * `products` alongside category, price, currency and sort — which is what
+ * TASK-117's mapping recorded (v11.26) and what the controller confirms. One
+ * call serves browsing, filtering, sorting and searching.
+ */
+export const SHOP = {
+  products: `${API_BASE_URL}/api/v1/shop/products`,
+  categories: `${API_BASE_URL}/api/v1/shop/categories`,
+  /** Detail is TASK-125's; the path is here so both read one definition. */
+  product: (slug: string) => `${API_BASE_URL}/api/v1/shop/products/${encodeURIComponent(slug)}`,
+} as const;
