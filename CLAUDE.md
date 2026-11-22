@@ -131,10 +131,10 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 through TASK-121 are done (v11.26–v11.30) — the app,
-  the theme, the layout shell and fourteen routes all exist — and the other 12 are open
-  with **none of them blocked**. TASK-122 (the core HTTP layer and interceptors) is
-  next. The app exists at `frontend/client`
+  advance to Phase 14. TASK-117 through TASK-122 are done (v11.26–v11.31) — the app,
+  the theme, the layout shell, fourteen routes and the HTTP layer all exist — and the
+  other 11 are open with **none of them blocked**. TASK-123 (authentication pages and
+  guards) is next. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
@@ -149,6 +149,36 @@ phases arrive (TASK-016).
   because `innerHTML` never contains the string `routerLink` — Angular compiles it away,
   so a text search passes whatever the template says. The footer's year was an inline
   `document.write` that Angular cannot run — and that would have blanked the page if it had.
+- **docs/authentication.md's CLIENT STORAGE STRATEGY IS NOT IMPLEMENTABLE, and the
+  client deviates from it deliberately (v11.31).** Line 124 requires an `HttpOnly`
+  refresh cookie; `CustomerAuthController` returns the refresh token in the JSON body
+  and reads it from the request body on `/refresh`, and customer-auth-service issues no
+  cookie at all. So the access token is in memory as the document requires, and the
+  refresh token is in **`localStorage`** under `ministore.client.session`. **localStorage
+  and not the dashboard's `sessionStorage` on purpose** — the customer refresh token
+  lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
+  dies with the tab. Cost: an injected script gets 30 days. The proper fix is a backend
+  change and is unscheduled.
+- **TWO DIFFERENT 401s COME BACK FROM THIS BACKEND, and they need opposite handling
+  (v11.31, probed live).** Spring Security's rejection of a missing or expired token
+  carries a **ZERO-BYTE body** — headers only, plus a `WWW-Authenticate` header
+  (confirmed on `/api/v1/customers/me` and `/api/v1/orders/me`). An application 401 from
+  the auth endpoints carries the full envelope: `INVALID_CREDENTIALS`,
+  `INVALID_REFRESH_TOKEN`. So the refresh path must act on the first and never the
+  second, and `ErrorResponse` is `@JsonInclude(NON_NULL)` — **`fieldErrors` is ABSENT,
+  not empty**, so `body.fieldErrors.length` throws on every ordinary error. That 401
+  also **leaks an internal service URL** to the browser —
+  `resource_metadata="http://localhost:8096/..."` — a backend finding, unfixed.
+- **The client's interceptor order is the design (v11.31):
+  `[errorInterceptor, refreshInterceptor, authInterceptor]`.** `authInterceptor` is
+  innermost, so a retry re-enters the chain and picks up the refreshed token — the
+  refresh interceptor never touches a token, which is the step the dashboard had to do by
+  hand. `errorInterceptor` is outermost so a repaired 401 is never reported. **The
+  client's session is restored by an AWAITED app initializer, and the lazy "wait for a
+  401" approach is wrong here** — most catalog endpoints are public, so an
+  unauthenticated request returns 200 with anonymous content rather than 401, and a
+  signed-in shopper would see an empty cart with no error at all. A failed restore must
+  NOT redirect: on a storefront, no session is the normal state.
 - **THE CLIENT'S SHOP DROPDOWN IS ALWAYS IN THE DOM AND MUST NOT GO BACK BEHIND AN `@if`
   (v11.30).** It is hidden by Bootstrap's own `display: none` and revealed by `.show`.
   `RouterLinkActive` decides by inspecting the RouterLinks BENEATH it, so links that exist
@@ -341,7 +371,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.30. Read the recent entries before starting a task — several record
+- Change Log is at v11.31. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
