@@ -1,23 +1,39 @@
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { SiteNav } from './site-nav';
+import { routes } from '../app.routes';
 
 /**
- * The two behaviours Q-010 moved from Bootstrap's JavaScript to Angular state
- * — TASK-120.
+ * The navigation's behaviour — TASK-120's two Q-010 rewrites, plus what
+ * TASK-121's routing added and broke.
  *
- * Both looked trivial when Q-010 was decided; these are what make that claim
- * checkable rather than asserted. TASK-137 made the same bet for the
- * dashboard's sidenav and v11.15 records it paying off.
+ * provideRouter(routes) IS NOT SCAFFOLDING HERE. It supplies the real route
+ * table, so a routerLink pointing at a path this application does not serve
+ * shows up as a wildcard match rather than as a link that looks fine.
  */
 describe('SiteNav', () => {
   beforeEach(async () => {
-    await TestBed.configureTestingModule({ imports: [SiteNav] }).compileComponents();
+    await TestBed.configureTestingModule({
+      imports: [SiteNav],
+      providers: [provideRouter(routes)],
+    }).compileComponents();
   });
 
   function render() {
     const fixture = TestBed.createComponent(SiteNav);
     fixture.detectChanges();
     return { fixture, dom: fixture.nativeElement as HTMLElement };
+  }
+
+  /** The <li> wrapping a given destination — routerLinkActive sits on the li. */
+  function itemFor(dom: HTMLElement, href: string): HTMLElement {
+    const link = dom.querySelector<HTMLAnchorElement>(`a.nav-link[href="${href}"]`);
+    expect(link, `no nav link points at ${href}`).toBeTruthy();
+    return link!.closest('li.nav-item')!;
+  }
+
+  function shopItem(dom: HTMLElement): HTMLElement {
+    return dom.querySelector<HTMLElement>('li.nav-item.dropdown')!;
   }
 
   describe('the mobile menu', () => {
@@ -81,20 +97,31 @@ describe('SiteNav', () => {
   });
 
   describe('the Shop dropdown', () => {
-    /** Replaces Bootstrap's dropdown plugin. */
-    it('opens and closes on its trigger', () => {
+    /**
+     * Replaces Bootstrap's dropdown plugin.
+     *
+     * CHANGED IN TASK-121: the menu is now always in the DOM and merely
+     * hidden, where TASK-120 had it behind an @if. That is Bootstrap's own
+     * model — `.dropdown-menu` is display:none, `.dropdown-menu.show` is
+     * display:block — and it is required for the active state, because
+     * RouterLinkActive decides by inspecting the RouterLinks beneath it and
+     * cannot see links that do not exist while the menu is closed.
+     */
+    it('toggles `show` on a menu that is always present', () => {
       const { fixture, dom } = render();
       const trigger = dom.querySelector<HTMLAnchorElement>('.dropdown-toggle')!;
+      const menu = dom.querySelector('.dropdown-menu')!;
 
-      expect(dom.querySelector('.dropdown-menu')).toBeNull();
-
-      trigger.click();
-      fixture.detectChanges();
-      expect(dom.querySelector('.dropdown-menu.show')).toBeTruthy();
+      expect(menu).toBeTruthy();
+      expect(menu.classList.contains('show')).toBe(false);
 
       trigger.click();
       fixture.detectChanges();
-      expect(dom.querySelector('.dropdown-menu')).toBeNull();
+      expect(menu.classList.contains('show')).toBe(true);
+
+      trigger.click();
+      fixture.detectChanges();
+      expect(menu.classList.contains('show')).toBe(false);
     });
 
     /**
@@ -107,12 +134,12 @@ describe('SiteNav', () => {
 
       dom.querySelector<HTMLAnchorElement>('.dropdown-toggle')!.click();
       fixture.detectChanges();
-      expect(dom.querySelector('.dropdown-menu.show')).toBeTruthy();
+      expect(dom.querySelector('.dropdown-menu')!.classList.contains('show')).toBe(true);
 
       document.body.click();
       fixture.detectChanges();
 
-      expect(dom.querySelector('.dropdown-menu')).toBeNull();
+      expect(dom.querySelector('.dropdown-menu')!.classList.contains('show')).toBe(false);
     });
 
     /** The trigger is an href="#"; without preventDefault it would navigate. */
@@ -127,15 +154,151 @@ describe('SiteNav', () => {
     });
 
     it('lists the five shop destinations', () => {
-      const { fixture, dom } = render();
-
-      dom.querySelector<HTMLAnchorElement>('.dropdown-toggle')!.click();
-      fixture.detectChanges();
+      const { dom } = render();
 
       const items = Array.from(dom.querySelectorAll('.dropdown-item')).map((a) =>
         a.textContent?.trim(),
       );
       expect(items).toEqual(['Shop', 'Wishlist', 'Single Product', 'Cart', 'Checkout']);
+    });
+
+    /**
+     * FOUR OF THE FIVE ARE ROUTED AND ONE CANNOT BE. /product/:slug needs a
+     * slug the navigation has no way to supply — a product is reached from a
+     * listing, not from a menu — so "Single Product" stays a plain href rather
+     * than linking to an invented slug that would 404. TASK-125 owns product
+     * detail and can decide whether the item stays at all.
+     */
+    it('routes four of them and leaves Single Product unrouted', () => {
+      const { dom } = render();
+      const hrefs = Array.from(dom.querySelectorAll<HTMLAnchorElement>('.dropdown-item')).map((a) =>
+        a.getAttribute('href'),
+      );
+
+      expect(hrefs).toEqual(['/shop', '/wishlist', '#', '/cart', '/checkout']);
+    });
+  });
+
+  /**
+   * THAT ROUTERLINK IS ACTUALLY APPLIED — TASK-121, and the reason this is a
+   * test rather than an assumption.
+   *
+   * A routerLink in a standalone component whose `imports` omit RouterLink
+   * compiles clean, renders, and silently does nothing: the attribute is
+   * treated as a plain unknown attribute and no href is generated. TASK-137
+   * was caught by exactly that (v11.15). An anchor with a resolved href is the
+   * evidence that the directive ran.
+   */
+  describe('routing', () => {
+    it('resolves an href for every routed link', () => {
+      const { dom } = render();
+
+      expect(dom.querySelector('a.navbar-brand')!.getAttribute('href')).toBe('/');
+      expect(itemFor(dom, '/').textContent).toContain('Home');
+      expect(itemFor(dom, '/about').textContent).toContain('About');
+      expect(itemFor(dom, '/contact').textContent).toContain('Contact');
+      expect(dom.querySelector('.cta a')!.getAttribute('href')).toBe('/cart');
+    });
+
+    /**
+     * Every destination this component offers must be served by the real route
+     * table. A routerLink at an unserved path navigates, matches the wildcard,
+     * and lands the user on a 404 that looks intentional.
+     */
+    it('points only at paths the router actually serves', async () => {
+      const { dom } = render();
+      const router = TestBed.inject(Router);
+
+      const internal = Array.from(dom.querySelectorAll<HTMLAnchorElement>('a[href^="/"]')).map(
+        (a) => a.getAttribute('href')!,
+      );
+      expect(internal.length).toBeGreaterThan(5);
+
+      for (const href of internal) {
+        await router.navigateByUrl(href);
+        const matched = router.routerState.snapshot.root.firstChild?.routeConfig?.path;
+
+        expect(matched, `${href} fell through to the 404`).not.toBe('**');
+      }
+    });
+
+    /**
+     * exact: true IS REQUIRED. RouterLinkActive's default is a subset match and
+     * '/' is contained in every URL, so without it Home stays highlighted
+     * everywhere — wrong rather than missing, which is harder to notice.
+     */
+    it('marks Home active on the home route only', async () => {
+      const { fixture, dom } = render();
+      const router = TestBed.inject(Router);
+
+      await router.navigateByUrl('/');
+      fixture.detectChanges();
+      expect(itemFor(dom, '/').classList.contains('active')).toBe(true);
+
+      await router.navigateByUrl('/shop');
+      fixture.detectChanges();
+      expect(itemFor(dom, '/').classList.contains('active')).toBe(false);
+    });
+
+    /**
+     * The template hard-codes `active` on the Shop dropdown for all five of
+     * its shop-family pages. Four are dropdown destinations and are marked
+     * here; /product/:slug is not, because nothing in the navigation links to
+     * a specific product.
+     */
+    it('marks the Shop dropdown active on its own destinations', async () => {
+      const { fixture, dom } = render();
+      const router = TestBed.inject(Router);
+
+      for (const url of ['/shop', '/wishlist', '/cart', '/checkout']) {
+        await router.navigateByUrl(url);
+        fixture.detectChanges();
+
+        expect(shopItem(dom).classList.contains('active'), `Shop not active on ${url}`).toBe(true);
+      }
+
+      await router.navigateByUrl('/about');
+      fixture.detectChanges();
+      expect(shopItem(dom).classList.contains('active')).toBe(false);
+    });
+
+    /**
+     * THE DEFECT ROUTING INTRODUCED. The template reloaded the document on
+     * every click, which reset the collapse for free. A SPA resets nothing, so
+     * without this the open mobile menu sits on top of the page the user just
+     * navigated to.
+     */
+    it('closes the mobile menu on navigation', async () => {
+      const { fixture, dom } = render();
+      const router = TestBed.inject(Router);
+
+      dom.querySelector<HTMLButtonElement>('.navbar-toggler')!.click();
+      fixture.detectChanges();
+      expect(dom.querySelector('#ftco-nav')!.classList.contains('show')).toBe(true);
+
+      await router.navigateByUrl('/shop');
+      fixture.detectChanges();
+
+      expect(dom.querySelector('#ftco-nav')!.classList.contains('show')).toBe(false);
+    });
+
+    /**
+     * Closing on NavigationEnd rather than on each link's click is what makes
+     * this pass: the router's own navigation fires no click anywhere, and
+     * neither does the browser's back button.
+     */
+    it('closes the Shop dropdown on navigation', async () => {
+      const { fixture, dom } = render();
+      const router = TestBed.inject(Router);
+
+      dom.querySelector<HTMLAnchorElement>('.dropdown-toggle')!.click();
+      fixture.detectChanges();
+      expect(dom.querySelector('.dropdown-menu')!.classList.contains('show')).toBe(true);
+
+      await router.navigateByUrl('/cart');
+      fixture.detectChanges();
+
+      expect(dom.querySelector('.dropdown-menu')!.classList.contains('show')).toBe(false);
     });
   });
 
@@ -172,5 +335,17 @@ describe('SiteNav', () => {
 
     expect(dom.querySelectorAll('[data-toggle]').length).toBe(0);
     expect(dom.querySelectorAll('[data-target]').length).toBe(0);
+  });
+
+  /**
+   * No template page filenames survive. A leftover `href="shop.html"` would
+   * trigger a FULL PAGE RELOAD onto a file the build does not emit — the exact
+   * opposite of this task's expected result, and it would look like a broken
+   * server rather than a broken link.
+   */
+  it('links to no template page filenames', () => {
+    const { dom } = render();
+
+    expect(dom.innerHTML).not.toContain('.html');
   });
 });

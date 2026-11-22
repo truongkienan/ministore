@@ -131,10 +131,10 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 through TASK-120 are done (v11.26–v11.29) — the app,
-  the theme and the layout shell all exist — and the other 13 are open with **none of
-  them blocked**. TASK-121 (routing and lazy-loaded features) is next, and it owns the
-  conversion from plain hrefs to routerLink. The app exists at `frontend/client`
+  advance to Phase 14. TASK-117 through TASK-121 are done (v11.26–v11.30) — the app,
+  the theme, the layout shell and fourteen routes all exist — and the other 12 are open
+  with **none of them blocked**. TASK-122 (the core HTTP layer and interceptors) is
+  next. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
@@ -143,9 +143,26 @@ phases arrive (TASK-016).
   the browser shows it immediately and Angular replaces it on bootstrap. A component
   would have rendered after the moment it was meant to cover.
 - **The client footer's Colorlib link is a CC BY 3.0 LICENCE CONDITION, not decoration
-  (v11.29).** The template's own comment says it cannot be removed. Two tests guard it.
-  The footer's year was an inline `document.write` that Angular cannot run — and that
-  would have blanked the page if it had.
+  (v11.29), and it must never become a `routerLink` (v11.30).** The template's own comment
+  says it cannot be removed. It is external, so routing it would land the user on this
+  app's own 404 while still looking like a working link. Asserted against the DIRECTIVE,
+  because `innerHTML` never contains the string `routerLink` — Angular compiles it away,
+  so a text search passes whatever the template says. The footer's year was an inline
+  `document.write` that Angular cannot run — and that would have blanked the page if it had.
+- **THE CLIENT'S SHOP DROPDOWN IS ALWAYS IN THE DOM AND MUST NOT GO BACK BEHIND AN `@if`
+  (v11.30).** It is hidden by Bootstrap's own `display: none` and revealed by `.show`.
+  `RouterLinkActive` decides by inspecting the RouterLinks BENEATH it, so links that exist
+  only while the menu is open cannot mark the parent active while it is closed. Restoring
+  the `@if` fails 7 tests. **`exact: true` is likewise required on the Home link** — `/` is
+  a prefix of every URL, so without it Home highlights on every route.
+- **The client's build reports ONE lazy chunk, not fourteen, and that is correct (v11.30).**
+  One `PlaceholderPage` serves every route until TASK-122 onwards replace it. Every route is
+  `loadComponent` and `app.routes.spec.ts` enforces it, because `component: SomePage`
+  compiles, runs, passes everything else, and quietly returns that page to the initial
+  bundle. **`withComponentInputBinding()` and `withInMemoryScrolling()` in the client's
+  `app.config.ts` are both load-bearing** — without the first, route `data` never reaches
+  the page's `input.required()` and it fails at runtime; without the second, the scroll
+  offset carries across navigation, which full page loads used to reset for free.
 - **THE CLIENT TEMPLATE'S IMPORT ORDER LOOKS WRONG AND MUST NOT BE FIXED (v11.28).**
   `assets/scss/style.scss` imports `bootstrap/bootstrap` BEFORE `bootstrap/variables`, so
   the template's `$primary: #82ae46` never reaches Bootstrap's generated classes —
@@ -324,7 +341,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.29. Read the recent entries before starting a task — several record
+- Change Log is at v11.30. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

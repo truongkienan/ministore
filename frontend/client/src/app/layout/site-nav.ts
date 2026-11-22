@@ -1,7 +1,10 @@
-import { Component, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { filter } from 'rxjs';
 
 /**
- * The storefront navigation — TASK-120, and where Q-010's deferred work comes
+ * The storefront navigation — TASK-120, and where Q-010's deferred work came
  * due.
  *
  * The template drives two things here with Bootstrap's JavaScript, both via
@@ -16,23 +19,71 @@ import { Component, signal } from '@angular/core';
  * custom ones means the menu inherits the template's styling and positioning
  * exactly, which is the whole reason Q-010 kept the stylesheet.
  *
- * STILL PLAIN `href`s, NOT `routerLink` — routing is TASK-121. A `routerLink`
- * pointing at a route that does not exist yet navigates nowhere, and worse, a
- * `routerLink` in a standalone component with no `RouterLink` in `imports`
- * compiles clean and silently does nothing at all. v11.15 records TASK-137
- * being caught by exactly that, so these stay as hrefs until there are routes
- * to point them at.
+ * ---------------------------------------------------------------------------
+ * ROUTING ARRIVED IN TASK-121, and it brought a defect that did not exist
+ * before it.
+ *
+ * The template reloaded the whole document on every click, which reset the
+ * collapse and the dropdown for free. A single-page application resets
+ * nothing, so an open mobile menu stays open ON TOP OF the page the user just
+ * navigated to — a regression introduced BY the fix, which is the shape of
+ * defect worth naming rather than just patching.
+ *
+ * CLOSING ON NavigationEnd RATHER THAN ON EACH LINK'S CLICK IS DELIBERATE. A
+ * click handler per link covers only clicks: the browser's back button and any
+ * programmatic navigation fire no click at all, and each new link added later
+ * would need to remember the handler. One subscription covers every way the
+ * URL can change, including the ones that do not exist yet.
+ *
+ * THE DROPDOWN MENU IS NOW ALWAYS IN THE DOM, hidden by CSS, where TASK-120
+ * had it behind an @if. That is Bootstrap's own model — `.dropdown-menu` is
+ * `display: none` and `.dropdown-menu.show` is `display: block`, both verified
+ * present in the compiled bundle — and it is REQUIRED for the active state:
+ * RouterLinkActive decides by inspecting the RouterLinks beneath it, so links
+ * that only exist while the menu is open cannot mark the parent active while
+ * it is closed. Two of TASK-120's tests changed from "the element is absent"
+ * to "the element is present without `show`" because of this, and both were
+ * right before and are right now.
+ *
+ * WHAT THE ACTIVE STATE DOES AND DOES NOT COVER. The template hard-codes
+ * `active` per page, and it marks the Shop dropdown on all five of its
+ * shop-family pages: shop, cart, checkout, wishlist and product-single. Four
+ * of those are dropdown destinations, so RouterLinkActive marks them. The
+ * fifth, /product/:slug, is NOT marked, because the navigation contains no
+ * link to a specific product for it to match — see the "Single Product" item
+ * below. TASK-125 builds product detail and can decide whether that matters.
  */
 @Component({
   selector: 'app-site-nav',
+  imports: [RouterLink, RouterLinkActive],
   templateUrl: './site-nav.html',
 })
 export class SiteNav {
+  private readonly router = inject(Router);
+
   /** Replaces Bootstrap's collapse plugin on the mobile menu. */
   protected readonly menuOpen = signal(false);
 
   /** Replaces Bootstrap's dropdown plugin on the Shop menu. */
   protected readonly shopOpen = signal(false);
+
+  constructor() {
+    /*
+     * takeUntilDestroyed() with no explicit DestroyRef must be called in an
+     * injection context, and a constructor is one. Called from a method
+     * instead it throws, which is the kind of thing that only shows up once
+     * the component is used somewhere real.
+     */
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => {
+        this.menuOpen.set(false);
+        this.shopOpen.set(false);
+      });
+  }
 
   protected toggleMenu(): void {
     this.menuOpen.update((open) => !open);
@@ -51,7 +102,8 @@ export class SiteNav {
    *
    * The mobile menu is deliberately NOT closed this way: a collapse is opened
    * deliberately and closed deliberately, and dismissing it on any stray tap
-   * would fight the user on a small screen.
+   * would fight the user on a small screen. Navigation closes both, because
+   * that is a different event with a different answer.
    */
   protected closeShop(): void {
     this.shopOpen.set(false);
