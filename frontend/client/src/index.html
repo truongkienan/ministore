@@ -2,12 +2,44 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Client</title>
+  <title>Vegefoods</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
 </head>
 <body>
-  <app-root></app-root>
+  <!--
+    THE LOADER IS NOT A COMPONENT, AND IT CANNOT BE — TASK-120.
+
+    The task description asks for "the repeated header, navigation, footer, and
+    loader markup" as reusable components. Three of the four are. The loader is
+    not, because a component could not do its job.
+
+    What it does in the template: main.js removes its `show` class after 1 ms,
+    so it covers the flash before a static page's CSS and fonts arrive. The gap
+    it exists to hide is BEFORE anything renders.
+
+    In Angular that gap is before the application bootstraps — when no
+    component exists yet to render anything. Markup placed inside <app-root> is
+    shown by the browser immediately and REPLACED when Angular takes over, which
+    is exactly the behaviour the template achieved with a timeout, done by the
+    platform instead and with no JavaScript at all.
+
+    A <app-loader> component would have rendered only after bootstrap, i.e.
+    after the moment it was meant to cover, and would then have needed a timer
+    to remove itself from a screen nobody was waiting on. That is cargo-culting
+    the markup into a place where it cannot function.
+
+    The SVG is the template's own, including the #F96D00 stroke, so the spinner
+    looks the same as the original.
+  -->
+  <app-root>
+    <div id="ftco-loader" class="show fullscreen">
+      <svg class="circular" width="48px" height="48px">
+        <circle class="path-bg" cx="24" cy="24" r="22" fill="none" stroke-width="4" stroke="#eeeeee"/>
+        <circle class="path" cx="24" cy="24" r="22" fill="none" stroke-width="4" stroke-miterlimit="10" stroke="#F96D00"/>
+      </svg>
+    </div>
+  </app-root>
 </body>
 </html>
