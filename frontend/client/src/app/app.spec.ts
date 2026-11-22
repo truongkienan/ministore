@@ -3,19 +3,22 @@ import { provideRouter } from '@angular/router';
 import { App } from './app';
 
 /**
- * That the template's assets reach the markup — TASK-119.
+ * That the shell composes — TASK-120, rewritten from TASK-119's version.
  *
- * REPLACES THE SCAFFOLD'S GENERATED TEST, which asserted a `Hello, client`
- * heading this task removed. That failure was the correct outcome, and v11.14
- * records the same thing happening to the dashboard: the test became structural
- * assertions rather than being deleted.
+ * TASK-119 asserted the template's markup directly, because all of it sat in
+ * app.html as a verification surface. TASK-120 moved it into three components,
+ * so those assertions belong to the component that owns each piece —
+ * site-nav.spec.ts and site-footer.spec.ts carry them now. What is left here is
+ * the composition: that the shell renders its three children with the router
+ * outlet BETWEEN the navigation and the footer.
  *
- * WHAT NO TEST HERE CAN HOLD is the expected result's actual words — "looks
- * identical to the original static page". Every assertion below passes against
- * a page whose stylesheet failed to load entirely: correct DOM, no styling. The
- * built-in browser cannot reach a dev server started from this shell, so that
- * half is a human check and is recorded as one rather than implied — exactly
- * the limit TASK-136 hit.
+ * TWO OF THE SEVEN TESTS FAILED WHEN THE COMPONENTS ARRIVED AND BOTH WERE
+ * CORRECT. One asserted a flaticon glyph and one a demo button; both were part
+ * of TASK-119's temporary surface and neither belongs to the shell. The
+ * flaticon one is worth noting rather than just deleting: **flaticon's four
+ * glyphs appear nowhere in the shell**, only in the home and about page
+ * content, so its stylesheet is loaded and unused until TASK-124 builds those
+ * sections.
  */
 describe('App', () => {
   beforeEach(async () => {
@@ -37,76 +40,53 @@ describe('App', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  /**
-   * The classes the compiled theme selects on. `ftco-navbar-light` and
-   * `ftco_navbar` are the template's own, so renaming either silently unstyles
-   * the header while it still renders.
-   */
-  it('renders the template navbar with the classes the theme selects on', async () => {
+  it('renders all three shell components', async () => {
     const dom = await render();
 
-    const nav = dom.querySelector('nav#ftco-navbar');
-    expect(nav).toBeTruthy();
-    expect(nav!.classList.contains('ftco_navbar')).toBe(true);
-    expect(nav!.classList.contains('ftco-navbar-light')).toBe(true);
-    expect(dom.querySelector('.navbar-brand')?.textContent?.trim()).toBe('Vegefoods');
+    expect(dom.querySelector('app-top-bar .bg-primary')).toBeTruthy();
+    expect(dom.querySelector('app-site-nav nav#ftco-navbar')).toBeTruthy();
+    expect(dom.querySelector('app-site-footer footer.ftco-footer')).toBeTruthy();
   });
 
   /**
-   * THE REMAP TASK-117's AUDIT PROMISED. open-iconic was dropped — 152 kB of
-   * CSS and font for one glyph used ten times — so `oi-menu` became
-   * `ion-ios-menu`, a set already loaded for ten other glyphs.
-   *
-   * `oi-menu` must be ABSENT, not merely unused: it was the one glyph of thirty
-   * the build could not resolve, and a stale reference renders as a blank box
-   * with nothing logged anywhere.
+   * THE EXPECTED RESULT, and the ordering is the whole of it: a route renders
+   * INSIDE the shell. An outlet after the footer would still render every
+   * route and would put page content below the footer on every page.
    */
-  it('uses the remapped menu glyph and no open-iconic reference', async () => {
+  it('places the router outlet between the navigation and the footer', async () => {
     const dom = await render();
 
-    expect(dom.querySelector('.ion-ios-menu')).toBeTruthy();
-    expect(dom.querySelector('.oi-menu')).toBeNull();
-    expect(dom.innerHTML).not.toContain('oi-menu');
-    expect(dom.innerHTML).not.toContain('class="oi ');
+    const children = Array.from(dom.children).map((element) => element.tagName.toLowerCase());
+
+    expect(children).toEqual(['app-top-bar', 'app-site-nav', 'router-outlet', 'app-site-footer']);
   });
 
-  /** One glyph from each surviving set, so a dropped stylesheet is visible. */
-  it('references each of the three surviving icon sets', async () => {
+  /** No duplicated markup: each piece appears once, not once per page. */
+  it('renders each shell piece exactly once', async () => {
     const dom = await render();
 
-    expect(dom.querySelector('[class*="icon-"]')).toBeTruthy();
-    expect(dom.querySelector('[class*="ion-ios-"]')).toBeTruthy();
-    expect(dom.querySelector('[class*="flaticon-"]')).toBeTruthy();
+    expect(dom.querySelectorAll('app-top-bar').length).toBe(1);
+    expect(dom.querySelectorAll('nav#ftco-navbar').length).toBe(1);
+    expect(dom.querySelectorAll('footer.ftco-footer').length).toBe(1);
+    expect(dom.querySelectorAll('router-outlet').length).toBe(1);
   });
 
   /**
-   * Q-010: no jQuery and no Bootstrap JavaScript, so nothing may depend on
-   * either. `data-toggle` markup pasted in from the template would render,
-   * look right, and do nothing — the inert shape TASK-137 was caught by.
+   * The loader is NOT in the shell. It lives inside <app-root> in index.html,
+   * because the gap it covers is before Angular bootstraps — a component
+   * rendering it would appear after the moment it exists to hide.
    */
-  it('carries no Bootstrap JavaScript hooks', async () => {
+  it('does not render the loader, which belongs to index.html', async () => {
+    const dom = await render();
+
+    expect(dom.querySelector('#ftco-loader')).toBeNull();
+  });
+
+  /** Q-010: nothing in the shell may depend on Bootstrap's JavaScript. */
+  it('carries no Bootstrap JavaScript hooks anywhere in the shell', async () => {
     const dom = await render();
 
     expect(dom.querySelectorAll('[data-toggle]').length).toBe(0);
     expect(dom.querySelectorAll('[data-bs-toggle]').length).toBe(0);
-  });
-
-  /**
-   * The specificity check, as markup. `.btn.btn-primary` must be present so
-   * the template's own green rule wins over Bootstrap's stock blue — the
-   * reason styles.scss preserves the template's odd import order.
-   */
-  it('renders a themed button carrying both classes', async () => {
-    const dom = await render();
-
-    const button = dom.querySelector('a.btn.btn-primary');
-    expect(button).toBeTruthy();
-    expect(button!.classList.contains('btn')).toBe(true);
-    expect(button!.classList.contains('btn-primary')).toBe(true);
-  });
-
-  it('provides a router outlet for the routes TASK-121 adds', async () => {
-    const dom = await render();
-    expect(dom.querySelector('router-outlet')).toBeTruthy();
   });
 });

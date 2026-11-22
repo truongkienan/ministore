@@ -1,90 +1,17 @@
 <!--
-  A verification surface, not the shell — TASK-119.
+  The storefront shell — TASK-120.
 
-  This task's expected result is that "a page rendered with template markup
-  looks identical to the original static page", which needs some template
-  markup to render. This is the navbar every page of the template shares,
-  ported verbatim except for the three changes noted below. TASK-120 builds the
-  real layout shell and replaces this.
+  Every route renders between the navigation and the footer, which is this
+  task's expected result: "every route renders inside the shared shell with no
+  duplicated markup." The template repeated all of this verbatim at the top and
+  bottom of all ten pages.
 
-  THREE DELIBERATE DEVIATIONS FROM THE ORIGINAL MARKUP:
-
-  1. `oi oi-menu` BECAME `ion ion-ios-menu`. open-iconic was dropped by
-     TASK-117's audit — 152 kB of CSS and font for ONE glyph, used ten times —
-     and ionicons was already loaded for ten other glyphs. This is the remap
-     that audit promised, and it is why `oi-menu` was the one glyph of thirty
-     that the build could not resolve.
-
-  2. `data-toggle="collapse"` and `data-toggle="dropdown"` are GONE. Both need
-     Bootstrap's JavaScript, which Q-010 dropped. The markup is left inert here
-     rather than wired, because TASK-120 owns the shell's behaviour — so the
-     menu does not open yet, and that is expected rather than broken.
-
-  3. `href="index.html"` and the rest stay as plain hrefs. Routing is TASK-121.
+  The loader is not here. It lives inside <app-root> in index.html, because the
+  gap it exists to cover is before Angular bootstraps — see the comment there.
 -->
-<nav
-  class="navbar navbar-expand-lg navbar-dark ftco_navbar bg-dark ftco-navbar-light"
-  id="ftco-navbar"
->
-  <div class="container">
-    <a class="navbar-brand" href="index.html">Vegefoods</a>
+<app-top-bar />
+<app-site-nav />
 
-    <!--
-      No data-toggle: Bootstrap's collapse plugin is not present. TASK-120
-      makes this Angular state, as TASK-137 did for the dashboard's sidenav.
-    -->
-    <button
-      class="navbar-toggler"
-      type="button"
-      aria-controls="ftco-nav"
-      aria-expanded="false"
-      aria-label="Toggle navigation"
-    >
-      <span class="ion ion-ios-menu"></span> Menu
-    </button>
+<router-outlet />
 
-    <div class="collapse navbar-collapse" id="ftco-nav">
-      <ul class="navbar-nav ml-auto">
-        <li class="nav-item active"><a href="index.html" class="nav-link">Home</a></li>
-        <li class="nav-item dropdown">
-          <a class="nav-link dropdown-toggle" href="#" id="dropdown04">Shop</a>
-          <div class="dropdown-menu" aria-labelledby="dropdown04">
-            <a class="dropdown-item" href="shop.html">Shop</a>
-            <a class="dropdown-item" href="wishlist.html">Wishlist</a>
-            <a class="dropdown-item" href="product-single.html">Single Product</a>
-            <a class="dropdown-item" href="cart.html">Cart</a>
-            <a class="dropdown-item" href="checkout.html">Checkout</a>
-          </div>
-        </li>
-        <li class="nav-item"><a href="about.html" class="nav-link">About</a></li>
-        <li class="nav-item"><a href="contact.html" class="nav-link">Contact</a></li>
-        <li class="nav-item cta cta-colored">
-          <a href="cart.html" class="nav-link"><span class="icon-shopping_cart"></span>[0]</a>
-        </li>
-      </ul>
-    </div>
-  </div>
-</nav>
-
-<!--
-  One of each surviving icon set and a themed button, so the integration is
-  visible at a glance rather than inferred from the stylesheet.
-
-  The button is the specificity check made visual: `.btn.btn-primary` must
-  render GREEN (#82ae46) from the template's own later rule, not Bootstrap's
-  stock blue (#007bff) — see the comment in styles.scss.
--->
-<div class="container py-5">
-  <h2 class="mb-4">Template assets integrated — TASK-119</h2>
-
-  <p>
-    <span class="icon-heart mr-3"></span>
-    <span class="ion-ios-cart mr-3"></span>
-    <span class="flaticon-diet mr-3"></span>
-    <span class="ion-ios-menu mr-3"></span>
-  </p>
-
-  <a href="#" class="btn btn-primary py-3 px-4">This button must be green</a>
-
-  <router-outlet />
-</div>
+<app-site-footer />
