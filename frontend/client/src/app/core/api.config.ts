@@ -88,6 +88,46 @@ export const CART = {
  * POST with no token is 401, where the same call to the cart succeeds as a
  * guest. So the two actions on one product page have different preconditions.
  */
+/**
+ * address-service's hierarchy and customer-service's address book — TASK-128.
+ *
+ * THE HIERARCHY IS PUBLIC and the address book is not. address-service's
+ * controller is permitAll because "requiring a token would break the
+ * guest-checkout case its SecurityConfig exists to allow" (v7.2), while
+ * `/api/v1/customers/me/addresses` authorizes by ownership against the token
+ * subject.
+ *
+ * address-service WAS UNROUTED AT THE GATEWAY until TASK-125 — `ADDRESS_URI`
+ * had been configured since TASK-005 with no predicate using it, found by
+ * `RouteCoverageTest` on its first run. This task is the first to need it.
+ */
+export const ADDRESS = {
+  countries: `${API_BASE_URL}/api/v1/addresses/countries`,
+  provinces: (countryCode: string) =>
+    `${API_BASE_URL}/api/v1/addresses/countries/${encodeURIComponent(countryCode)}/provinces`,
+  /** THREE TIERS: there is no district level — see address.types.ts. */
+  wards: (provinceCode: string) =>
+    `${API_BASE_URL}/api/v1/addresses/provinces/${encodeURIComponent(provinceCode)}/wards`,
+  myAddresses: `${API_BASE_URL}/api/v1/customers/me/addresses`,
+} as const;
+
+/**
+ * order-service's checkout and order creation — TASK-128.
+ *
+ * TWO ENDPOINTS, ONE REQUEST SHAPE. `POST /checkout/preview` prices without
+ * persisting; `POST /orders` commits. The server deliberately reuses
+ * `CheckoutRequest` for both: "creating an order is the same decision as
+ * previewing it, committed; a separate request type would be two names for one
+ * shape and an invitation for them to drift."
+ *
+ * `POST /orders` REQUIRES AN `Idempotency-Key` HEADER the task description
+ * never mentions — see checkout.service.ts.
+ */
+export const CHECKOUT = {
+  preview: `${API_BASE_URL}/api/v1/checkout/preview`,
+  orders: `${API_BASE_URL}/api/v1/orders`,
+} as const;
+
 export const WISHLIST = {
   get: `${API_BASE_URL}/api/v1/wishlist`,
   items: `${API_BASE_URL}/api/v1/wishlist/items`,

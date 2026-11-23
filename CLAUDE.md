@@ -131,14 +131,14 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 through TASK-127 are done (v11.26–v11.36) — the app,
-  the theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages,
-  the shop, the product page, the cart and the wishlist all exist — and the other 6 are
-  open. **TASK-128 (checkout) is next, and TASK-129 is the one to watch**: its dependency
-  TASK-105 chains behind Q-007, so Phase 12 will stall there the way Phase 10 stalled at
-  TASK-104. **TASK-130 declares TASK-129 as its dependency**, so continuing past the
-  stall needs a CLARIFICATION entry rather than just skipping — worth deciding during
-  TASK-128 rather than at the wall. The app exists at `frontend/client`
+  advance to Phase 14. TASK-117 through TASK-128 are done (v11.26–v11.37) — the app, the
+  theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages, the
+  shop, the product page, the cart, the wishlist and checkout all exist. **TASK-129 IS
+  THE WALL AND IT IS NOW THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
+  exactly as Phase 10 stalled at TASK-104. **TASK-130 declares TASK-129 as its
+  dependency**, so reaching TASK-130–133 — orders, profile, notifications, build config,
+  none of which need PayPal — requires a CLARIFICATION entry recording that the chain was
+  broken deliberately, the way v10.9 and v11.5 handled TASK-203's deferral. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
@@ -163,6 +163,25 @@ phases arrive (TASK-016).
   lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
   dies with the tab. Cost: an injected script gets 30 days. The proper fix is a backend
   change and is unscheduled.
+- **`POST /orders` NEEDS AN `Idempotency-Key` HEADER, AND 200 MEANS SUCCESS (v11.37,
+  probed).** No task description mentions the header; omitting it is a 400 whose message
+  does not name it. **201 creates, 200 replays the original order** with an identical
+  body — so treating only 201 as success shows an error for an order that exists. Mint
+  the key ONCE per attempt and reuse it, or a double-tap becomes two orders.
+- **CHECKOUT'S EIGHT REJECTIONS ARE 409s WITH NO `fieldErrors` (v11.37).** The code is
+  the only signal. **Six of the eight are CART problems** — `PRICE_CHANGED`,
+  `INSUFFICIENT_STOCK`, `ITEM_NOT_PURCHASABLE`, `CART_EMPTY`, `CART_HAS_UNKNOWN_ITEMS`,
+  `CURRENCY_MISMATCH` — fixed by going back, not by editing an address.
+  `NO_ADDRESS_ON_FILE` is the one that belongs to the form. **`expectedPrices` is
+  required and non-empty**, and its strings must pass through UNPARSED: the server
+  compares with `compareTo`, and 125.5 versus 125.5000 is a real difference (v9.7).
+- **THE ADDRESS HIERARCHY IS THREE TIERS AND THE CODE TYPES DISAGREE (v11.37).** There is
+  **no district level** — abolished in 2025, dropped in V2 (v7.2) — so any task
+  description asking for a fourth dropdown is stale. The LIST endpoints return zero-padded
+  **strings** (`"01"`), the ward RESOLVE endpoint returns **numbers** (`1`), requests
+  accept either, and `AddressResponse` returns padded strings: comparing a resolve
+  response against a list one to preselect a dropdown fails silently. The dev fixture's
+  wards carry `type: "DEV-FIXTURE"` and **TASK-053 still gates real data**.
 - **MOVE-TO-CART RETURNS THE WISHLIST, NOT THE CART (v11.36).** The server says so
   outright, so **nothing in that response can move the header badge** —
   `WishlistService.moveToCart` re-reads the cart itself rather than leaving it to each
@@ -476,7 +495,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.36. Read the recent entries before starting a task — several record
+- Change Log is at v11.37. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
