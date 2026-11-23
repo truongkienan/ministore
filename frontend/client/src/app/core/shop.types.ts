@@ -71,6 +71,82 @@ export interface CategoryNode {
   readonly children: readonly CategoryNode[];
 }
 
+/**
+ * One purchasable variant — VariantResponse. TASK-125.
+ *
+ * EVERY ACTION KEYS ON THE VARIANT, NOT THE PRODUCT: both
+ * `POST /cart/items` and `POST /wishlist/items` take a `variantId`, so variant
+ * selection gates add-to-cart and add-to-wishlist alike. A product page that
+ * lets either fire before a variant is chosen is sending null to a @NotNull.
+ *
+ * `price` AND `currency` ARE PER VARIANT, which is Q-007's recorded design —
+ * there is no store currency, and two variants of one product could in
+ * principle differ. So the displayed price changes with the selection.
+ *
+ * `attributes` is a free-form map (empty for the probe product). It is what a
+ * richer picker would render; the template's select shows `name`.
+ */
+export interface ProductVariant {
+  readonly id: string;
+  readonly sku: string;
+  readonly name: string;
+  readonly price: number;
+  readonly currency: string;
+  readonly compareAtPrice: number | null;
+  readonly attributes: Record<string, unknown>;
+  readonly isDefault: boolean;
+}
+
+/**
+ * One image — ImageResponse.
+ *
+ * `variantId` IS NULLABLE AND THAT IS THE INTERESTING PART: an image either
+ * belongs to one variant or to the product as a whole. So the gallery shows
+ * the selected variant's images plus the product-level ones, rather than all
+ * of them — otherwise picking "500g" would display the 1kg photograph.
+ */
+export interface ProductImage {
+  readonly id: string;
+  readonly variantId: string | null;
+  readonly url: string;
+  readonly altText: string;
+  readonly displayOrder: number;
+  readonly isPrimary: boolean;
+}
+
+/** CategoryRefResponse — just enough to link back to the shop filtered. */
+export interface CategoryRef {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+}
+
+/**
+ * The product-detail response — ShopProductResponse, whose own comment notes
+ * it is "deliberately not ProductResponse: that one carries status,
+ * averageRating bookkeeping and admin-only shape."
+ *
+ * A MISSING *OR UNPUBLISHED* PRODUCT IS A 404, NOT A 403. Probed for missing
+ * (`RESOURCE_NOT_FOUND`), and v11.21 records the unpublished case taking the
+ * same path deliberately — a 403 would confirm the product exists.
+ *
+ * `images` AND `categories` ARE BOTH EMPTY for the one product in the
+ * development database, so the gallery's and breadcrumb's empty paths are the
+ * normal paths here rather than edge cases.
+ */
+export interface ShopProduct {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly description: string;
+  readonly unitCode: string;
+  readonly averageRating: number;
+  readonly reviewCount: number;
+  readonly variants: readonly ProductVariant[];
+  readonly images: readonly ProductImage[];
+  readonly categories: readonly CategoryRef[];
+}
+
 /** The five values ShopService whitelists. Anything else is a 400 UNKNOWN_SORT. */
 export const SORTS = ['name', 'price_asc', 'price_desc', 'newest', 'relevance'] as const;
 export type Sort = (typeof SORTS)[number];

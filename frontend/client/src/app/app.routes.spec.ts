@@ -177,13 +177,21 @@ describe('route data reaching the page', () => {
     expect(dom.textContent).toContain('TASK-126');
   });
 
-  /** A parameterised route resolves and renders like any other. */
+  /**
+   * A parameterised route resolves and renders like any other.
+   *
+   * IT NO LONGER ASSERTS THE PLACEHOLDER. TASK-125 replaced /product/:slug
+   * with the real page, so the old assertion on "TASK-125 replaces it"
+   * correctly failed — the plannedIn text is gone because the plan happened.
+   * What is still worth holding is that the route resolves and the page
+   * mounts; the page's own behaviour is product-page.spec.ts's business.
+   */
   it('renders a route with a parameter', async () => {
     const harness = await RouterTestingHarness.create('/product/anything');
     const dom = harness.routeNativeElement as HTMLElement;
 
-    expect(dom.querySelector('h1.bread')?.textContent?.trim()).toBe('Product');
-    expect(dom.textContent).toContain('TASK-125');
+    expect(dom.querySelector('h1.bread')).toBeTruthy();
+    expect(dom.querySelector('app-placeholder-page')).toBeNull();
   });
 
   /**

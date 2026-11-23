@@ -95,6 +95,46 @@ spring:
               uri: ${ORDER_URI:http://localhost:8098}
               predicates:
                 - Path=/api/v1/orders/**
+
+            # TASK-125, and the THIRD time this has been found: CART_URI has
+            # been in .env since Phase 9 with no route using it, so
+            # /api/v1/cart/** and /api/v1/wishlist/** answered 404 at the
+            # gateway while cart-service served both perfectly on 8097.
+            # Identical to what v11.23 records for order-service, and found the
+            # same way — every cart test is a MockMvc test INSIDE the service,
+            # so no test could ever exercise the front door.
+            #
+            # ONE SERVICE, TWO PREFIXES. cart-service owns both the cart and
+            # the wishlist controller, which is why both point at CART_URI.
+            #
+            # Declaration order is NOT load-bearing for these two: neither
+            # prefix overlaps another predicate, unlike order-internal which
+            # must precede the broad internal-api matcher.
+            - id: cart
+              uri: ${CART_URI:http://localhost:8097}
+              predicates:
+                - Path=/api/v1/cart/**
+
+            - id: wishlist
+              uri: ${CART_URI:http://localhost:8097}
+              predicates:
+                - Path=/api/v1/wishlist/**
+
+            # THE THIRD UNROUTED SERVICE, and found by the test written for the
+            # first two rather than by anyone looking. RouteCoverageTest's very
+            # first run reported ADDRESS_URI configured with no route
+            # referencing it — address-service has been unreachable through the
+            # gateway since TASK-005 created it.
+            #
+            # Added here rather than deferred, and rather than adding an
+            # exception to the test: weakening the check that just caught a
+            # real defect would re-hide exactly what it was written to find.
+            # TASK-128 needs this for checkout's cascading country, province,
+            # district and ward dropdowns.
+            - id: address
+              uri: ${ADDRESS_URI:http://localhost:8093}
+              predicates:
+                - Path=/api/v1/addresses/**
   # Both are required for an unmatched path to reach the exception handler.
   # Without them Spring returns its own default error page instead.
   mvc:

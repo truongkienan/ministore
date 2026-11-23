@@ -133,11 +133,21 @@ export class ShopPage {
     this.rangeInvalid() ? undefined : { url: SHOP.products, params: buildBrowseParams(this.filters()) },
   );
 
-  protected readonly items = computed<readonly ShopProductCard[]>(
-    () => this.products.value()?.content ?? [],
+  /*
+   * hasValue(), NOT value()?. — a latent crash TASK-125 found in this file.
+   * Reading `value()` on an errored resource THROWS ("Resource is currently in
+   * an error state"), so optional chaining buys nothing: there is no value to
+   * chain from. These two survived TASK-124 only because the template's branch
+   * order never evaluates them while `errorMessage()` is non-null — correct by
+   * accident, and one reordering away from crashing the error page itself.
+   */
+  protected readonly items = computed<readonly ShopProductCard[]>(() =>
+    this.products.hasValue() ? this.products.value().content : [],
   );
 
-  protected readonly total = computed(() => this.products.value()?.totalElements ?? 0);
+  protected readonly total = computed(() =>
+    this.products.hasValue() ? this.products.value().totalElements : 0,
+  );
 
   /**
    * Simply "nothing came back".
