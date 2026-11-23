@@ -135,13 +135,19 @@ phases arrive (TASK-016).
   theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages, the
   shop, the product page, the cart, the wishlist and checkout all exist. **TASK-129 IS
   THE WALL AND IT IS NOW THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
-  exactly as Phase 10 stalled at TASK-104. **TASK-130 declares TASK-129 as its
-  dependency**, so reaching TASK-130–133 — orders, profile, notifications, build config,
-  none of which need PayPal — requires a CLARIFICATION entry recording that the chain was
-  broken deliberately, the way v10.9 and v11.5 handled TASK-203's deferral. The app exists at `frontend/client`
+  exactly as Phase 10 stalled at TASK-104. **v11.38 RECORDS THE DECISION TO STEP PAST
+  IT**: TASK-130, TASK-131 and TASK-133 are built without their declared links to 129 and
+  132, because those links are ORDERING rather than need — TASK-094, TASK-095, TASK-080
+  and TASK-056 are all done, and TASK-133 is build configuration with no backend
+  dependency at all. **TASK-132 IS BLOCKED BY A SECOND, INDEPENDENT PATH TO THE SAME
+  QUESTION** — TASK-115 ← TASK-113 ← TASK-107 ← TASK-104 ← Q-007 — and **Phase 11 is
+  entirely unbuilt**, `notification-service` still being the one commented-out Maven
+  module. v11.37's report claimed four of the five remaining tasks needed nothing from
+  PayPal; that was wrong, and v11.38 corrects it. So **Phase 12 will NOT be complete when
+  130, 131 and 133 are done**: two holes stay open until Q-007 is answered. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
-  Angular or rxjs. TASK-119 (integrate the template assets) is next.
+  Angular or rxjs.
 - **The client's loader lives in `index.html` inside `<app-root>`, NOT as a component
   (v11.29).** The gap it covers is before Angular bootstraps, when no component exists;
   the browser shows it immediately and Angular replaces it on bootstrap. A component
@@ -495,7 +501,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.37. Read the recent entries before starting a task — several record
+- Change Log is at v11.38. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
