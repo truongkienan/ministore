@@ -35,6 +35,19 @@ describe('RegisterPage', () => {
   });
 
   afterEach(() => {
+    /*
+     * A SUCCESSFUL SIGN-IN NOW TRIGGERS A CART CALL — TASK-126 folds the guest
+     * cart in at this moment, and with no guest token stored that becomes a
+     * plain GET /cart to populate the badge. Draining it here rather than in
+     * each test: it is a side effect of signing in, not the subject of any
+     * assertion in this file, and `mergeAfterSignIn` has its own tests.
+     */
+    for (const request of http.match((r) => r.url.endsWith('/api/v1/cart'))) {
+      request.flush({
+        lines: [], unknownVariantIds: [], currency: null,
+        lineCount: 0, totalQuantity: 0, total: '0.0000', availabilityKnown: true,
+      });
+    }
     http.verify();
     localStorage.clear();
   });

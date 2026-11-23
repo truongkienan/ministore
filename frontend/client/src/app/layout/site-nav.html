@@ -116,13 +116,15 @@
 
         <!--
           No routerLinkActive: the template does not mark the cart CTA, and the
-          Shop dropdown already carries the active state on /cart. The [0] is
-          hard-coded — TASK-126 owns the real badge and the cart state service
-          that drives it.
+          Shop dropdown already carries the active state on /cart.
+          TASK-126 replaced the hard-coded [0] with the live count, which is a
+          signal on CartService — so it moves on an add from the product page
+          without this component knowing anything happened, and survives a
+          reload because cart-restore.ts loads the cart at startup.
         -->
         <li class="nav-item cta cta-colored">
           <a routerLink="/cart" class="nav-link">
-            <span class="icon-shopping_cart"></span>[0]
+            <span class="icon-shopping_cart"></span>[{{ cartQuantity() }}]
           </a>
         </li>
       </ul>

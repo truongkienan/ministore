@@ -88,7 +88,7 @@ export const routes: Routes = [
   },
   {
     path: 'cart',
-    loadComponent: placeholder,
+    loadComponent: () => import('./pages/cart-page').then((m) => m.CartPage),
     title: 'Cart — Vegefoods',
     data: { title: 'My cart', plannedIn: 'TASK-126' },
   },

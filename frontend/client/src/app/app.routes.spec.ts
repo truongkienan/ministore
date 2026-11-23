@@ -169,12 +169,24 @@ describe('route data reaching the page', () => {
 
   afterEach(() => localStorage.clear());
 
+  /**
+   * THE EXAMPLE MUST BE A ROUTE THAT IS PUBLIC *AND* STILL A PLACEHOLDER, and
+   * getting there took two corrections. It pointed at /cart until TASK-126
+   * built it, exactly as it had pointed at /product/:slug until TASK-125.
+   * Retargeting it at /wishlist then failed differently and instructively —
+   * that route is inside the guarded group, so an unauthenticated harness is
+   * redirected to /login and the assertion saw "Sign in".
+   *
+   * /about is the stable choice: public, and a placeholder whose `plannedIn`
+   * records that NO Phase 12 task owns it, so nothing is going to replace it
+   * and move this test a fourth time.
+   */
   it('feeds route data into the placeholder inputs', async () => {
-    const harness = await RouterTestingHarness.create('/cart');
+    const harness = await RouterTestingHarness.create('/about');
     const dom = harness.routeNativeElement as HTMLElement;
 
-    expect(dom.querySelector('h1.bread')?.textContent?.trim()).toBe('My cart');
-    expect(dom.textContent).toContain('TASK-126');
+    expect(dom.querySelector('h1.bread')?.textContent?.trim()).toBe('About us');
+    expect(dom.textContent).toContain('No Phase 12 task');
   });
 
   /**

@@ -35,6 +35,19 @@ describe('LoginPage', () => {
   });
 
   afterEach(() => {
+    /*
+     * A SUCCESSFUL SIGN-IN NOW TRIGGERS A CART CALL — TASK-126 folds the guest
+     * cart in at this moment, and with no guest token stored that becomes a
+     * plain GET /cart to populate the badge. Draining it here rather than in
+     * each test: it is a side effect of signing in, not the subject of any
+     * assertion in this file, and `mergeAfterSignIn` has its own tests.
+     */
+    for (const request of http.match((r) => r.url.endsWith('/api/v1/cart'))) {
+      request.flush({
+        lines: [], unknownVariantIds: [], currency: null,
+        lineCount: 0, totalQuantity: 0, total: '0.0000', availabilityKnown: true,
+      });
+    }
     http.verify();
     localStorage.clear();
   });
@@ -235,6 +248,49 @@ describe('LoginPage', () => {
     harness.detectChanges();
 
     expect(dom.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
+  });
+
+  /**
+   * THE GUEST CART IS FOLDED IN ON SIGN-IN — TASK-126, and this test exists
+   * because a break probe found the behaviour entirely uncovered: removing the
+   * call failed nothing, since the afterEach drains the request rather than
+   * asserting it.
+   *
+   * Without it a shopper who filled a basket as a guest watches it empty the
+   * moment they sign in.
+   */
+  it('merges the guest cart after a successful sign-in', async () => {
+    localStorage.setItem('ministore.client.cart', 'a-guest-token-of-exactly-43-chars-long-xxxx');
+    const { harness, dom } = await open();
+
+    fill(dom, 'shopper@example.com', 'a-real-password');
+    submit(dom);
+    harness.detectChanges();
+
+    http.expectOne(CUSTOMER_AUTH.login).flush(TOKENS);
+
+    const merge = http.expectOne((r) => r.url.endsWith('/api/v1/cart/merge'));
+    expect(merge.request.body).toEqual({
+      guestToken: 'a-guest-token-of-exactly-43-chars-long-xxxx',
+    });
+    merge.flush({
+      lines: [], unknownVariantIds: [], currency: null,
+      lineCount: 0, totalQuantity: 0, total: '0.0000', availabilityKnown: true,
+    });
+  });
+
+  /** With no guest cart there is nothing to merge, so it just reads. */
+  it('reads the cart instead when there is no guest basket', async () => {
+    const { harness, dom } = await open();
+
+    fill(dom, 'shopper@example.com', 'a-real-password');
+    submit(dom);
+    harness.detectChanges();
+
+    http.expectOne(CUSTOMER_AUTH.login).flush(TOKENS);
+
+    http.expectNone((r) => r.url.endsWith('/api/v1/cart/merge'));
+    /* The plain GET is drained by afterEach. */
   });
 
   /**

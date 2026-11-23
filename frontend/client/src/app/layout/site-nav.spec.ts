@@ -3,6 +3,9 @@ import { Router, provideRouter } from '@angular/router';
 import { SiteNav } from './site-nav';
 import { routes } from '../app.routes';
 import { SessionStore } from '../core/session.store';
+import { CartService } from '../core/cart.service';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClient } from '@angular/common/http';
 
 /**
  * The navigation's behaviour — TASK-120's two Q-010 rewrites, plus what
@@ -16,7 +19,7 @@ describe('SiteNav', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [SiteNav],
-      providers: [provideRouter(routes)],
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
   });
 
@@ -310,6 +313,38 @@ describe('SiteNav', () => {
       fixture.detectChanges();
 
       expect(dom.querySelector('.dropdown-menu')!.classList.contains('show')).toBe(false);
+    });
+  });
+
+  /**
+   * THE CART BADGE — TASK-126 replacing the template's hard-coded [0], and
+   * this test exists because a break probe found it uncovered: putting the
+   * literal back failed nothing at all.
+   *
+   * It reads a signal off the shared service, so an add from the product page
+   * moves it with no event and no subscription here.
+   */
+  describe('the cart badge', () => {
+    it('shows zero when the cart is empty or not yet known', () => {
+      const { dom } = render();
+
+      expect(dom.querySelector('.cta a')?.textContent).toContain('[0]');
+    });
+
+    it('shows the live count from the shared cart state', () => {
+      const cart = TestBed.inject(CartService);
+      const { fixture, dom } = render();
+
+      cart.add('01a18856-eeee-789a-893b-9aab3983ee27', 4).subscribe();
+      TestBed.inject(HttpTestingController)
+        .expectOne((r) => r.url.endsWith('/api/v1/cart/items'))
+        .flush({
+          lines: [], unknownVariantIds: [], currency: 'VND',
+          lineCount: 1, totalQuantity: 4, total: '502.0000', availabilityKnown: true,
+        });
+      fixture.detectChanges();
+
+      expect(dom.querySelector('.cta a')?.textContent).toContain('[4]');
     });
   });
 

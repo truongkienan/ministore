@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter } from 'rxjs';
+import { CartService } from '../core/cart.service';
 
 /**
  * The storefront navigation — TASK-120, and where Q-010's deferred work came
@@ -60,6 +61,17 @@ import { filter } from 'rxjs';
 })
 export class SiteNav {
   private readonly router = inject(Router);
+
+  /**
+   * The cart badge — TASK-126, replacing the template's hard-coded [0].
+   *
+   * A signal straight off the shared service, so adding from the product page
+   * moves this number with no event, no subscription and no re-read here. The
+   * badge survives a reload because cart-restore.ts loads the cart during
+   * startup; before that it reads 0, which is the right answer for "not known
+   * yet" as well as for "empty".
+   */
+  protected readonly cartQuantity = inject(CartService).totalQuantity;
 
   /** Replaces Bootstrap's collapse plugin on the mobile menu. */
   protected readonly menuOpen = signal(false);
