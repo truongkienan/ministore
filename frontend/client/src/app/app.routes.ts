@@ -133,7 +133,7 @@ export const routes: Routes = [
       },
       {
         path: 'checkout',
-        loadComponent: placeholder,
+        loadComponent: () => import('./pages/checkout-page').then((m) => m.CheckoutPage),
         title: 'Checkout — Vegefoods',
         data: { title: 'Checkout', plannedIn: 'TASK-128' },
       },

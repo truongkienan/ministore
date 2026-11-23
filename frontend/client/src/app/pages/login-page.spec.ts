@@ -48,6 +48,24 @@ describe('LoginPage', () => {
         lineCount: 0, totalQuantity: 0, total: '0.0000', availabilityKnown: true,
       });
     }
+    /*
+     * AND THE ADDRESS BOOK, because one test navigates to /checkout to prove
+     * the returnUrl was honoured — and TASK-128 made that a real page which
+     * loads the cart and the saved addresses on arrival. Draining the named
+     * calls rather than everything: the subject of this file is the login
+     * page, and whatever its destination fetches is incidental, but a blanket
+     * drain would stop verify() catching a stray request that matters.
+     */
+    for (const request of http.match((r) => r.url.endsWith('/api/v1/customers/me/addresses'))) {
+      request.flush([]);
+    }
+    /*
+     * And the country list, which /checkout fetches when the shopper has no
+     * saved address — the empty [] flushed just above is exactly that case.
+     */
+    for (const request of http.match((r) => r.url.endsWith('/api/v1/addresses/countries'))) {
+      request.flush([]);
+    }
     http.verify();
     localStorage.clear();
   });

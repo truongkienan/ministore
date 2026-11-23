@@ -1,0 +1,385 @@
+<!--
+  Checkout — TASK-128.
+
+  Built from the template's checkout.html vocabulary: `.billing-form`,
+  `.form-group`, `.cart-detail`, `.radio` and the `.btn.btn-primary` action.
+  checkout.html is the one template page that uses real <label> elements
+  (fourteen of them), which is the precedent TASK-123 followed.
+
+  THREE DROPDOWNS, NOT FOUR. The description asks for a district tier; it was
+  abolished by Vietnam's 2025 reform and dropped in address-service's V2
+  (v7.2), so there is no endpoint for it.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <h1 class="mb-0 bread">Checkout</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section">
+  <div class="container">
+    @if (loading()) {
+      <div class="row justify-content-center">
+        <div class="col-md-6 text-center py-5" role="status">
+          <p class="mb-0">Loading checkout…</p>
+        </div>
+      </div>
+    } @else if (placed(); as order) {
+      <!--
+        The confirmation. `orderNumber` is the human reference the shopper
+        quotes; `status` is PENDING for a Cash on Delivery order, which is
+        correct rather than pending-in-a-bad-way.
+      -->
+      <div class="row justify-content-center">
+        <div class="col-md-8 text-center py-5">
+          <h3 class="mb-3">Thank you — your order is placed</h3>
+          <p class="mb-1">
+            Order <strong>{{ order.orderNumber }}</strong>
+          </p>
+          <p class="mb-4">
+            {{ money(order.totalAmount, order.currency) }} ·
+            {{ order.paymentMethod === 'COD' ? 'Cash on delivery' : order.paymentMethod }} ·
+            {{ order.status }}
+          </p>
+          <p class="mb-0">
+            <a routerLink="/orders" class="btn btn-primary py-3 px-4">My orders</a>
+            <a routerLink="/shop" class="btn btn-link">Keep shopping</a>
+          </p>
+        </div>
+      </div>
+    } @else if (!hasCart()) {
+      <div class="row justify-content-center">
+        <div class="col-md-8 text-center py-5">
+          <h3 class="mb-3">Your cart is empty</h3>
+          <p class="mb-0">
+            <a routerLink="/shop" class="btn btn-primary py-3 px-4">Browse the shop</a>
+          </p>
+        </div>
+      </div>
+    } @else {
+      @if (error() !== null) {
+        <div class="row justify-content-center mb-4">
+          <div class="col-md-10">
+            <div class="alert alert-danger" role="alert">{{ error() }}</div>
+          </div>
+        </div>
+      }
+
+      <!--
+        SIX OF THE EIGHT REJECTIONS ARE CART PROBLEMS, not form problems. A
+        changed price or insufficient stock is fixed by going back to the cart,
+        so they are reported here with that door rather than beside an address
+        field the shopper cannot correct with.
+      -->
+      @if (cartProblem() !== null) {
+        <div class="row justify-content-center mb-4">
+          <div class="col-md-10">
+            <div class="alert alert-warning" role="alert">
+              {{ cartProblem() }}
+              <button type="button" class="btn btn-link p-0 align-baseline" (click)="toCart()">
+                Review my cart
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <div class="row">
+        <div class="col-xl-7 ftco-animate">
+          <h3 class="mb-4 billing-heading">Delivery address</h3>
+
+          @if (saved().length > 0) {
+            <div class="row mb-4">
+              <div class="col-md-12">
+                @for (address of saved(); track address.id) {
+                  <div class="radio">
+                    <label>
+                      <input
+                        type="radio"
+                        name="address"
+                        [value]="address.id"
+                        [checked]="chosenAddressId() === address.id"
+                        (change)="chooseAddress(address.id)"
+                      />
+                      <strong>{{ address.recipientName }}</strong> — {{ address.phone }}
+                      <br />
+                      <!--
+                        THE RESOLVED NAMES, not the codes. The server resolves
+                        them on write so "rendering one address needs four
+                        names" never becomes four cross-service calls.
+                      -->
+                      <small class="text-muted">
+                        {{ address.line1 }}, {{ address.wardName }},
+                        {{ address.provinceName }}, {{ address.countryName }}
+                        @if (address.isDefault) {
+                          · default
+                        }
+                      </small>
+                    </label>
+                  </div>
+                }
+              </div>
+            </div>
+
+            @if (!addingAddress()) {
+              <p>
+                <button type="button" class="btn btn-link p-0" (click)="startNewAddress()">
+                  Use a different address
+                </button>
+              </p>
+            }
+          }
+
+          @if (addingAddress()) {
+            <form class="billing-form" [formGroup]="form" (ngSubmit)="saveAddress()" novalidate>
+              <div class="row align-items-end">
+                <div class="col-md-6 form-group">
+                  <label for="recipientName">Recipient name</label>
+                  <input
+                    id="recipientName"
+                    type="text"
+                    class="form-control"
+                    formControlName="recipientName"
+                    autocomplete="name"
+                    [class.is-invalid]="message('recipientName') !== null"
+                  />
+                  @if (message('recipientName') !== null) {
+                    <div class="invalid-feedback d-block">{{ message('recipientName') }}</div>
+                  }
+                </div>
+
+                <div class="col-md-6 form-group">
+                  <label for="phone">Phone</label>
+                  <input
+                    id="phone"
+                    type="tel"
+                    class="form-control"
+                    formControlName="phone"
+                    autocomplete="tel"
+                    placeholder="0912345678"
+                    [class.is-invalid]="message('phone') !== null"
+                  />
+                  <!--
+                    The server's own @Pattern, mirrored so the shopper is told
+                    before the round trip rather than instead of it.
+                  -->
+                  @if (message('phone') !== null) {
+                    <div class="invalid-feedback d-block">{{ message('phone') }}</div>
+                  }
+                </div>
+
+                <div class="col-md-12 form-group">
+                  <label for="line1">Street address</label>
+                  <input
+                    id="line1"
+                    type="text"
+                    class="form-control"
+                    formControlName="line1"
+                    autocomplete="street-address"
+                    [class.is-invalid]="message('line1') !== null"
+                  />
+                  @if (message('line1') !== null) {
+                    <div class="invalid-feedback d-block">{{ message('line1') }}</div>
+                  }
+                </div>
+
+                <!--
+                  THE CASCADE: country → province → ward. Three levels, not the
+                  four the description names — the district tier no longer
+                  exists. Each select uses [selected] on the option rather than
+                  [value] on the select, because a [value] binding is applied
+                  before @for has created the options (v11.34, v11.19).
+                -->
+                <div class="col-md-4 form-group">
+                  <label for="countryCode">Country</label>
+                  <select
+                    id="countryCode"
+                    class="form-control"
+                    formControlName="countryCode"
+                    (change)="onCountry($any($event.target).value)"
+                  >
+                    <option value="">Choose…</option>
+                    <option value="VN" [selected]="form.controls.countryCode.value === 'VN'">
+                      Vietnam
+                    </option>
+                  </select>
+                </div>
+
+                <div class="col-md-4 form-group">
+                  <label for="provinceCode">Province or city</label>
+                  <select
+                    id="provinceCode"
+                    class="form-control"
+                    formControlName="provinceCode"
+                    [disabled]="provinces().length === 0"
+                    (change)="onProvince($any($event.target).value)"
+                  >
+                    <option value="">Choose…</option>
+                    @for (province of provinces(); track province.code) {
+                      <option
+                        [value]="province.code"
+                        [selected]="form.controls.provinceCode.value === province.code"
+                      >
+                        {{ province.name }}
+                      </option>
+                    }
+                  </select>
+                </div>
+
+                <div class="col-md-4 form-group">
+                  <label for="wardCode">Ward</label>
+                  <select
+                    id="wardCode"
+                    class="form-control"
+                    formControlName="wardCode"
+                    [disabled]="wards().length === 0"
+                  >
+                    <option value="">Choose…</option>
+                    @for (ward of wards(); track ward.code) {
+                      <option
+                        [value]="ward.code"
+                        [selected]="form.controls.wardCode.value === ward.code"
+                      >
+                        {{ ward.name }}
+                      </option>
+                    }
+                  </select>
+                  @if (wards().length === 0 && form.controls.provinceCode.value !== '') {
+                    <small class="form-text text-muted">
+                      No wards are available for that province yet.
+                    </small>
+                  }
+                </div>
+
+                <div class="col-md-12 form-group">
+                  <button type="submit" class="btn btn-primary py-3 px-4">
+                    Save this address
+                  </button>
+                </div>
+              </div>
+            </form>
+          }
+        </div>
+
+        <div class="col-xl-5">
+          <div class="row mt-5 pt-3">
+            <div class="col-md-12 d-flex mb-5">
+              <div class="cart-detail bg-light p-3 p-md-4">
+                <h3 class="billing-heading mb-4">Your order</h3>
+
+                @if (quote(); as priced) {
+                  @for (line of priced.lines; track line.variantId) {
+                    <p class="d-flex">
+                      <span>{{ line.productName }} × {{ line.quantity }}</span>
+                      <span>{{ money(line.lineTotal, priced.currency) }}</span>
+                    </p>
+                  }
+
+                  <hr />
+
+                  <!--
+                    FOUR LINES, UNLIKE THE CART'S ONE. The quote carries the
+                    breakdown the cart response does not — and two of them are
+                    structurally zero while shipping-service and
+                    promotion-service stay deferred (v9.7). They are shown
+                    because a zero delivery charge is something a shopper wants
+                    confirmed before committing, not hidden.
+                  -->
+                  <p class="d-flex">
+                    <span>Subtotal</span>
+                    <span>{{ money(priced.subtotalAmount, priced.currency) }}</span>
+                  </p>
+                  <p class="d-flex">
+                    <span>Delivery</span>
+                    <span>{{ money(priced.shippingAmount, priced.currency) }}</span>
+                  </p>
+                  <p class="d-flex">
+                    <span>Discount</span>
+                    <span>{{ money(priced.discountAmount, priced.currency) }}</span>
+                  </p>
+                  <hr />
+                  <p class="d-flex total-price">
+                    <span>Total</span>
+                    <span><strong>{{ money(priced.totalAmount, priced.currency) }}</strong></span>
+                  </p>
+
+                  <p class="mb-0">
+                    <small class="text-muted">
+                      Delivering to {{ priced.shippingAddress.recipientName }},
+                      {{ priced.shippingAddress.wardName }},
+                      {{ priced.shippingAddress.provinceName }}
+                    </small>
+                  </p>
+                } @else {
+                  <p class="mb-0">
+                    <small class="text-muted">
+                      Choose a delivery address to see your total.
+                    </small>
+                  </p>
+                }
+              </div>
+            </div>
+
+            <div class="col-md-12">
+              <div class="cart-detail p-3 p-md-4">
+                <h3 class="billing-heading mb-4">Payment</h3>
+
+                <div class="form-group">
+                  <div class="radio">
+                    <label>
+                      <input
+                        type="radio"
+                        name="method"
+                        value="COD"
+                        [checked]="method() === 'COD'"
+                        (change)="chooseMethod('COD')"
+                      />
+                      Cash on delivery
+                    </label>
+                  </div>
+
+                  <!--
+                    RENDERED AND DISABLED, not omitted. order-service accepts
+                    PAYPAL, but payment-service can only do Cash on Delivery
+                    while Q-007 gates TASK-104 — so a PayPal order would wait
+                    for a PaymentSucceeded nothing can emit. TASK-129 enables
+                    this by deleting the disabled attribute.
+                  -->
+                  <div class="radio">
+                    <label class="text-muted">
+                      <input
+                        type="radio"
+                        name="method"
+                        value="PAYPAL"
+                        [disabled]="!paypalAvailable"
+                        [checked]="method() === 'PAYPAL'"
+                        (change)="chooseMethod('PAYPAL')"
+                      />
+                      PayPal
+                      <small> — not available yet</small>
+                    </label>
+                  </div>
+                </div>
+
+                <p class="mb-0">
+                  <button
+                    type="button"
+                    class="btn btn-primary py-3 px-4"
+                    [disabled]="quote() === null || placing()"
+                    (click)="placeOrder()"
+                  >
+                    {{ placing() ? 'Placing your order…' : 'Place order' }}
+                  </button>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+</section>
