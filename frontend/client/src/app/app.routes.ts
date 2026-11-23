@@ -127,7 +127,7 @@ export const routes: Routes = [
     children: [
       {
         path: 'wishlist',
-        loadComponent: placeholder,
+        loadComponent: () => import('./pages/wishlist-page').then((m) => m.WishlistPage),
         title: 'Wishlist — Vegefoods',
         data: { title: 'My wishlist', plannedIn: 'TASK-127' },
       },

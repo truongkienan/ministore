@@ -1,0 +1,186 @@
+<!--
+  The wishlist — TASK-127.
+
+  The table and its `.product-remove` / `.image-prod` / `.product-name` /
+  `.price` cells are the template's own markup from wishlist.html.
+
+  TWO OF ITS SIX COLUMNS ARE GONE. It copies the cart's table verbatim, so it
+  has Quantity and Total — but a wishlist line carries NO quantity ("a wishlist
+  records that something is wanted, not how much"), and with no quantity there
+  is no total. They are replaced by the one control the template supplies
+  nowhere: move-to-cart.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <!-- Read, not hard-coded: constant today, but the schema supports named lists. -->
+        <h1 class="mb-0 bread">{{ title() }}</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section ftco-cart">
+  <div class="container">
+    @if (loading()) {
+      <div class="row justify-content-center">
+        <div class="col-md-6 text-center py-5" role="status">
+          <p class="mb-0">Loading your wishlist…</p>
+        </div>
+      </div>
+    } @else {
+      @if (notice() !== null) {
+        <div class="row justify-content-center mb-4">
+          <div class="col-md-10">
+            <div class="alert alert-success" role="status">
+              {{ notice() }} <a routerLink="/cart">View cart</a>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (error() !== null) {
+        <div class="row justify-content-center mb-4">
+          <div class="col-md-10">
+            <div class="alert alert-danger" role="alert">{{ error() }}</div>
+          </div>
+        </div>
+      }
+
+      @if (isEmpty()) {
+        <div class="row justify-content-center">
+          <div class="col-md-8 text-center py-5">
+            <h3 class="mb-3">Nothing saved yet</h3>
+            <p class="mb-0">
+              Save something you like and it will wait for you here.
+              <br />
+              <a routerLink="/shop" class="btn btn-primary py-3 px-4 mt-3">Browse the shop</a>
+            </p>
+          </div>
+        </div>
+      } @else {
+        <!--
+          Deleted products, surfaced rather than dropped — the cart's rule for
+          the same reason: without this a list holding only deleted products
+          reads as empty while the server still has rows in it.
+        -->
+        @if (unknown().length > 0) {
+          <div class="row justify-content-center mb-4">
+            <div class="col-md-10">
+              <div class="alert alert-warning" role="status">
+                {{ unknown().length }}
+                {{ unknown().length === 1 ? 'saved item is' : 'saved items are' }}
+                no longer in the catalogue.
+                <button
+                  type="button"
+                  class="btn btn-link p-0 align-baseline"
+                  (click)="remove(unknown()[0])"
+                >
+                  Remove {{ unknown().length === 1 ? 'it' : 'the first' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+
+        <div class="row">
+          <div class="col-md-12 ftco-animate">
+            <div class="cart-list">
+              <table class="table">
+                <thead class="thead-primary">
+                  <tr class="text-center">
+                    <th>&nbsp;</th>
+                    <th>&nbsp;</th>
+                    <th>Product List</th>
+                    <th>Price</th>
+                    <!-- Quantity and Total replaced: a wishlist line has neither. -->
+                    <th>&nbsp;</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (line of lines(); track line.variantId) {
+                    <tr class="text-center">
+                      <td class="product-remove">
+                        <button
+                          type="button"
+                          class="btn btn-link p-0"
+                          [disabled]="busyVariant() === line.variantId"
+                          [attr.aria-label]="'Remove ' + line.productName"
+                          (click)="remove(line.variantId)"
+                        >
+                          <span class="ion-ios-close"></span>
+                        </button>
+                      </td>
+
+                      <td class="image-prod">
+                        <div class="img">
+                          <img
+                            [src]="imageOf(line)"
+                            [alt]="line.imageAlt || line.productName"
+                            class="img-fluid"
+                          />
+                        </div>
+                      </td>
+
+                      <td class="product-name">
+                        <h3>
+                          <a [routerLink]="['/product', line.productSlug]">{{ line.productName }}</a>
+                        </h3>
+                        <p class="mb-0">
+                          <small class="text-muted">
+                            {{ line.variantName }} · per {{ line.unitCode }} · saved
+                            {{ savedOn(line) }}
+                          </small>
+                        </p>
+                        <!--
+                          SHOWN, NOT HIDDEN. purchasable:false means the product
+                          was archived after it was saved, and the server
+                          returns the line on purpose so the shopper sees what
+                          they saved rather than watching it vanish.
+                        -->
+                        @if (!line.purchasable) {
+                          <p class="mb-0"><small class="text-danger">No longer available</small></p>
+                        }
+                      </td>
+
+                      <td class="price">{{ priceOf(line) }}</td>
+
+                      <td>
+                        <!--
+                          The control the template supplies nowhere — it has no
+                          add-to-cart markup at all. Always moves ONE: the
+                          endpoint defaults to it with the body omitted, and
+                          choosing quantities belongs on the cart page where
+                          the total is visible.
+                        -->
+                        <button
+                          type="button"
+                          class="btn btn-primary"
+                          [disabled]="!line.purchasable || busyVariant() === line.variantId"
+                          (click)="moveToCart(line)"
+                        >
+                          {{ busyVariant() === line.variantId ? 'Moving…' : 'Move to cart' }}
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="col text-center">
+            <p class="mb-0">
+              <small class="text-muted">
+                {{ lines().length }} {{ lines().length === 1 ? 'item' : 'items' }} saved
+              </small>
+            </p>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</section>
