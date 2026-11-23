@@ -75,8 +75,14 @@ export const routes: Routes = [
     data: { title: 'Products', plannedIn: 'TASK-124' },
   },
   {
+    /*
+     * PUBLIC, deliberately. A guest browses and even fills a cart before any
+     * account exists — cart-service is permitAll for exactly that reason — so
+     * this stays outside the guarded group. Only saving to the wishlist needs
+     * a session, and the page handles that itself.
+     */
     path: 'product/:slug',
-    loadComponent: placeholder,
+    loadComponent: () => import('./pages/product-page').then((m) => m.ProductPage),
     title: 'Product — Vegefoods',
     data: { title: 'Product', plannedIn: 'TASK-125' },
   },

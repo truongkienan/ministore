@@ -59,3 +59,40 @@ export const SHOP = {
   /** Detail is TASK-125's; the path is here so both read one definition. */
   product: (slug: string) => `${API_BASE_URL}/api/v1/shop/products/${encodeURIComponent(slug)}`,
 } as const;
+
+/**
+ * cart-service — TASK-125, AND THESE WERE UNREACHABLE UNTIL THIS TASK.
+ *
+ * `CART_URI` had been in `infra/.env` since Phase 9 with no gateway route
+ * using it, so every one of these answered 404 at the gateway while the
+ * service served them perfectly on 8097. The third instance of that defect
+ * (v11.23 records order-service), and found the same way: every cart test is
+ * a MockMvc test inside the service, so none could exercise the front door.
+ *
+ * ONE SERVICE, TWO PREFIXES. cart-service owns the wishlist controller too.
+ *
+ * `cart` IS SINGULAR. `/api/v1/carts` 404s — a shopper has one cart and the
+ * path says so, with no id in it at all: ownership comes from the token, so
+ * there is nothing to tamper with.
+ */
+export const CART = {
+  get: `${API_BASE_URL}/api/v1/cart`,
+  items: `${API_BASE_URL}/api/v1/cart/items`,
+  item: (variantId: string) => `${API_BASE_URL}/api/v1/cart/items/${encodeURIComponent(variantId)}`,
+  /** TASK-086's merge, called once after login by the only holder of both tokens. */
+  merge: `${API_BASE_URL}/api/v1/cart/merge`,
+} as const;
+
+/**
+ * The wishlist — and UNLIKE THE CART IT REQUIRES AUTHENTICATION. Probed: a
+ * POST with no token is 401, where the same call to the cart succeeds as a
+ * guest. So the two actions on one product page have different preconditions.
+ */
+export const WISHLIST = {
+  get: `${API_BASE_URL}/api/v1/wishlist`,
+  items: `${API_BASE_URL}/api/v1/wishlist/items`,
+  item: (variantId: string) =>
+    `${API_BASE_URL}/api/v1/wishlist/items/${encodeURIComponent(variantId)}`,
+  moveToCart: (variantId: string) =>
+    `${API_BASE_URL}/api/v1/wishlist/items/${encodeURIComponent(variantId)}/move-to-cart`,
+} as const;

@@ -131,10 +131,11 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 through TASK-124 are done (v11.26–v11.33) — the app,
-  the theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages
-  and the shop all exist — and the other 9 are open with **none of them blocked**.
-  TASK-125 (the product detail page) is next. The app exists at `frontend/client`
+  advance to Phase 14. TASK-117 through TASK-125 are done (v11.26–v11.34) — the app,
+  the theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages,
+  the shop and the product page all exist — and the other 8 are open. **TASK-126 (the
+  cart page) is next, and TASK-129 is the one to watch**: its dependency TASK-105 chains
+  behind Q-007, so Phase 12 will stall there the way Phase 10 stalled at TASK-104. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
@@ -159,6 +160,32 @@ phases arrive (TASK-016).
   lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
   dies with the tab. Cost: an injected script gets 30 days. The proper fix is a backend
   change and is unscheduled.
+- **THREE SERVICES HAVE BEEN UNROUTED AT THE GATEWAY, and the gateway now has a test for
+  it (v11.34).** order-service (v11.23), then **cart-service** and **address-service** —
+  each with its `*_URI` configured in `.env` and no predicate using it, so every endpoint
+  404'd at the gateway while the service worked on its own port. The cause each time:
+  every service's suite is a MockMvc test INSIDE that service, and the gateway itself had
+  **no `src/test` directory at all**. `RouteCoverageTest` asserts the property — every
+  configured URI referenced by a route, every public prefix resolving — and found
+  address-service on its first run. It reads the yaml, not the live route table, because
+  the table resolves placeholders and a MISSPELLED property name looks healthy in it.
+- **THE GUEST CART TOKEN IS A RESPONSE HEADER, AND THREE THINGS MUST ALL HOLD (v11.34).**
+  cart-service returns `X-Cart-Token` **only on the request that mints it**. So:
+  `observe: 'response'` is required — Angular's default `observe: 'body'` discards
+  headers entirely; **absent is not empty**, so a later response without it must NOT
+  clear the stored token; and the header must be **CORS-exposed** at the gateway or the
+  browser hides it from JavaScript while curl sees it fine. **Add-to-cart works for a
+  guest; add-to-wishlist is 401** and has no guest equivalent, so the heart redirects to
+  `/login` with a returnUrl.
+- **`value()` ON AN ERRORED `httpResource` THROWS — `?.` CANNOT SAVE YOU (v11.34).**
+  Angular's own docblock: "Reading `value()` will throw; use `hasValue()`." A
+  `value()?.name` in a heading crashed the 404 page it was meant to explain, and the same
+  latent crash sat in the shop page's `items()`/`total()`, surviving only because the
+  template's branch order never reached them on error.
+- **`[value]` ON A `<select>` WHOSE OPTIONS COME FROM `@for` IS APPLIED BEFORE THEY EXIST
+  — third occurrence (v11.34, also v11.19).** The browser keeps the first option while
+  the component holds the right value. Use `[selected]` on the option, and assert the
+  RENDERED value rather than the computed.
 - **THE SHOP'S `sort` PARAMETER MUST BE OMITTED, NEVER DEFAULTED (v11.33).**
   `ShopService.browse` picks contextually — `name` when browsing, **`relevance` when
   searching** — and its own comment says it cannot default in the controller because it
@@ -414,7 +441,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.33. Read the recent entries before starting a task — several record
+- Change Log is at v11.34. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

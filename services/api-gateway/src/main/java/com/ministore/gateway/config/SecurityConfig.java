@@ -61,7 +61,18 @@ public class SecurityConfig {
             "http://localhost:4201"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
-        config.setExposedHeaders(List.of("X-Correlation-Id"));
+        /*
+         * X-Cart-Token is LOAD-BEARING, not diagnostic — added by TASK-125.
+         *
+         * cart-service mints a guest-cart token and returns it in this header
+         * on the one request that creates it. A response header the browser
+         * does not expose is INVISIBLE TO JAVASCRIPT even though it arrives
+         * intact, so without this entry every guest "add to cart" mints a cart
+         * the client can never refer to again: the basket never accumulates
+         * past one line, and nothing errors or logs. It works under curl and
+         * fails only in a browser, which is the worst place for a difference.
+         */
+        config.setExposedHeaders(List.of("X-Correlation-Id", "X-Cart-Token"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

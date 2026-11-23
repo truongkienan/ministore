@@ -1,0 +1,251 @@
+<!--
+  Product detail — TASK-125.
+
+  The band, the two-column split, `.img-prod`, `.product-details` and the
+  quantity control are the template's own markup from product-single.html. The
+  variant select replaces the template's demo size picker, which offered
+  Small/Medium/Large/Extra Large with EMPTY values.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <!--
+          hasValue(), NOT value()?. — reading value() on an errored resource
+          THROWS ("Resource is currently in an error state"), and optional
+          chaining cannot help because nothing is returned to chain from. This
+          band renders in the 404 branch too, so it was the one place that
+          crashed the page it was trying to explain.
+        -->
+        <h1 class="mb-0 bread">{{ product.hasValue() ? product.value().name : 'Product' }}</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section">
+  <div class="container">
+    @if (product.isLoading()) {
+      <div class="row justify-content-center">
+        <div class="col-md-6 text-center py-5" role="status">
+          <p class="mb-0">Loading product…</p>
+        </div>
+      </div>
+    } @else if (notFound()) {
+      <!--
+        404 COVERS BOTH "no such product" AND "not published yet", and this
+        page cannot tell them apart — v11.21 records that an unpublished
+        product deliberately 404s rather than 403, because a 403 would confirm
+        it exists. So the wording claims neither.
+      -->
+      <div class="row justify-content-center">
+        <div class="col-md-8 text-center py-5">
+          <h3 class="mb-3">This product isn’t available</h3>
+          <p class="mb-0">
+            It may have been removed or renamed.
+            <a routerLink="/shop">Browse the shop</a> to find something else.
+          </p>
+        </div>
+      </div>
+    } @else if (loadError() !== null) {
+      <div class="row justify-content-center">
+        <div class="col-md-8">
+          <div class="alert alert-danger" role="alert">{{ loadError() }}</div>
+        </div>
+      </div>
+    } @else if (product.value(); as item) {
+      <div class="row">
+        <div class="col-lg-6 mb-5 ftco-animate">
+          <a href="#" class="image-popup prod-img-bg" (click)="$event.preventDefault()">
+            <img [src]="heroImage()" class="img-fluid" [alt]="item.name" />
+          </a>
+
+          <!--
+            The thumbnail strip. EMPTY IS THE NORMAL CASE in development — the
+            one published product has no images at all — and the gallery is
+            filtered to the selected variant's images plus the product-level
+            ones, so picking a variant does not show another's photograph.
+          -->
+          @if (gallery().length > 1) {
+            <div class="row mt-3">
+              @for (image of gallery(); track image.id) {
+                <div class="col-3 mb-3">
+                  <img
+                    [src]="imageOf(image)"
+                    class="img-fluid"
+                    [alt]="image.altText || item.name"
+                  />
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="col-lg-6 product-details pl-md-5 ftco-animate">
+          <h3>{{ item.name }}</h3>
+
+          <!--
+            Rating comes from catalog's own bookkeeping. reviewCount 0 is the
+            normal case here, so the strip says so rather than showing an
+            unexplained zero.
+          -->
+          <p class="rate">
+            @if (item.reviewCount > 0) {
+              <span class="mr-2">{{ item.averageRating }} / 5</span>
+              <span>({{ item.reviewCount }} review{{ item.reviewCount === 1 ? '' : 's' }})</span>
+            } @else {
+              <span class="text-muted">No reviews yet</span>
+            }
+          </p>
+
+          <!-- Price follows the SELECTION: price and currency are per variant. -->
+          <p class="price">
+            @if (wasPrice() !== null) {
+              <span class="mr-2 price-dc">{{ wasPrice() }}</span>
+            }
+            <span class="price-sale">{{ price() }}</span>
+            <small class="text-muted ml-2">per {{ item.unitCode }}</small>
+          </p>
+
+          @if (item.description !== '') {
+            <p>{{ item.description }}</p>
+          }
+
+          @if (item.categories.length > 0) {
+            <p class="mb-4">
+              @for (category of item.categories; track category.id) {
+                <a
+                  class="mr-2"
+                  routerLink="/shop"
+                  [queryParams]="{ category: category.slug }"
+                >{{ category.name }}</a>
+              }
+            </p>
+          }
+
+          @if (variants().length === 0) {
+            <!--
+              Both actions key on a variantId declared @NotNull, so a product
+              with no variants must disable them rather than send null.
+            -->
+            <div class="alert alert-warning" role="status">
+              This product has no purchasable options yet.
+            </div>
+          } @else {
+            @if (variants().length > 1) {
+              <div class="form-group d-flex">
+                <div class="select-wrap">
+                  <div class="icon"><span class="ion-ios-arrow-down"></span></div>
+                  <label class="sr-only" for="variant">Option</label>
+                  <!--
+                    [selected] ON THE OPTION, NOT [value] ON THE SELECT. The
+                    third time this project has hit it: a [value] binding on a
+                    <select> whose options come from @for is applied BEFORE the
+                    options exist, so the browser falls back to the first one —
+                    here showing "1kg bag" while the component had correctly
+                    derived the default "500g bunch". v11.19 records the
+                    dashboard's version, where it would have silently
+                    re-parented a category.
+                  -->
+                  <select
+                    id="variant"
+                    class="form-control"
+                    (change)="choose($any($event.target).value)"
+                  >
+                    @for (variant of variants(); track variant.id) {
+                      <option [value]="variant.id" [selected]="variant.id === selected()!.id">
+                        {{ variant.name }}
+                      </option>
+                    }
+                  </select>
+                </div>
+              </div>
+            } @else {
+              <p class="mb-3"><small class="text-muted">{{ selected()!.name }}</small></p>
+            }
+
+            <!--
+              The quantity control. main.js drove these with jQuery —
+              `parseInt($('#quantity').val())` — which Q-010 dropped, so it is
+              Angular state now. The fourth such rebuild after the mobile
+              collapse, the Shop dropdown and the scroll-to-top.
+            -->
+            <div class="row mt-4">
+              <div class="input-group col-md-6 d-flex mb-3">
+                <span class="input-group-btn mr-2">
+                  <button
+                    type="button"
+                    class="quantity-left-minus btn"
+                    (click)="step(-1)"
+                    [disabled]="quantity() <= 1"
+                    aria-label="Decrease quantity"
+                  >
+                    <i class="ion-ios-remove"></i>
+                  </button>
+                </span>
+                <label class="sr-only" for="quantity">Quantity</label>
+                <input
+                  type="number"
+                  id="quantity"
+                  name="quantity"
+                  class="form-control input-number"
+                  min="1"
+                  [value]="quantity()"
+                  (change)="setQuantity($any($event.target).value)"
+                />
+                <span class="input-group-btn ml-2">
+                  <button
+                    type="button"
+                    class="quantity-right-plus btn"
+                    (click)="step(1)"
+                    aria-label="Increase quantity"
+                  >
+                    <i class="ion-ios-add"></i>
+                  </button>
+                </span>
+              </div>
+            </div>
+
+            <p class="mb-2">
+              <!--
+                QUANTITY IS ADDED, NOT SET. The server's comment: "pressing
+                'add to cart' twice means two" — verified live, 2 then 3 gives
+                5. So the label says "add" rather than implying it sets a total.
+              -->
+              <button
+                type="button"
+                class="btn btn-primary py-3 px-5 mr-2"
+                (click)="addToCart()"
+                [disabled]="busy()"
+              >
+                {{ busy() ? 'Adding…' : 'Add to cart' }}
+              </button>
+
+              <!--
+                SAVING REQUIRES A SESSION where adding to the cart does not —
+                probed: 401 without one. An anonymous shopper is sent to
+                /login with a returnUrl back here rather than being shown an
+                error they cannot act on.
+              -->
+              <button
+                type="button"
+                class="btn btn-outline-primary py-3 px-4"
+                (click)="addToWishlist()"
+                [disabled]="busy()"
+              >
+                <i class="ion-ios-heart mr-2"></i>{{ signedIn() ? 'Save' : 'Sign in to save' }}
+              </button>
+            </p>
+
+            @if (notice() !== null) {
+              <div class="alert alert-success mt-3" role="status">{{ notice() }}</div>
+            }
+            @if (actionError() !== null) {
+              <div class="alert alert-danger mt-3" role="alert">{{ actionError() }}</div>
+            }
+          }
+        </div>
+      </div>
+    }
+  </div>
+</section>
