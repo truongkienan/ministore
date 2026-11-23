@@ -131,11 +131,13 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 through TASK-125 are done (v11.26–v11.34) — the app,
+  advance to Phase 14. TASK-117 through TASK-126 are done (v11.26–v11.35) — the app,
   the theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages,
-  the shop and the product page all exist — and the other 8 are open. **TASK-126 (the
-  cart page) is next, and TASK-129 is the one to watch**: its dependency TASK-105 chains
-  behind Q-007, so Phase 12 will stall there the way Phase 10 stalled at TASK-104. The app exists at `frontend/client`
+  the shop, the product page and the cart all exist — and the other 7 are open.
+  **TASK-127 (the wishlist) is next, and TASK-129 is the one to watch**: its dependency
+  TASK-105 chains behind Q-007, so Phase 12 will stall there the way Phase 10 stalled at
+  TASK-104. **TASK-130 declares TASK-129 as its dependency**, so continuing past the
+  stall needs a CLARIFICATION entry rather than just skipping. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
@@ -160,6 +162,26 @@ phases arrive (TASK-016).
   lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
   dies with the tab. Cost: an injected script gets 30 days. The proper fix is a backend
   change and is unscheduled.
+- **THE CART'S TWO WRITE ENDPOINTS DISAGREE UNDER ONE ERROR CODE (v11.35, probed).**
+  `POST /cart/items` ADDS a quantity; `PATCH /cart/items/{id}` SETS it. Both return
+  `QUANTITY_LIMIT` past the 999 cap, but **the PATCH changes nothing while the ADD has
+  already clamped the line to 999** — the server checks post-HINCRBY so concurrent adds
+  cannot both slip under the ceiling. So the add path must re-read and the patch path
+  must not. **Zero is a VALIDATION_FAILED, not a removal** (`@Min(1)`); `DELETE` removes.
+  **`POST /cart/merge` takes the guest token in the BODY** (the header would mean the
+  opposite cart), validated to exactly 43 base64url chars, and takes **MAX** on a
+  conflict — guest 3 into customer 5 gives 5. Retrying a merged token is a safe 200.
+- **THE CART TEMPLATE PROMISES FOUR THINGS THE BACKEND CANNOT DELIVER (v11.35).** Its
+  Coupon Code form, "Estimate shipping and tax" block and Delivery/Discount total lines
+  have nothing behind them: `architecture.md` defers `promotion-service` and
+  `shipping-service`, and `CartResponse` carries ONE `total`. **"Coupon codes" is named
+  there as promotion-service's reversal trigger**, so building that form would decide an
+  architectural question from a frontend task. All four are removed.
+- **A REDUNDANT GUARD HIDING BEHIND TEMPLATE BRANCH ORDER, TWICE NOW (v11.33, v11.35).**
+  Both the shop page's `isEmpty` and the cart page's `hasStockWarning` carried guards
+  that no test missed when removed — because an earlier `@if` branch already prevented
+  the computed being consulted. Assert the branch ORDER, not the guard. Found both times
+  by a break probe that caught nothing, which is the probe earning its keep.
 - **THREE SERVICES HAVE BEEN UNROUTED AT THE GATEWAY, and the gateway now has a test for
   it (v11.34).** order-service (v11.23), then **cart-service** and **address-service** —
   each with its `*_URI` configured in `.env` and no predicate using it, so every endpoint
@@ -441,7 +463,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.34. Read the recent entries before starting a task — several record
+- Change Log is at v11.35. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

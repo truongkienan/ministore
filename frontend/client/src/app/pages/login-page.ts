@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
+import { CartService } from '../core/cart.service';
 import { applyServerError, controlMessage } from '../core/form-errors';
 
 /**
@@ -44,6 +45,7 @@ export class LoginPage {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
+  private readonly cart = inject(CartService);
 
   /**
    * From ?returnUrl=, set by customerGuard.
@@ -112,6 +114,21 @@ export class LoginPage {
     this.auth.login(email, password).subscribe({
       next: () => {
         this.submitting.set(false);
+
+        /*
+         * THE GUEST CART IS FOLDED IN HERE — TASK-126 claiming TASK-086's
+         * merge, which no task owned. Without it a shopper who filled a basket
+         * as a guest watches it empty the moment they sign in, which is the
+         * loudest possible way for "cart changes survive" to be false.
+         *
+         * AFTER the tokens are stored, never alongside: merge is 401 without a
+         * session (probed). Its failure is swallowed deliberately — a merge
+         * that fails must not block a sign-in that succeeded, and the shopper
+         * is better served landing where they meant to go than being held on
+         * a login form by a cart problem.
+         */
+        this.cart.mergeAfterSignIn().subscribe({ error: () => undefined });
+
         void this.router.navigateByUrl(this.returnTo());
       },
       error: (error: unknown) => {

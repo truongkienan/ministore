@@ -1,0 +1,246 @@
+<!--
+  The cart — TASK-126.
+
+  The table, the `.product-remove` / `.image-prod` / `.product-name` / `.price`
+  / `.quantity` / `.total` cells and the `.cart-wrap` summary are the
+  template's own markup from cart.html.
+
+  FOUR OF ITS SIDEBAR BLOCKS ARE NOT HERE: the Coupon Code form, the "Estimate
+  shipping and tax" block, and the Delivery and Discount lines in the totals.
+  promotion-service and shipping-service are both deferred in
+  architecture.md, CartResponse carries one total and no breakdown, and
+  "coupon codes" is named there as the reversal trigger for promotion-service
+  — so building that form would decide an architectural question from here.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <h1 class="mb-0 bread">My cart</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section ftco-cart">
+  <div class="container">
+    @if (loading()) {
+      <div class="row justify-content-center">
+        <div class="col-md-6 text-center py-5" role="status">
+          <p class="mb-0">Loading your cart…</p>
+        </div>
+      </div>
+    } @else {
+      @if (error() !== null) {
+        <div class="row justify-content-center mb-4">
+          <div class="col-md-10">
+            <div class="alert alert-danger" role="alert">{{ error() }}</div>
+          </div>
+        </div>
+      }
+
+      @if (isEmpty()) {
+        <div class="row justify-content-center">
+          <div class="col-md-8 text-center py-5">
+            <h3 class="mb-3">Your cart is empty</h3>
+            <p class="mb-0">
+              <a routerLink="/shop" class="btn btn-primary py-3 px-4">Start shopping</a>
+            </p>
+          </div>
+        </div>
+      } @else {
+        <!--
+          A CART THAT IS NOT EMPTY AND SHOWS NOTHING. These ids are in neither
+          `lines` nor `total`, so without this block a cart holding only
+          archived variants renders as an empty cart while the server still
+          holds rows. The server's comment asks the client to "know which lines
+          to drop" — so the page offers to drop them.
+        -->
+        @if (unknown().length > 0) {
+          <div class="row justify-content-center mb-4">
+            <div class="col-md-10">
+              <div class="alert alert-warning" role="status">
+                {{ unknown().length }}
+                {{ unknown().length === 1 ? 'item is' : 'items are' }}
+                no longer sold and cannot be bought. They are not in the total.
+                <button type="button" class="btn btn-link p-0 align-baseline" (click)="removeUnknown()">
+                  Remove {{ unknown().length === 1 ? 'it' : 'them' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!--
+          THE THIRD STOCK STATE. `availabilityKnown: false` means inventory was
+          unreachable, and the server still returns the cart deliberately. Saying
+          "out of stock" here would invent a fact; saying nothing would hide one.
+        -->
+        @if (!availabilityKnown()) {
+          <div class="row justify-content-center mb-4">
+            <div class="col-md-10">
+              <div class="alert alert-secondary" role="status">
+                We could not check stock just now. Availability is confirmed at checkout.
+              </div>
+            </div>
+          </div>
+        } @else if (hasStockWarning()) {
+          <div class="row justify-content-center mb-4">
+            <div class="col-md-10">
+              <div class="alert alert-warning" role="status">
+                Some items have fewer in stock than you have asked for. You can still
+                check out, and stock is confirmed then.
+              </div>
+            </div>
+          </div>
+        }
+
+        <div class="row">
+          <div class="col-md-12 ftco-animate">
+            <div class="cart-list">
+              <table class="table">
+                <thead class="thead-primary">
+                  <tr class="text-center">
+                    <th>&nbsp;</th>
+                    <th>&nbsp;</th>
+                    <th>Product name</th>
+                    <th>Price</th>
+                    <th>Quantity</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (line of lines(); track line.variantId) {
+                    <tr class="text-center">
+                      <td class="product-remove">
+                        <!--
+                          REMOVAL LIVES HERE, which is what this column is for —
+                          and why the minus button stops at 1 rather than
+                          sending 0. The server makes zero a VALIDATION_FAILED
+                          on purpose: "DELETE already removes a line".
+                        -->
+                        <button
+                          type="button"
+                          class="btn btn-link p-0"
+                          [disabled]="busyVariant() === line.variantId"
+                          [attr.aria-label]="'Remove ' + line.productName"
+                          (click)="remove(line.variantId)"
+                        >
+                          <span class="ion-ios-close"></span>
+                        </button>
+                      </td>
+
+                      <td class="image-prod">
+                        <div class="img">
+                          <img
+                            [src]="imageOf(line)"
+                            [alt]="line.imageAlt || line.productName"
+                            class="img-fluid"
+                          />
+                        </div>
+                      </td>
+
+                      <td class="product-name">
+                        <h3>
+                          <a [routerLink]="['/product', line.productSlug]">{{ line.productName }}</a>
+                        </h3>
+                        <p class="mb-0">
+                          <small class="text-muted">{{ line.variantName }} · per {{ line.unitCode }}</small>
+                        </p>
+                        @if (!line.purchasable) {
+                          <p class="mb-0"><small class="text-danger">No longer available</small></p>
+                        } @else if (availabilityKnown() && !line.sufficient) {
+                          <p class="mb-0">
+                            <small class="text-danger">Only {{ line.available }} left in stock</small>
+                          </p>
+                        }
+                      </td>
+
+                      <td class="price">{{ priceOf(line) }}</td>
+
+                      <td class="quantity">
+                        <div class="input-group mb-3">
+                          <button
+                            type="button"
+                            class="btn"
+                            [disabled]="line.quantity <= 1 || busyVariant() === line.variantId"
+                            [attr.aria-label]="'Fewer ' + line.productName"
+                            (click)="step(line, -1)"
+                          >
+                            <i class="ion-ios-remove"></i>
+                          </button>
+
+                          <!--
+                            PATCH SETS THE TOTAL, so this value IS the quantity
+                            — not a delta. `max` is the server's own ceiling,
+                            probed at 999.
+                          -->
+                          <label class="sr-only" [attr.for]="'qty-' + line.variantId">
+                            Quantity for {{ line.productName }}
+                          </label>
+                          <input
+                            [id]="'qty-' + line.variantId"
+                            type="number"
+                            min="1"
+                            [max]="max"
+                            class="quantity form-control input-number"
+                            [value]="line.quantity"
+                            [disabled]="busyVariant() === line.variantId"
+                            (change)="onQuantityTyped(line, $any($event.target).value)"
+                          />
+
+                          <button
+                            type="button"
+                            class="btn"
+                            [disabled]="line.quantity >= max || busyVariant() === line.variantId"
+                            [attr.aria-label]="'More ' + line.productName"
+                            (click)="step(line, 1)"
+                          >
+                            <i class="ion-ios-add"></i>
+                          </button>
+                        </div>
+                      </td>
+
+                      <td class="total">{{ lineTotalOf(line) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="row justify-content-end">
+          <div class="col-lg-4 mt-5 cart-wrap ftco-animate">
+            <div class="cart-total mb-3">
+              <h3>Cart totals</h3>
+              <!--
+                ONE LINE, NOT FOUR. CartResponse carries `total` and nothing
+                else — no subtotal, no delivery, no discount. The checkout
+                quote has all three, and v9.7 records two of them as
+                structurally zero while their services stay deferred.
+              -->
+              <p class="d-flex total-price">
+                <span>Total</span>
+                <span>{{ total() }}</span>
+              </p>
+              <p class="d-flex">
+                <span>Items</span>
+                <span>{{ totalQuantity() }}</span>
+              </p>
+            </div>
+
+            <p class="text-center">
+              <button type="button" class="btn btn-primary py-3 px-4" (click)="toCheckout()">
+                Proceed to checkout
+              </button>
+            </p>
+            <p class="text-center">
+              <button type="button" class="btn btn-link" (click)="clear()">Empty my cart</button>
+            </p>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</section>

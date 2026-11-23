@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
+import { CartService } from '../core/cart.service';
 import { applyServerError, controlMessage } from '../core/form-errors';
 import { MAX_LENGTH, RECOMMENDED_MIN_LENGTH } from '../core/password-policy';
 
@@ -37,6 +38,7 @@ export class RegisterPage {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
+  private readonly cart = inject(CartService);
 
   /**
    * Carried from the login page, which got it from customerGuard.
@@ -121,6 +123,11 @@ export class RegisterPage {
     this.auth.login(email, password).subscribe({
       next: () => {
         this.submitting.set(false);
+
+        /* The same merge as the login page: a shopper who filled a basket as a
+         * guest and then created an account must keep it. See login-page.ts. */
+        this.cart.mergeAfterSignIn().subscribe({ error: () => undefined });
+
         void this.router.navigateByUrl(this.returnTo());
       },
       error: () => {

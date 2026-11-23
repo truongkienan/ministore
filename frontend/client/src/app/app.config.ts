@@ -6,6 +6,7 @@ import { authInterceptor } from './core/auth.interceptor';
 import { errorInterceptor } from './core/error.interceptor';
 import { refreshInterceptor } from './core/refresh.interceptor';
 import { provideSessionRestore } from './core/session-restore';
+import { provideCartRestore } from './core/cart-restore';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -77,5 +78,16 @@ export const appConfig: ApplicationConfig = {
      * failure must NOT redirect.
      */
     provideSessionRestore(),
+
+    /*
+     * AFTER provideSessionRestore(), AND THE ORDER IS LOAD-BEARING — TASK-126.
+     *
+     * A signed-in shopper's cart is keyed by their authenticated subject, so
+     * this request needs the access token that the session restore puts in
+     * memory. Reversed, it would go out unauthenticated and load the GUEST
+     * cart instead — the wrong cart, quietly, for exactly the shopper who has
+     * both.
+     */
+    provideCartRestore(),
   ],
 };
