@@ -131,13 +131,14 @@ phases arrive (TASK-016).
   Q-007 still gates Phase 10 and TASK-053's remaining stages still need the published CSVs.
 - **PHASE 12 — THE ANGULAR CLIENT APP — WAS SKIPPED AND IS NOW THE FRONTIER.** It is
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
-  advance to Phase 14. TASK-117 through TASK-126 are done (v11.26–v11.35) — the app,
+  advance to Phase 14. TASK-117 through TASK-127 are done (v11.26–v11.36) — the app,
   the theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages,
-  the shop, the product page and the cart all exist — and the other 7 are open.
-  **TASK-127 (the wishlist) is next, and TASK-129 is the one to watch**: its dependency
+  the shop, the product page, the cart and the wishlist all exist — and the other 6 are
+  open. **TASK-128 (checkout) is next, and TASK-129 is the one to watch**: its dependency
   TASK-105 chains behind Q-007, so Phase 12 will stall there the way Phase 10 stalled at
   TASK-104. **TASK-130 declares TASK-129 as its dependency**, so continuing past the
-  stall needs a CLARIFICATION entry rather than just skipping. The app exists at `frontend/client`
+  stall needs a CLARIFICATION entry rather than just skipping — worth deciding during
+  TASK-128 rather than at the wall. The app exists at `frontend/client`
   (Angular 22.2.0, port 4200, already in the gateway's CORS list since TASK-007), with
   **no jQuery and no plugins in `package.json`** per Q-010 — eight dependencies, all
   Angular or rxjs. TASK-119 (integrate the template assets) is next.
@@ -162,6 +163,18 @@ phases arrive (TASK-016).
   lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
   dies with the tab. Cost: an injected script gets 30 days. The proper fix is a backend
   change and is unscheduled.
+- **MOVE-TO-CART RETURNS THE WISHLIST, NOT THE CART (v11.36).** The server says so
+  outright, so **nothing in that response can move the header badge** —
+  `WishlistService.moveToCart` re-reads the cart itself rather than leaving it to each
+  caller, which is how a badge goes stale on every page but the one you tested. **Neither
+  wishlist write is idempotent**: remove and move both answer **404** for an item already
+  gone, so a double-click or a stale tab needs a silent re-read rather than an error.
+  `wishlistId` is **null until the first save**; a duplicate save is a true no-op.
+- **A BREAK PROBE CAN ITSELF BE BROKEN (v11.36).** One of nine caught nothing, and unlike
+  v11.33's and v11.35's uncaught breaks it was not a coverage gap — the edit inserted a
+  pass-through `switchMap` before the real one instead of removing it, so the behaviour
+  still ran. Removing the pipe properly failed 6 tests. **Verify that a break actually
+  breaks the thing it names**, not merely that the file changed.
 - **THE CART'S TWO WRITE ENDPOINTS DISAGREE UNDER ONE ERROR CODE (v11.35, probed).**
   `POST /cart/items` ADDS a quantity; `PATCH /cart/items/{id}` SETS it. Both return
   `QUANTITY_LIMIT` past the 999 cap, but **the PATCH changes nothing while the ADD has
@@ -463,7 +476,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.35. Read the recent entries before starting a task — several record
+- Change Log is at v11.36. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
