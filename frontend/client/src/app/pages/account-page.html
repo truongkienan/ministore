@@ -1,0 +1,379 @@
+<!--
+  Profile and address book — TASK-131.
+
+  No account page exists in the template, so this uses the vocabulary checkout
+  and the cart established: `.ftco-section`, `.billing-form` controls and the
+  `.cart-detail` panel.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <h1 class="mb-0 bread">My account</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section">
+  <div class="container">
+    <div class="row">
+      <!-- ================= profile ================= -->
+      <div class="col-xl-6 ftco-animate">
+        <h3 class="billing-heading mb-4">Profile</h3>
+
+        @if (loading()) {
+          <p role="status">Loading your details…</p>
+        } @else if (profileNotReady()) {
+          <!--
+            NOT AN ERROR, AND NOT "you have no account". The profile row is
+            created by TASK-081's CustomerRegistered consumer, and a shopper can
+            reach this page first — probed at 404 t=1.58s, 200 t=2.05s. So this
+            says "nearly ready" and offers the one thing that helps.
+          -->
+          <div class="alert alert-info" role="status">
+            <p class="mb-2">We’re still setting up your account. This usually takes a moment.</p>
+            <button type="button" class="btn btn-primary py-2 px-3" (click)="loadProfile()">
+              Check again
+            </button>
+          </div>
+        } @else if (profileError() !== null && !editingProfile()) {
+          <div class="alert alert-danger" role="alert">{{ profileError() }}</div>
+        } @else if (profile(); as me) {
+          @if (!editingProfile()) {
+            @if (profileSaved()) {
+              <div class="alert alert-success" role="status">Your profile has been updated.</div>
+            }
+
+            <div class="cart-detail bg-light p-3 p-md-4 mb-4">
+              <p class="d-flex">
+                <span>Email</span>
+                <!--
+                  READ-ONLY, AND NOT BY CHOICE. The email lives on the auth
+                  account and `UpdateProfileRequest` has no field for it, so an
+                  editable box would accept input, submit, report success and
+                  change nothing.
+                -->
+                <span>{{ me.email }}</span>
+              </p>
+              <p class="d-flex">
+                <span>Name</span>
+                <span>{{ me.fullName }}</span>
+              </p>
+              <p class="d-flex">
+                <span>Phone</span>
+                <span>{{ me.phone ?? 'Not set' }}</span>
+              </p>
+              <p class="d-flex">
+                <span>Date of birth</span>
+                <span>{{ me.dateOfBirth ?? 'Not set' }}</span>
+              </p>
+              <p class="d-flex">
+                <span>Gender</span>
+                <span>{{ me.gender ?? 'Not set' }}</span>
+              </p>
+            </div>
+
+            <button type="button" class="btn btn-primary py-3 px-4" (click)="startEditProfile()">
+              Edit profile
+            </button>
+          } @else {
+            <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="billing-form">
+              @if (profileError() !== null) {
+                <div class="alert alert-danger" role="alert">{{ profileError() }}</div>
+              }
+
+              <div class="form-group">
+                <label for="email">Email</label>
+                <!--
+                  PRESENT AND DISABLED rather than absent: a shopper looking for
+                  their email should find it, and find out here that it is not
+                  changed from this page.
+                -->
+                <input id="email" type="email" class="form-control" [value]="me.email" disabled />
+                <small class="text-muted">Your email is not changed from this page.</small>
+              </div>
+
+              <div class="form-group">
+                <label for="fullName">Full name</label>
+                <input id="fullName" type="text" class="form-control" formControlName="fullName" />
+                @if (profileMessage('fullName', 'Full name'); as message) {
+                  <small class="text-danger">{{ message }}</small>
+                }
+              </div>
+
+              <div class="form-group">
+                <label for="phone">Phone</label>
+                <input id="phone" type="tel" class="form-control" formControlName="phone" />
+                <!-- Empty means CLEARED here, which `AddressRequest` does not allow. -->
+                <small class="text-muted">Leave empty to remove your number.</small>
+                @if (profileMessage('phone', 'Phone'); as message) {
+                  <small class="text-danger d-block">{{ message }}</small>
+                }
+              </div>
+
+              <div class="form-group">
+                <label for="dateOfBirth">Date of birth</label>
+                <!--
+                  type="date" gives 'YYYY-MM-DD', which is exactly what a
+                  LocalDate wants. An ISO instant would be a 400.
+                -->
+                <input
+                  id="dateOfBirth"
+                  type="date"
+                  class="form-control"
+                  formControlName="dateOfBirth"
+                />
+                @if (profileMessage('dateOfBirth', 'Date of birth'); as message) {
+                  <small class="text-danger">{{ message }}</small>
+                }
+              </div>
+
+              <div class="form-group">
+                <label for="gender">Gender</label>
+                <!--
+                  THREE VALUES AND NOTHING ELSE. An unknown gender is a 400
+                  MALFORMED_REQUEST with NO fieldErrors (probed) — Jackson fails
+                  before validation, so there is no field to show it against.
+
+                  `[selected]` HERE IS BELT-AND-BRACES, NOT THE MECHANISM, and
+                  it is worth being exact about that: v11.19 and v11.34 recorded
+                  `[value]` on a <select> being applied before `@for` had made
+                  its options, which is a real one-shot-binding trap. It does
+                  NOT apply to a reactive-forms select — Angular's
+                  SelectControlValueAccessor re-applies the control's value as
+                  each option registers, proved by a break probe that removed
+                  this binding and failed nothing. Kept for symmetry with the
+                  cascade below; the lesson belongs to `[value]`, not here.
+                -->
+                <select id="gender" class="form-control" formControlName="gender">
+                  <option value="">Prefer not to say</option>
+                  @for (option of genders; track option) {
+                    <option
+                      [value]="option"
+                      [selected]="profileForm.controls.gender.value === option"
+                    >
+                      {{ option }}
+                    </option>
+                  }
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="avatarUrl">Avatar URL</label>
+                <!--
+                  A URL, NOT A FILE. No service exposes an avatar upload —
+                  catalog-service's /media/** is for product images — and the
+                  column is a 500-character string with no format check.
+                -->
+                <input id="avatarUrl" type="url" class="form-control" formControlName="avatarUrl" />
+                @if (profileMessage('avatarUrl', 'Avatar URL'); as message) {
+                  <small class="text-danger">{{ message }}</small>
+                }
+              </div>
+
+              <div class="form-group">
+                <button type="submit" class="btn btn-primary py-3 px-4" [disabled]="savingProfile()">
+                  {{ savingProfile() ? 'Saving…' : 'Save changes' }}
+                </button>
+                <button type="button" class="btn btn-link" (click)="cancelEditProfile()">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          }
+        }
+      </div>
+
+      <!-- ================= address book ================= -->
+      <div class="col-xl-6 ftco-animate">
+        <h3 class="billing-heading mb-4">Address book</h3>
+
+        @if (addressError() !== null) {
+          <div class="alert alert-danger" role="alert">{{ addressError() }}</div>
+        }
+
+        @if (!hasAddresses() && addressFormFor() === null) {
+          <p class="mb-4">
+            You have no saved addresses. Adding one here means checkout already knows where to
+            send your order.
+          </p>
+        }
+
+        @for (address of saved(); track address.id) {
+          <div class="cart-detail bg-light p-3 p-md-4 mb-3">
+            <p class="mb-1">
+              <strong>{{ address.recipientName }}</strong>
+              @if (address.isDefault) {
+                <!--
+                  A BADGE, NOT A CONTROL. There is no demote: the server ignores
+                  isDefault:false on the current default, so a toggle here would
+                  report success and change nothing.
+                -->
+                <span class="badge badge-success ml-2">Default</span>
+              }
+            </p>
+            <p class="mb-2">
+              <small class="text-muted">
+                {{ address.phone }}
+                <br />
+                {{ address.line1 }}, {{ address.wardName }}, {{ address.provinceName }},
+                {{ address.countryName }}
+              </small>
+            </p>
+
+            @if (!address.isDefault) {
+              <button
+                type="button"
+                class="btn btn-primary btn-sm mr-2"
+                [disabled]="addressBusyId() === address.id"
+                (click)="makeDefault(address)"
+              >
+                Make default
+              </button>
+            }
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm mr-2"
+              [disabled]="addressBusyId() === address.id"
+              (click)="startEditAddress(address)"
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              class="btn btn-link btn-sm text-danger"
+              [disabled]="addressBusyId() === address.id"
+              (click)="removeAddress(address)"
+            >
+              Delete
+            </button>
+          </div>
+        }
+
+        @if (addressFormFor() === null) {
+          <button type="button" class="btn btn-primary py-3 px-4" (click)="startNewAddress()">
+            Add an address
+          </button>
+        } @else {
+          <form [formGroup]="addressForm" (ngSubmit)="saveAddress()" class="billing-form mt-3">
+            <h4 class="mb-3">
+              {{ editingAddress() === null ? 'New address' : 'Edit address' }}
+            </h4>
+
+            <div class="form-group">
+              <label for="recipientName">Recipient name</label>
+              <input
+                id="recipientName"
+                type="text"
+                class="form-control"
+                formControlName="recipientName"
+              />
+              @if (addressMessage('recipientName', 'Recipient name'); as message) {
+                <small class="text-danger">{{ message }}</small>
+              }
+            </div>
+
+            <div class="form-group">
+              <label for="addressPhone">Phone</label>
+              <input id="addressPhone" type="tel" class="form-control" formControlName="phone" />
+              @if (addressMessage('phone', 'Phone'); as message) {
+                <small class="text-danger">{{ message }}</small>
+              }
+            </div>
+
+            <div class="form-group">
+              <label for="line1">Street address</label>
+              <input id="line1" type="text" class="form-control" formControlName="line1" />
+              @if (addressMessage('line1', 'Street address'); as message) {
+                <small class="text-danger">{{ message }}</small>
+              }
+            </div>
+
+            <!--
+              THREE TIERS, NOT FOUR. Vietnam's 2025 reform abolished the
+              district level and address-service's V2 dropped the table, so
+              there is no endpoint for a fourth dropdown.
+            -->
+            <div class="form-group">
+              <label for="countryCode">Country</label>
+              <select
+                id="countryCode"
+                class="form-control"
+                formControlName="countryCode"
+                (change)="onCountry($any($event.target).value)"
+              >
+                <option value="">Choose…</option>
+                @for (country of countries(); track country.code) {
+                  <option
+                    [value]="country.code"
+                    [selected]="addressForm.controls.countryCode.value === country.code"
+                  >
+                    {{ country.name }}
+                  </option>
+                }
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="provinceCode">Province or city</label>
+              <select
+                id="provinceCode"
+                class="form-control"
+                formControlName="provinceCode"
+                [disabled]="provinces().length === 0"
+                (change)="onProvince($any($event.target).value)"
+              >
+                <option value="">Choose…</option>
+                @for (province of provinces(); track province.code) {
+                  <option
+                    [value]="province.code"
+                    [selected]="addressForm.controls.provinceCode.value === province.code"
+                  >
+                    {{ province.name }}
+                  </option>
+                }
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="wardCode">Ward</label>
+              <select
+                id="wardCode"
+                class="form-control"
+                formControlName="wardCode"
+                [disabled]="wards().length === 0"
+              >
+                <option value="">Choose…</option>
+                @for (ward of wards(); track ward.code) {
+                  <option
+                    [value]="ward.code"
+                    [selected]="addressForm.controls.wardCode.value === ward.code"
+                  >
+                    {{ ward.name }}
+                  </option>
+                }
+              </select>
+              @if (addressMessage('wardCode', 'Ward'); as message) {
+                <small class="text-danger">{{ message }}</small>
+              }
+            </div>
+
+            <div class="form-group">
+              <button type="submit" class="btn btn-primary py-3 px-4" [disabled]="savingAddress()">
+                {{ savingAddress() ? 'Saving…' : 'Save address' }}
+              </button>
+              <button type="button" class="btn btn-link" (click)="closeAddressForm()">
+                Cancel
+              </button>
+            </div>
+          </form>
+        }
+
+        <p class="mt-4 mb-0">
+          <a routerLink="/orders" class="btn btn-link">My orders</a>
+        </p>
+      </div>
+    </div>
+  </div>
+</section>

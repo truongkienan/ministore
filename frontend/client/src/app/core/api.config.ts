@@ -109,6 +109,23 @@ export const ADDRESS = {
   wards: (provinceCode: string) =>
     `${API_BASE_URL}/api/v1/addresses/provinces/${encodeURIComponent(provinceCode)}/wards`,
   myAddresses: `${API_BASE_URL}/api/v1/customers/me/addresses`,
+  /** Edit and delete take the id in the path; there is no set-default route. */
+  myAddress: (addressId: string) =>
+    `${API_BASE_URL}/api/v1/customers/me/addresses/${encodeURIComponent(addressId)}`,
+} as const;
+
+/**
+ * The customer's own profile — TASK-131.
+ *
+ * `/me` AND NOTHING ELSE. `CustomerProfileController` also exposes
+ * `/api/v1/customers/{customerId}`, which authorizes by OWNERSHIP against the
+ * caller's own id and answers **403 `ACCESS_DENIED`** for anyone else's —
+ * probed. So the id-bearing form can only ever return what `/me` returns, and
+ * offering it here would be a second, forgeable way to say whose profile this
+ * is. The client never builds that URL.
+ */
+export const PROFILE = {
+  me: `${API_BASE_URL}/api/v1/customers/me`,
 } as const;
 
 /**

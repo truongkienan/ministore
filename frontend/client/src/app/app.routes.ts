@@ -157,7 +157,7 @@ export const routes: Routes = [
       },
       {
         path: 'account',
-        loadComponent: placeholder,
+        loadComponent: () => import('./pages/account-page').then((m) => m.AccountPage),
         title: 'My account — Vegefoods',
         data: { title: 'My account', plannedIn: 'TASK-131' },
       },
