@@ -139,7 +139,15 @@ phases arrive (TASK-016).
   THE SAME 403 `ORDER_NOT_OWNED`** — probed — so an order page cannot tell them apart and
   must not imply which, and **an unknown `?status=` is a 400 that names neither the
   parameter nor the values**, so the filter is dropped rather than forwarded. **TASK-131 is
-  the next buildable task.** **TASK-129 IS STILL
+  done as well (v11.40)**: the account page, `profile.service.ts`, and update/delete/promote
+  on `address.service.ts`. **THERE IS NO SET-DEFAULT ENDPOINT** — it is `isDefault: true` on
+  the full PUT — **and promotion is ONE-WAY**, because `isDefault: false` on the current
+  default is deliberately ignored, so a toggle would change nothing. **THE PROFILE ROW
+  ARRIVES BY KAFKA ~1–2s AFTER REGISTRATION (TASK-081), and in that window `POST
+  /me/addresses` 404s too** while `GET /me/addresses` answers `200 []` — the one RETRYABLE
+  404 in this client, named `ProfileService.isNotReady` so no page reads it as "you have no
+  account". **Deleting the default PROMOTES another and a second DELETE is a 404**, so both
+  paths re-read. **TASK-133 is the next buildable task**, and it is the last one in Phase 12. **TASK-129 IS STILL
   THE WALL AND IS NO LONGER THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
   exactly as Phase 10 stalled at TASK-104. **v11.38 RECORDS THE DECISION TO STEP PAST
   IT**: TASK-130, TASK-131 and TASK-133 are built without their declared links to 129 and
@@ -251,7 +259,11 @@ phases arrive (TASK-016).
 - **`[value]` ON A `<select>` WHOSE OPTIONS COME FROM `@for` IS APPLIED BEFORE THEY EXIST
   — third occurrence (v11.34, also v11.19).** The browser keeps the first option while
   the component holds the right value. Use `[selected]` on the option, and assert the
-  RENDERED value rather than the computed.
+  RENDERED value rather than the computed. **v11.40 NARROWS THIS: it is a `[value]`
+  problem, not a `<select>` problem.** A select driven by `formControlName` fixes itself
+  — Angular's `SelectControlValueAccessor` re-applies the control's value as each option
+  registers — so `[selected]` there is belt-and-braces and two break probes that removed
+  it failed nothing. Still assert the RENDERED value either way.
 - **THE SHOP'S `sort` PARAMETER MUST BE OMITTED, NEVER DEFAULTED (v11.33).**
   `ShopService.browse` picks contextually — `name` when browsing, **`relevance` when
   searching** — and its own comment says it cannot default in the controller because it
@@ -507,7 +519,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.39. Read the recent entries before starting a task — several record
+- Change Log is at v11.40. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

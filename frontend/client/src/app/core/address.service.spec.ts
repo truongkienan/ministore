@@ -180,6 +180,114 @@ describe('AddressService', () => {
   });
 
   /** The gateway, never address-service's 8093 or customer-service's 8096. */
+  /* ====================== TASK-131 ====================== */
+  describe('update, delete and promote — TASK-131', () => {
+    const ID = '01a20c24-9b81-7a00-9ee1-885e1089ce65';
+
+    /** As the live server returns it: codes are canonical padded STRINGS. */
+    const SAVED = {
+      id: ID,
+      recipientName: 'Alpha Recipient',
+      phone: '0900000001',
+      line1: '1 Alpha Street',
+      wardCode: '900101',
+      wardName: 'DEV Ward Alpha (Ha Noi)',
+      provinceCode: '01',
+      provinceName: 'Ha Noi',
+      countryCode: 'VN',
+      countryName: 'Vietnam',
+      isDefault: true,
+      createdAt: '2026-11-24T06:00:55.427645900Z',
+      updatedAt: '2026-11-24T06:00:55.427645900Z',
+    };
+
+    const BODY = {
+      recipientName: 'Alpha Recipient',
+      phone: '0900000001',
+      line1: '1 Alpha Street',
+      wardCode: 900101,
+      provinceCode: 1,
+      countryCode: 'VN',
+      isDefault: false,
+    };
+
+    it('PUTs an update to the id-bearing path', () => {
+      service.update(ID, BODY).subscribe();
+
+      const request = http.expectOne(ADDRESS.myAddress(ID));
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.url).toBe(`${ADDRESS.myAddresses}/${ID}`);
+      request.flush(SAVED);
+    });
+
+    it('DELETEs by id', () => {
+      service.remove(ID).subscribe();
+
+      const request = http.expectOne(ADDRESS.myAddress(ID));
+      expect(request.request.method).toBe('DELETE');
+      request.flush(null);
+    });
+
+    it('encodes an id rather than pasting it into the path', () => {
+      service.remove('a/../b').subscribe();
+
+      const request = http.expectOne(ADDRESS.myAddress('a/../b'));
+      expect(request.request.url).toContain('a%2F..%2Fb');
+      expect(request.request.url).not.toContain('/a/../b');
+      request.flush(null);
+    });
+
+    /**
+     * THERE IS NO SET-DEFAULT ENDPOINT, so promoting is a full PUT with the
+     * flag set — which is why makeDefault takes the whole address.
+     */
+    it('promotes by PUTting the WHOLE address back with isDefault true', () => {
+      service.makeDefault({ ...SAVED, isDefault: false }).subscribe();
+
+      const request = http.expectOne(ADDRESS.myAddress(ID));
+      expect(request.request.method).toBe('PUT');
+      const body = request.request.body as Record<string, unknown>;
+      expect(body['isDefault']).toBe(true);
+      /* A faithful replace: every required field goes, or it is a 400. */
+      expect(Object.keys(body).sort()).toEqual([
+        'countryCode',
+        'isDefault',
+        'line1',
+        'phone',
+        'provinceCode',
+        'recipientName',
+        'wardCode',
+      ]);
+      request.flush(SAVED);
+    });
+
+    /**
+     * THE CODE TYPES CROSS OVER HERE AND NOWHERE ELSE. `AddressResponse` hands
+     * back zero-padded STRINGS ("01") while `AddressRequest` declares them
+     * Integer, so promoting an address means converting what was just read.
+     * Asserted on the TYPE, because both read as 1 once Jackson has coerced
+     * them and a string would pass a value comparison (v11.37).
+     */
+    it('PARSES the padded codes it was given back into numbers', () => {
+      service.makeDefault(SAVED).subscribe();
+
+      const body = http.expectOne(ADDRESS.myAddress(ID)).request.body as Record<string, unknown>;
+      expect(typeof body['provinceCode']).toBe('number');
+      expect(typeof body['wardCode']).toBe('number');
+      expect(body['provinceCode']).toBe(1);
+      expect(body['wardCode']).toBe(900101);
+      /* Not "01": that only works because Jackson coerces it. */
+      expect(body['provinceCode']).not.toBe('01');
+    });
+
+    it('leaves the country code a string — it is a 2-character ISO code', () => {
+      service.makeDefault(SAVED).subscribe();
+
+      const body = http.expectOne(ADDRESS.myAddress(ID)).request.body as Record<string, unknown>;
+      expect(body['countryCode']).toBe('VN');
+    });
+  });
+
   it('addresses the gateway rather than a service port', () => {
     for (const url of [ADDRESS.countries, ADDRESS.provinces('VN'), ADDRESS.wards('01'), ADDRESS.myAddresses]) {
       expect(url).not.toContain('8093');
