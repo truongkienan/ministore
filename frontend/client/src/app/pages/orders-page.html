@@ -1,0 +1,147 @@
+<!--
+  Order history — TASK-130.
+
+  The template has no order-history page at all, so this is assembled from the
+  vocabulary the cart and wishlist use: the `.cart-list` table, `.ftco-section`
+  and the `.block-27` pager, all of which TASK-126 and TASK-127 already proved
+  against real data.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <h1 class="mb-0 bread">My orders</h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section ftco-cart">
+  <div class="container">
+    <!--
+      The filter strip, in lifecycle order rather than the enum's, so it reads
+      the way an order progresses. "All" OMITS the parameter rather than
+      blanking it: the server reads absence as no filter, where `status=` is an
+      empty enum value — the same rule the shop's `sort` needed (v11.33).
+    -->
+    <div class="row justify-content-center">
+      <div class="col-md-12 mb-4 text-center">
+        <ul class="product-category">
+          <li>
+            <a
+              href="#"
+              [class.active]="activeStatus() === null"
+              (click)="$event.preventDefault(); filterBy(null)"
+            >All</a>
+          </li>
+          @for (option of statuses; track option) {
+            <li>
+              <a
+                href="#"
+                [class.active]="activeStatus() === option"
+                (click)="$event.preventDefault(); filterBy(option)"
+              >{{ option }}</a>
+            </li>
+          }
+        </ul>
+      </div>
+    </div>
+
+    @if (orders.isLoading()) {
+      <div class="row justify-content-center">
+        <div class="col-md-6 text-center py-5" role="status">
+          <p class="mb-0">Loading your orders…</p>
+        </div>
+      </div>
+    } @else if (errorMessage() !== null) {
+      <div class="row justify-content-center">
+        <div class="col-md-8">
+          <div class="alert alert-danger" role="alert">{{ errorMessage() }}</div>
+        </div>
+      </div>
+    } @else if (isEmpty()) {
+      <!--
+        Worded for both causes. A status with no matches is a 200 with
+        totalElements 0 (probed), so this state cannot tell "no orders at all"
+        from "none in this status" — and says which it is asking about rather
+        than guessing.
+      -->
+      <div class="row justify-content-center">
+        <div class="col-md-8 text-center py-5">
+          <h3 class="mb-3">No orders to show</h3>
+          @if (activeStatus() !== null) {
+            <p class="mb-0">
+              Nothing is {{ activeStatus() }}.
+              <a href="#" (click)="$event.preventDefault(); filterBy(null)">Show all orders</a>.
+            </p>
+          } @else {
+            <p class="mb-0">
+              <a routerLink="/shop" class="btn btn-primary py-3 px-4">Start shopping</a>
+            </p>
+          }
+        </div>
+      </div>
+    } @else {
+      <div class="row">
+        <div class="col-md-12 ftco-animate">
+          <div class="cart-list">
+            <table class="table">
+              <thead class="thead-primary">
+                <tr class="text-center">
+                  <th>Order</th>
+                  <th>Placed</th>
+                  <th>Status</th>
+                  <th>Payment</th>
+                  <th>Total</th>
+                  <th>&nbsp;</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of rows(); track row.id) {
+                  <tr class="text-center">
+                    <td class="product-name">
+                      <!--
+                        The NUMBER is what a customer quotes to support; the id
+                        is only what sits in a URL. The server makes the same
+                        point in OrderTrackingResponse.
+                      -->
+                      <h3><a [routerLink]="['/orders', row.id]">{{ row.orderNumber }}</a></h3>
+                    </td>
+                    <td>{{ placedOn(row) }}</td>
+                    <td>{{ row.status }}</td>
+                    <td>{{ row.paymentMethod === 'COD' ? 'Cash on delivery' : row.paymentMethod }}</td>
+                    <td class="total">{{ money(row) }}</td>
+                    <td>
+                      <a [routerLink]="['/orders', row.id]" class="btn btn-primary">Track</a>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="row mt-5">
+        <div class="col text-center">
+          <p class="text-muted">
+            <!--
+              NO ITEM COUNT PER ROW. OrderSummaryResponse carries no lines and
+              no count on purpose — lines cannot be paginated in the database,
+              and an honest count would be a second grouped query. So the page
+              reports how many ORDERS there are, which it does know.
+            -->
+            {{ total() }} {{ total() === 1 ? 'order' : 'orders' }}
+          </p>
+          <app-pagination
+            [page]="pager().page"
+            [totalPages]="pager().totalPages"
+            [first]="pager().first"
+            [last]="pager().last"
+            (pageChange)="goToPage($event)"
+          />
+        </div>
+      </div>
+    }
+  </div>
+</section>

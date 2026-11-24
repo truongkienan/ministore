@@ -145,13 +145,13 @@ export const routes: Routes = [
        */
       {
         path: 'orders',
-        loadComponent: placeholder,
+        loadComponent: () => import('./pages/orders-page').then((m) => m.OrdersPage),
         title: 'My orders — Vegefoods',
         data: { title: 'My orders', plannedIn: 'TASK-130' },
       },
       {
         path: 'orders/:id',
-        loadComponent: placeholder,
+        loadComponent: () => import('./pages/order-detail-page').then((m) => m.OrderDetailPage),
         title: 'Order — Vegefoods',
         data: { title: 'Order detail', plannedIn: 'TASK-130' },
       },

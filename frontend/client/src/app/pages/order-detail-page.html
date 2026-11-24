@@ -1,0 +1,198 @@
+<!--
+  One order and its timeline — TASK-130.
+
+  The template has no order page, so this uses the vocabulary the cart and
+  checkout established: `.cart-list` for the lines, `.cart-detail` for the
+  summary, `.ftco-section` around both.
+-->
+<div class="hero-wrap hero-bread" style="background-image: url('images/bg_1.jpg');">
+  <div class="container">
+    <div class="row no-gutters slider-text align-items-center justify-content-center">
+      <div class="col-md-9 text-center">
+        <!--
+          hasValue(), not value()?. — reading an errored resource THROWS, and
+          this band renders in the error branches too (v11.34).
+        -->
+        <h1 class="mb-0 bread">
+          {{ order.hasValue() ? order.value().orderNumber : 'Order' }}
+        </h1>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section class="ftco-section ftco-cart">
+  <div class="container">
+    @if (loading()) {
+      <div class="row justify-content-center">
+        <div class="col-md-6 text-center py-5" role="status">
+          <p class="mb-0">Loading your order…</p>
+        </div>
+      </div>
+    } @else if (notYours()) {
+      <!--
+        A 403 ORDER_NOT_OWNED answers BOTH "not yours" and "no such order" —
+        both probed, and indistinguishable. So the wording claims neither: it
+        is the same refusal-to-confirm that address-service reaches with a 404.
+      -->
+      <div class="row justify-content-center">
+        <div class="col-md-8 text-center py-5">
+          <h3 class="mb-3">That order isn’t on your account</h3>
+          <p class="mb-0">
+            <a routerLink="/orders" class="btn btn-primary py-3 px-4">My orders</a>
+          </p>
+        </div>
+      </div>
+    } @else if (errorMessage() !== null) {
+      <div class="row justify-content-center">
+        <div class="col-md-8">
+          <div class="alert alert-danger" role="alert">{{ errorMessage() }}</div>
+        </div>
+      </div>
+    } @else if (detail(); as placed) {
+      <div class="row">
+        <div class="col-xl-7 ftco-animate">
+          <h3 class="billing-heading mb-4">Tracking</h3>
+
+          <!--
+            THE CURRENT STATUS COMES FROM THE PAYLOAD'S OWN FIELD, not from the
+            last timeline entry. The server carries it separately on purpose:
+            a client should not have to read the end of a list to answer
+            "where is my order", and an empty timeline would give nothing.
+          -->
+          @if (currentStatus() !== null) {
+            <p class="mb-4">
+              <strong>{{ currentStatus() }}</strong>
+            </p>
+          }
+
+          @if (timeline().length === 0) {
+            <p class="text-muted">No tracking events yet.</p>
+          } @else {
+            <ul class="list-unstyled">
+              @for (event of timeline(); track event.occurredAt) {
+                <li class="mb-3">
+                  <strong>{{ event.toStatus }}</strong>
+                  <!--
+                    The FIRST entry has no predecessor — `fromStatus` is null —
+                    so it reads as a beginning rather than a transition from an
+                    invented state.
+                  -->
+                  @if (!isFirst(event)) {
+                    <small class="text-muted"> from {{ event.fromStatus }}</small>
+                  }
+                  <br />
+                  <small class="text-muted">
+                    {{ at(event.occurredAt) }} · {{ actor(event) }}
+                  </small>
+                  <!--
+                    `reason` IS THE STORED VALUE and is shown as given. The
+                    server records the consequence: it is "the only explanation
+                    a customer gets for a cancellation", so whatever an
+                    internal user typed reaches the customer. Rewording it here
+                    would either lose the explanation or invent one.
+                  -->
+                  @if (event.reason !== null && event.reason !== '') {
+                    <br />
+                    <small>{{ event.reason }}</small>
+                  }
+                </li>
+              }
+            </ul>
+          }
+
+          <h3 class="billing-heading mb-4 mt-5">Items</h3>
+          <div class="cart-list">
+            <table class="table">
+              <thead class="thead-primary">
+                <tr class="text-center">
+                  <th>Product</th>
+                  <th>Price</th>
+                  <th>Quantity</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (line of placed.lines; track line.variantId) {
+                  <tr class="text-center">
+                    <td class="product-name">
+                      {{ line.productName }}
+                      <br />
+                      <small class="text-muted">
+                        {{ line.variantName }} · per {{ line.unitCode }}
+                      </small>
+                    </td>
+                    <td class="price">{{ money(line.unitPrice, placed.currency) }}</td>
+                    <td>{{ line.quantity }}</td>
+                    <td class="total">{{ money(line.lineTotal, placed.currency) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="col-xl-5">
+          <div class="row mt-5 pt-3">
+            <div class="col-md-12 d-flex mb-5">
+              <div class="cart-detail bg-light p-3 p-md-4">
+                <h3 class="billing-heading mb-4">Summary</h3>
+
+                <p class="d-flex">
+                  <span>Placed</span>
+                  <span>{{ at(placed.placedAt) }}</span>
+                </p>
+                <p class="d-flex">
+                  <span>Payment</span>
+                  <span>
+                    {{ placed.paymentMethod === 'COD' ? 'Cash on delivery' : placed.paymentMethod }}
+                  </span>
+                </p>
+                <hr />
+                <p class="d-flex">
+                  <span>Subtotal</span>
+                  <span>{{ money(placed.subtotalAmount, placed.currency) }}</span>
+                </p>
+                <p class="d-flex">
+                  <span>Delivery</span>
+                  <span>{{ money(placed.shippingAmount, placed.currency) }}</span>
+                </p>
+                <p class="d-flex">
+                  <span>Discount</span>
+                  <span>{{ money(placed.discountAmount, placed.currency) }}</span>
+                </p>
+                <hr />
+                <p class="d-flex total-price">
+                  <span>Total</span>
+                  <span><strong>{{ money(placed.totalAmount, placed.currency) }}</strong></span>
+                </p>
+              </div>
+            </div>
+
+            <div class="col-md-12">
+              <div class="cart-detail p-3 p-md-4">
+                <h3 class="billing-heading mb-4">Delivering to</h3>
+                <p class="mb-0">
+                  {{ placed.shippingAddress.recipientName }}
+                  <br />
+                  <small class="text-muted">
+                    {{ placed.shippingAddress.phone }}
+                    <br />
+                    {{ placed.shippingAddress.line1 }},
+                    {{ placed.shippingAddress.wardName }},
+                    {{ placed.shippingAddress.provinceName }},
+                    {{ placed.shippingAddress.countryName }}
+                  </small>
+                </p>
+              </div>
+            </div>
+
+            <div class="col-md-12 mt-4">
+              <a routerLink="/orders" class="btn btn-link">Back to my orders</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+</section>

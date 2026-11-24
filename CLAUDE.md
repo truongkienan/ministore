@@ -133,8 +133,14 @@ phases arrive (TASK-016).
   TASK-117–133 and sits BEFORE Phase 13 in the plan, so finishing the dashboard did not
   advance to Phase 14. TASK-117 through TASK-128 are done (v11.26–v11.37) — the app, the
   theme, the layout shell, fourteen routes, the HTTP layer, the authentication pages, the
-  shop, the product page, the cart, the wishlist and checkout all exist. **TASK-129 IS
-  THE WALL AND IT IS NOW THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
+  shop, the product page, the cart, the wishlist and checkout all exist. **TASK-130 is done
+  too (v11.39)**: order history and the tracking timeline, built past TASK-129 per v11.38,
+  so `/orders` and `/orders/:id` are real pages. **A FOREIGN ORDER AND A NONEXISTENT ONE ARE
+  THE SAME 403 `ORDER_NOT_OWNED`** — probed — so an order page cannot tell them apart and
+  must not imply which, and **an unknown `?status=` is a 400 that names neither the
+  parameter nor the values**, so the filter is dropped rather than forwarded. **TASK-131 is
+  the next buildable task.** **TASK-129 IS STILL
+  THE WALL AND IS NO LONGER THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
   exactly as Phase 10 stalled at TASK-104. **v11.38 RECORDS THE DECISION TO STEP PAST
   IT**: TASK-130, TASK-131 and TASK-133 are built without their declared links to 129 and
   132, because those links are ORDERING rather than need — TASK-094, TASK-095, TASK-080
@@ -501,7 +507,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.38. Read the recent entries before starting a task — several record
+- Change Log is at v11.39. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
