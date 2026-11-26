@@ -5,7 +5,7 @@
 | Version | v1.6 |
 | Created | 2026-09-19 |
 | Updated | 2026-10-28 |
-| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens`; TASK-003 adds `product_reviews`; TASK-197 adds `service_clients`; TASK-090 adds `order_number_sequence` — 38 tables across eleven services, counted from the ownership map |
+| Covers | TASK-005 — ownership map; TASK-006 complete; TASK-007 adds `internal_refresh_tokens`; TASK-003 adds `product_reviews`; TASK-197 adds `service_clients`; TASK-090 adds `order_number_sequence`; TASK-111 confirms the notification engine and rewrites its justification — 38 tables across eleven services, counted from the ownership map |
 
 ## Ownership
 
@@ -69,8 +69,40 @@ constraint, validated by calling the owning service on write.
   system and are disposable — Redis TTL fits exactly. Wishlists are long-lived and must never
   expire. `cart-service` therefore runs two connection pools; this is deliberate, because the
   two datasets have opposite durability requirements.
-- **Notifications: MongoDB.** Payload shape varies per notification type, volume is high,
-  and nothing joins against it.
+- **Notifications: MongoDB** (TASK-111, confirming the engine TASK-005's ownership map
+  recorded). The honest reason is not the data, and saying so matters because the two
+  reasons first written here do not discriminate: "payload shape varies per type" and
+  "nothing joins against it" are both satisfied by PostgreSQL with JSONB, which is exactly
+  what Q-005 chose for catalog's variant attributes. On fit alone this workload is modest —
+  one collection, no relations, one read pattern (by recipient, newest first, paginated),
+  and seven known event types from TASK-113 whose payloads are all order and payment
+  fields. PostgreSQL would serve it well.
+
+  It is MongoDB because the alternative is MongoDB appearing nowhere. Q-005's resolution
+  chose PostgreSQL for catalog *partly on the basis* that this "still exercises MongoDB
+  elsewhere (notifications, and optionally reviews)"; reviews then went to catalog-service
+  by TASK-003, leaving this the only remaining candidate. The engine is in the declared
+  tech stack, `ministore-mongo` and `MONGO_APP_DB=ministore_notification` have been
+  provisioned since Phase 2, and of the eleven services this is the one whose data makes
+  the choice reasonable rather than forced — append-mostly, per-recipient, no transaction
+  spanning another aggregate. Choosing PostgreSQL here would retire a stack commitment by
+  side effect and orphan a provisioned database.
+
+  Accepted cost, and it is not nominal. This is the project's FIRST and only MongoDB
+  consumer, so TASK-112 brings a driver, `testcontainers-mongodb`, and a document section
+  in a file whose conventions are PostgreSQL-shaped throughout. There is no Flyway, so
+  index creation moves from a versioned migration to application startup — a different
+  operational story from the other ten services, and one with no migration history to read.
+  Q-008 gains a stateful component to answer for. And TASK-113's "exactly one notification
+  even if the event is redelivered" needs a SECOND idempotency idiom: every existing guard
+  in this system is a PostgreSQL unique or partial index inside a transaction —
+  `inventory_transactions`, the outbox, order idempotency keys — so this one becomes a
+  unique index plus a duplicate-key catch, equally sound and not the same pattern.
+
+  Reversal trigger: notifications needing to be read in the same transaction as the
+  business change that caused them, or any query that joins them to orders or customers.
+  Either means the aggregate boundary was drawn wrong, and the remedy is a PostgreSQL
+  table with a JSONB payload rather than a second store.
 
 ## `outbox_events` is per service, not shared
 

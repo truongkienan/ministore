@@ -153,10 +153,10 @@ phases arrive (TASK-016).
   either), the icon CSS is trimmed to its 19 used glyphs, and the budget finally gates.
   TASK-129 and TASK-132 stay blocked, so the phase closes with two holes in it exactly as
   v11.38 predicted. **PHASE 11 IS NOW THE FRONTIER, and TASK-110 is done (v11.42)** — the
-  eleventh service exists on port 8100 with no datastore and no Kafka, because TASK-111 owes
-  the datastore decision a justification and TASK-113 is the first consumer. **Phase 11 has a
-  three-task runway: TASK-111 then TASK-112**, after which TASK-113 hits Q-007 by way of the
-  payment events it consumes. Phase 14's TASK-147 is blocked on the same chain (v11.26).
+  eleventh service exists on port 8100 with no datastore and no Kafka, because TASK-113 is
+  the first consumer. **TASK-111 IS DONE TOO (v11.43)** — the datastore decision confirmed as
+  MongoDB with an honest justification — so **TASK-112 is the one remaining buildable task in
+  Phase 11**, after which TASK-113 hits Q-007 by way of the payment events it consumes. Phase 14's TASK-147 is blocked on the same chain (v11.26).
   **Of the 68 tasks not done, 52 trace back to Q-007** — that one unanswered question holds
   roughly three-quarters of the remaining plan. **TASK-129 IS STILL
   THE WALL AND IS NO LONGER THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
@@ -528,6 +528,18 @@ phases arrive (TASK-016).
 - **FOURTEEN Maven modules are active and NONE is commented out (v11.42)** — the parent,
   `contracts`, `common`, and all eleven services. `notification-service` had been commented
   out since TASK-019; TASK-110 enabled it. It runs on **8100**, because 8090–8099 are full.
+- **notification-service IS THE PROJECT'S ONLY MongoDB CONSUMER, and TASK-111 confirmed
+  that deliberately (v11.43).** The engine was already in `database-design.md`'s ownership
+  map from TASK-005, but **two of its three stated reasons did not discriminate** —
+  "payload varies per type" and "nothing joins" are both satisfied by PostgreSQL + JSONB,
+  which is what Q-005 chose for catalog. The surviving reason is a STACK COMMITMENT, not a
+  data fit: Q-005 picked PostgreSQL for catalog partly because this would "still exercise
+  MongoDB elsewhere", TASK-003 gave reviews to catalog-service, and no service uses Mongo
+  today. **TASK-112 therefore brings the first Mongo driver, `testcontainers-mongodb`, and
+  NO FLYWAY** — index creation moves to application startup, unlike the other ten services.
+  **And TASK-113 inherits a SECOND idempotency idiom**: every existing guard here is a
+  PostgreSQL unique or partial index inside a transaction, so Mongo needs a unique index
+  plus a duplicate-key catch instead.
 - **`ServicePortTest` in `common` guards the port invariant (v11.42).** A port is
   hand-assigned in THREE files — the service's `application.yml` default, `start-all.sh`'s
   SERVICES array, and the parent pom's module list. Two services on one port is loud; the
@@ -566,7 +578,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.42. Read the recent entries before starting a task — several record
+- Change Log is at v11.43. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
