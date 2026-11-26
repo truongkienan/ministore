@@ -128,6 +128,36 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   expected and not a fault — it is an empty slot for a discovery implementation that, by this
   decision, will stay empty.
 
+- **The Angular client keeps shared state in services with signals — not RxJS Subjects, and
+  not NgRx** (TASK-133). The task description framed this as a choice between "plain services
+  with RxJS subjects and NgRx", recommending the former. Neither describes what was built, and
+  the third option is the one that fits: Angular 22 is signal-first, so the client has **no
+  `Subject` or `BehaviorSubject` anywhere** and signals in eleven non-spec files, with reads
+  going through `httpResource`.
+
+  **The shared state is three things**, which is why the question is smaller than it looks.
+  `SessionStore` holds the access token in a signal and the refresh token in `localStorage`;
+  `CartService` holds the cart so the header badge can show a count; `WishlistService` holds
+  the saved items. Everything else is per-page and lives in that page's own signals, because
+  nothing else needs it.
+
+  Rationale against NgRx: actions, reducers, effects and selectors for three slices is
+  ceremony without a payer, and the glitch-free derived values that selectors exist to provide
+  are what `computed` already is. Rationale against Subjects: a `BehaviorSubject` in a template
+  needs a pipe or a manual subscription, and keeping `OnPush` correct becomes the author's
+  problem — a signal is read by change detection directly.
+
+  Accepted cost, and it is real: there is no single serialisable store to inspect, rehydrate or
+  time-travel, and no middleware seam that sees every mutation. Coordination between services is
+  by direct call rather than dispatched event — `WishlistService.moveToCart` re-reads the cart
+  itself, because move-to-cart returns the wishlist — so **a new consumer of a shared value must
+  be wired explicitly, and nothing fails when it is not**. Change Log v11.36 records that exact
+  hazard: a badge that goes stale on every page but the one that was tested.
+
+  Reversal triggers: shared state growing past a handful of slices; more than two writers to one
+  slice; or needing to replay state transitions to diagnose a defect, which is the one thing a
+  store gives that signals do not.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for

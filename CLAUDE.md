@@ -147,7 +147,13 @@ phases arrive (TASK-016).
   /me/addresses` 404s too** while `GET /me/addresses` answers `200 []` — the one RETRYABLE
   404 in this client, named `ProfileService.isNotReady` so no page reads it as "you have no
   account". **Deleting the default PROMOTES another and a second DELETE is a 404**, so both
-  paths re-read. **TASK-133 is the next buildable task**, and it is the last one in Phase 12. **TASK-129 IS STILL
+  paths re-read. **TASK-133 IS DONE TOO (v11.41), SO PHASE 12 IS AS COMPLETE AS Q-007
+  ALLOWS**: the state decision is in `docs/architecture.md` (services + signals — the
+  description's two options, Subjects and NgRx, are BOTH wrong and the client has zero of
+  either), the icon CSS is trimmed to its 19 used glyphs, and the budget finally gates.
+  TASK-129 and TASK-132 stay blocked, so the phase closes with two holes in it exactly as
+  v11.38 predicted. **Phase 14 (TASK-147+) is the next frontier and TASK-147 is itself
+  blocked** on TASK-107, which chains to Q-007 — checked in v11.26. **TASK-129 IS STILL
   THE WALL AND IS NO LONGER THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
   exactly as Phase 10 stalled at TASK-104. **v11.38 RECORDS THE DECISION TO STEP PAST
   IT**: TASK-130, TASK-131 and TASK-133 are built without their declared links to 129 and
@@ -355,15 +361,33 @@ phases arrive (TASK-016).
   change. **`oi-menu` is remapped to `ion-ios-menu`** — open-iconic was 152 kB for that
   one glyph. A `@font-face` src pointing at a dropped file fails SILENTLY as a blank box,
   so every `url()` under `src/assets/css/` was checked against the copied files.
-- **The client's bundle budget is 600 kB, not the scaffold's 500 kB (v11.28), and lazy
-  loading cannot lower it** — 291 kB of the initial total is the GLOBAL stylesheet, which
-  is not route-splittable, so TASK-146's remedy does not apply here. The real lever is
-  subsetting icomoon and ionicons; TASK-133 owns client build configuration.
+- **The client's budget is now 500 kB WARNING / 600 kB ERROR, and the 600 kB is what
+  actually gates (v11.41).** It was `maximumWarning: 600kB` with `maximumError: 1MB`, so
+  **"the build passed" never proved the bundle was under 600 kB** — only the absence of a
+  budget warning does. Proved by lowering the error to 400 kB and watching the build exit 1.
+- **THE ICON-SUBSETTING LEVER IS SPENT (v11.41): initial total is 482.37 kB, styles
+  179.69 kB.** The three icon sheets were 136 kB of the old 291 kB, declaring 2335 classes
+  for **19 used**; icomoon is 1631→10, ionicons 698→9, and `flaticon` is deleted. CSS is not
+  tree-shaken and every sheet in `styles` is concatenated into one file, which is why this
+  worked where lazy loading could not. **The `.woff` files are NOT in the initial total** —
+  separate downloads — so subsetting fonts would not move the number and was declined.
+- **A SPEC CANNOT READ A STYLESHEET HERE: a `.css` import yields an EMPTY STRING under
+  Angular's test builder (v11.41, probed with both `?raw` and `?inline`)**, while the same
+  `import.meta.glob` over `.html` and `.ts` returns full text. So `icon-css.spec.ts` owns
+  USAGE and the trim script owns the stylesheets. Had this gone unprobed, an "every class is
+  declared" assertion would have passed for every possible input.
+- **THE CLIENT HAS NO HOME PAGE AND NO TASK BUILDS ONE (v11.41).** `/` serves TASK-121's
+  placeholder, its `plannedIn: 'TASK-124'` names the task that built the SHOP page, and
+  nothing in Phase 12 owns a landing page. A third instance of the TASK-204/205 shape, and
+  unlike `about`/`contact` (v11.26) it was unrecorded. A backlog candidate.
 - **`ng analytics` IS GLOBALLY ENABLED on this machine**, which is why TASK-146 found a
   UUID written into the dashboard's `angular.json` and reverted it. TASK-118 passed
   `NG_CLI_ANALYTICS=false` for its one `ng new`, so the client's `angular.json` is clean —
   but **the global setting is unchanged, so any future `ng` command can write one again**
-  (v11.27). Scaffolds also want `--ai-config none --defaults` to avoid the CLI's
+  (v11.27) — **and one did, into the CLIENT, during TASK-133.** `"analytics": false` in
+  `frontend/client/angular.json` now prevents it, proved by building and testing afterwards;
+  that is a permanent fix where TASK-146's was a removal. **The dashboard has the same
+  one-line fix sitting uncommitted** (v11.41). Scaffolds also want `--ai-config none --defaults` to avoid the CLI's
   interactive prompts.
 - **TASK-147 IS BLOCKED, so Phase 14 cannot start.** Its dependency TASK-107 ("Publish
   payment events") chains behind TASK-104, which Q-007 gates. Checked in v11.26.
@@ -519,7 +543,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.40. Read the recent entries before starting a task — several record
+- Change Log is at v11.41. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
