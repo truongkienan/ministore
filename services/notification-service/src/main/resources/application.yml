@@ -1,0 +1,55 @@
+# notification-service — TASK-110.
+#
+# 8100, because 8090-8099 are all taken. Ten services occupy that block and
+# nothing reserved a port for this one, so this is the first free number above
+# it. The default is inline so the service runs with no .env entry at all —
+# which it can, because it has no datastore and no broker to reach yet.
+server:
+  port: ${NOTIFICATION_PORT:8100}
+
+spring:
+  application:
+    name: notification-service
+
+  # NO datasource, NO flyway, NO kafka, and all three absences are deliberate.
+  #
+  # The datastore is TASK-111's decision — MongoDB or PostgreSQL, with reasoning
+  # owed to database-design.md — and TASK-112 defines the model. Writing a
+  # datasource block here would answer that question by accident, which matters
+  # because the infrastructure has already leaned one way:
+  # infra/.env.example has carried MONGO_APP_DB=ministore_notification since
+  # Phase 2 and `ministore-mongo` is already running.
+  #
+  # Kafka arrives with TASK-113, the first consumer. The block is not written
+  # ahead of it for a specific reason: KafkaTestIsolationTest in `common`
+  # requires any service whose main yml declares `spring.kafka` to pin its test
+  # broker, so an empty kafka block here would create a test obligation for a
+  # consumer that does not exist. v11.2 records why that rule exists —
+  # customer-auth-service's tests published five real events into the
+  # development broker.
+  #
+  # AND THE INDENTATION OF THAT BLOCK WILL MATTER WHEN IT COMES: it belongs
+  # under `spring:`, not `management:`. catalog-service had it nested wrong for
+  # three phases, where `management.kafka.*` bound to nothing at all and the
+  # producer silently used client defaults (v11.1).
+
+  # 404 rather than a static-resource lookup for an unmapped path, so a wrong
+  # URL is an error this service reports instead of a blank 200. Every other
+  # service carries the same pair.
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+# health,info ONLY — the project-wide default from TASK-034, which standardized
+# actuator across every service template. This is the one thing the task's
+# expected result turns on, and SecurityConfig leaves /actuator/** open for it.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always

@@ -152,8 +152,13 @@ phases arrive (TASK-016).
   description's two options, Subjects and NgRx, are BOTH wrong and the client has zero of
   either), the icon CSS is trimmed to its 19 used glyphs, and the budget finally gates.
   TASK-129 and TASK-132 stay blocked, so the phase closes with two holes in it exactly as
-  v11.38 predicted. **Phase 14 (TASK-147+) is the next frontier and TASK-147 is itself
-  blocked** on TASK-107, which chains to Q-007 — checked in v11.26. **TASK-129 IS STILL
+  v11.38 predicted. **PHASE 11 IS NOW THE FRONTIER, and TASK-110 is done (v11.42)** — the
+  eleventh service exists on port 8100 with no datastore and no Kafka, because TASK-111 owes
+  the datastore decision a justification and TASK-113 is the first consumer. **Phase 11 has a
+  three-task runway: TASK-111 then TASK-112**, after which TASK-113 hits Q-007 by way of the
+  payment events it consumes. Phase 14's TASK-147 is blocked on the same chain (v11.26).
+  **Of the 68 tasks not done, 52 trace back to Q-007** — that one unanswered question holds
+  roughly three-quarters of the remaining plan. **TASK-129 IS STILL
   THE WALL AND IS NO LONGER THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
   exactly as Phase 10 stalled at TASK-104. **v11.38 RECORDS THE DECISION TO STEP PAST
   IT**: TASK-130, TASK-131 and TASK-133 are built without their declared links to 129 and
@@ -515,14 +520,32 @@ phases arrive (TASK-016).
   CSVs. **A development fixture stands in for it at
   `infra/postgres/dev-seed/01-address-hierarchy-dev.sql`, and its four ward codes are
   INVENTED** — see Change Log v9.6. Do not treat those codes as real reference data.
-- Ten services run locally: `api-gateway` (8090), `customer-auth-service` (8091),
+- Eleven services run locally: `notification-service` (8100) joined them in TASK-110.
+  `api-gateway` (8090), `customer-auth-service` (8091),
   `internal-identity-service` (8092), `address-service` (8093), `catalog-service` (8094,
   gRPC 9094), `inventory-service` (8095, gRPC 9095), `customer-service` (8096),
   `cart-service` (8097), `order-service` (8098), `payment-service` (8099).
-- Thirteen Maven modules are active: the parent, `contracts`, `common`, and the ten services.
-  Only `notification-service` is still commented out in the parent pom.
-- 585 automated tests run against real PostgreSQL, Redis and Kafka via Testcontainers, and in
-  CI on every push and pull request (`.github/workflows/build.yml`).
+- **FOURTEEN Maven modules are active and NONE is commented out (v11.42)** — the parent,
+  `contracts`, `common`, and all eleven services. `notification-service` had been commented
+  out since TASK-019; TASK-110 enabled it. It runs on **8100**, because 8090–8099 are full.
+- **`ServicePortTest` in `common` guards the port invariant (v11.42).** A port is
+  hand-assigned in THREE files — the service's `application.yml` default, `start-all.sh`'s
+  SERVICES array, and the parent pom's module list. Two services on one port is loud; the
+  files DISAGREEING is quiet, and a yaml defaulting elsewhere means the launcher calls a
+  healthy service dead. Its own first version covered two of the three files and a break
+  probe found the third.
+- **A CHAIN WITH NO AUTHENTICATION MECHANISM ANSWERS 403, NOT 401 (v11.42, probed).** A 401
+  is a CHALLENGE issued by an `AuthenticationEntryPoint`, which a mechanism contributes —
+  `oauth2ResourceServer`, `httpBasic`, `formLogin`. With none configured Spring Security
+  falls back to `Http403ForbiddenEntryPoint`. So a skeleton's refusal is 403 with a
+  zero-byte body, and it FLIPS to v11.31's 401 the moment a resource server is wired —
+  which makes the test asserting it the signal that the mechanism arrived.
+- **`infra/.env.example` HAS NO PAYMENT BLOCK (v11.42).** `PAYMENT_DB_PASSWORD` is there;
+  `PAYMENT_DB_URL`, `PAYMENT_DB_USER` and `PAYMENT_PORT` are not, and the first two have no
+  defaults in payment-service's yml — so a fresh clone following the example file has
+  payment-service fail to start. Unfixed; a gap from TASK-101/102.
+- **644 automated tests** run against real PostgreSQL, Redis and Kafka via Testcontainers, and
+  in CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
@@ -543,7 +566,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.41. Read the recent entries before starting a task — several record
+- Change Log is at v11.42. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
