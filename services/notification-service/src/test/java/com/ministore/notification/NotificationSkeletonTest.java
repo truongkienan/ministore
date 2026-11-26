@@ -47,12 +47,38 @@ class NotificationSkeletonTest {
             .isEqualTo("notification-service");
     }
 
+    /**
+     * HEALTH BECAME MEANINGFUL WHEN TASK-112 ADDED THE DATASTORE, and this test
+     * records the change rather than working around it.
+     *
+     * Under TASK-110 this asserted 200/UP, because nothing could be down. The
+     * Mongo driver contributes a health indicator, and this module's test
+     * configuration points at `localhost:1` on purpose — so health is now
+     * genuinely DOWN and the endpoint answers 503.
+     *
+     * THAT IS WORTH ASSERTING RATHER THAN SUPPRESSING. `start-all.sh` waits for
+     * `/actuator/health` to return 200 before calling a service ready, so a
+     * wrong `NOTIFICATION_MONGO_URI` in `infra/.env` now surfaces as a service
+     * the launcher reports as failed — instead of one that starts, looks fine,
+     * and throws at the first write. Disabling the contributor in the test
+     * config would have made this test pass and thrown that away.
+     *
+     * The UP case needs a real server and is asserted in
+     * NotificationDocumentTest, which has one.
+     */
     @Test
-    @DisplayName("reports healthy on the open actuator endpoint")
-    void reportsHealthy() throws Exception {
+    @DisplayName("answers health, and reports DOWN because this config's Mongo is unreachable")
+    void reportsUnhealthyWithoutItsDatastore() throws Exception {
         mockMvc.perform(get("/actuator/health"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value("UP"));
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.status").value("DOWN"))
+            /*
+             * NAMED, so the reason is visible. `show-details: always` is what
+             * makes a 503 diagnosable rather than mysterious — without the
+             * component name, "DOWN" says a service is broken without saying
+             * which dependency.
+             */
+            .andExpect(jsonPath("$.components.mongo.status").value("DOWN"));
     }
 
     @Test

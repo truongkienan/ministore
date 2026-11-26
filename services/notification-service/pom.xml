@@ -34,23 +34,25 @@
     KafkaErrorHandlingAutoConfiguration in common is @ConditionalOnClass, so it
     sits inert rather than failing.
 
-    NO DATASTORE, AND THAT IS THE ORDERING THE PLAN CHOSE. TASK-111 decides
-    between MongoDB and PostgreSQL and must record its reasoning in
-    `database-design.md`; TASK-112 defines the model. Adding a driver here would
-    answer TASK-111 by accident — and the infrastructure has already leaned that
-    way, since `infra/.env.example` has carried MONGO_APP_DB=ministore_notification
-    since Phase 2. That makes it more important, not less, that the decision is
-    made explicitly rather than inherited from a pom.
+    THE DATASTORE ARRIVED WITH TASK-112, NOT WITH THE SKELETON. TASK-110 left it
+    out deliberately: TASK-111 owed the choice a justification, and a driver here
+    would have answered it by accident — which mattered because the
+    infrastructure had already leaned that way, carrying
+    MONGO_APP_DB=ministore_notification since Phase 2. v11.43 confirmed MongoDB
+    and v11.44 corrected two costs that entry overstated.
 
-    NO FLYWAY either, unlike payment-service's skeleton, which took it early
-    "because the schema task is next". Here the schema task cannot be next:
-    TASK-111 has to choose the store first, and Flyway is meaningless if the
-    answer is MongoDB.
+    STILL NO FLYWAY, and now for a settled reason rather than a pending one:
+    MongoDB has no migrations. The three indexes are created by
+    `infra/mongo/init/01-create-user-and-indexes.js` when the container's data
+    directory is first initialised, so there is no versioned migration and no
+    history to read — and Spring Data's `auto-index-creation` stays OFF, so the
+    application never competes with that script.
+
+    STILL NO KAFKA. TASK-113 is the first consumer.
 
     THE TEST STARTER ARRIVES WITH A TEST, never ahead of one. address-service
     carried spring-boot-starter-test with no src/test for three phases and the
-    result was a live HTTP 500 nobody saw (TASK-057, v11.4). There is one test
-    here and it asserts exactly this task's expected result.
+    result was a live HTTP 500 nobody saw (TASK-057, v11.4).
   -->
   <dependencies>
     <dependency>
@@ -60,12 +62,32 @@
     </dependency>
 
     <!--
+      THE PROJECT'S FIRST MongoDB DEPENDENCY - TASK-112, and `database-design.md`
+      records what that costs.
+
+      `-data-mongodb`, NOT `-mongodb`, AND THE DIFFERENCE IS NOT A NAMING
+      GENERATION. Boot 4 ships both and they are different artifacts:
+
+        spring-boot-starter-mongodb       -> spring-boot-mongodb + driver-sync
+        spring-boot-starter-data-mongodb  -> spring-data-mongodb + driver-sync
+
+      The first gives the raw driver with Boot's auto-configuration and NO
+      Spring Data at all — no `MongoRepository`, no `@Document`, no derived
+      queries. This project's other Boot 4 starters are renamed Boot 3 ones
+      (`-flyway`, `-kafka`, `spring-boot-webmvc-test`), so the instinct that
+      `-mongodb` must be the modern spelling of `-data-mongodb` is exactly
+      wrong, and it is a trap worth labelling: the build RESOLVES, then
+      `org.springframework.data.mongodb.core.mapping` does not exist and the
+      failure reads like a bad import.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-mongodb</artifactId>
+    </dependency>
+
+    <!--
       Test scope is NOT transitive in Maven, so common's own test starter does
       not reach here and each service declares its own.
-
-      No testcontainers: there is nothing to containerise. This service owns no
-      datastore yet and its test loads a context and calls two URLs, so a
-      container would add a Docker dependency to a build that does not need one.
     -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -85,6 +107,29 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!--
+      A REAL MONGO CONTAINER, not an embedded fake - TASK-112. The document's
+      three indexes are created by `infra/mongo/init/...js`, and the only honest
+      way to assert a unique index actually rejects a duplicate is to insert
+      against a server that enforces it. Every other service in this project
+      tests against its real engine for the same reason.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-mongodb</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>

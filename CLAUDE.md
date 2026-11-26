@@ -153,10 +153,16 @@ phases arrive (TASK-016).
   either), the icon CSS is trimmed to its 19 used glyphs, and the budget finally gates.
   TASK-129 and TASK-132 stay blocked, so the phase closes with two holes in it exactly as
   v11.38 predicted. **PHASE 11 IS NOW THE FRONTIER, and TASK-110 is done (v11.42)** — the
-  eleventh service exists on port 8100 with no datastore and no Kafka, because TASK-113 is
-  the first consumer. **TASK-111 IS DONE TOO (v11.43)** — the datastore decision confirmed as
-  MongoDB with an honest justification — so **TASK-112 is the one remaining buildable task in
-  Phase 11**, after which TASK-113 hits Q-007 by way of the payment events it consumes. Phase 14's TASK-147 is blocked on the same chain (v11.26).
+  eleventh service exists on port 8100, with MongoDB wired by TASK-112 and still no Kafka,
+  because TASK-113 is the first consumer. **TASK-111 AND TASK-112 ARE DONE TOO (v11.43,
+  v11.45)** — the datastore decision confirmed and the collection implemented against a real
+  `mongo:8` container — so **PHASE 11 IS NOW AS COMPLETE AS Q-007 ALLOWS, closing with FOUR of
+  its seven tasks blocked**: TASK-113 through TASK-116 all chain to Q-007 through the payment
+  events TASK-113 consumes, the same shape Phase 12 closed in. **`readAt` was the one field the
+  recorded schema lacked** and TASK-115 cannot be built without it. **v11.44 CORRECTS v11.43**,
+  which overstated two costs and invented a third because I read `database-design.md`'s summary
+  sections and not its schema section — the notifications collection had been fully specified
+  since TASK-006, honest engine note included. Phase 14's TASK-147 is blocked on the same chain (v11.26).
   **Of the 68 tasks not done, 52 trace back to Q-007** — that one unanswered question holds
   roughly three-quarters of the remaining plan. **TASK-129 IS STILL
   THE WALL AND IS NO LONGER THE NEXT TASK**: its dependency TASK-105 chains behind Q-007,
@@ -528,6 +534,20 @@ phases arrive (TASK-016).
 - **FOURTEEN Maven modules are active and NONE is commented out (v11.42)** — the parent,
   `contracts`, `common`, and all eleven services. `notification-service` had been commented
   out since TASK-019; TASK-110 enabled it. It runs on **8100**, because 8090–8099 are full.
+- **THREE BOOT 4 / MONGO TRAPS, ALL SILENT (v11.45).** (1) **`spring-boot-starter-mongodb` is
+  DRIVER-ONLY**; `spring-boot-starter-data-mongodb` is the Spring Data one. They are different
+  artifacts, not old and new names — the build resolves, then `@Document` does not exist.
+  (2) **Boot 4 relocated `spring.data.mongodb.*` to `spring.mongodb.*`**, every old key
+  `deprecated level=error` and SILENTLY IGNORED without the migrator — and `spring.mongodb.uri`
+  defaults to `mongodb://localhost/test`, so the old spelling connects to the WRONG DATABASE and
+  works in development. v11.1's `management.kafka.*` defect with a worse failure mode.
+  (3) **The driver REFUSES to encode a `java.util.UUID`** unless
+  `spring.mongodb.representation.uuid` is set; `standard` is the cross-language form, and it
+  refuses rather than guessing because JAVA_LEGACY and STANDARD disagree on byte order.
+- **ADDING A DATASTORE MADE `/actuator/health` MEANINGFUL (v11.45).** The Mongo driver
+  contributes a health indicator, so TASK-110's 200/UP assertion became 503/DOWN against an
+  unreachable test URI. **`start-all.sh` waits for a 200**, so a wrong `NOTIFICATION_MONGO_URI`
+  is now caught by the launcher. Asserted in BOTH directions rather than suppressed.
 - **notification-service IS THE PROJECT'S ONLY MongoDB CONSUMER, and TASK-111 confirmed
   that deliberately (v11.43).** The engine was already in `database-design.md`'s ownership
   map from TASK-005, but **two of its three stated reasons did not discriminate** —
@@ -556,8 +576,8 @@ phases arrive (TASK-016).
   `PAYMENT_DB_URL`, `PAYMENT_DB_USER` and `PAYMENT_PORT` are not, and the first two have no
   defaults in payment-service's yml — so a fresh clone following the example file has
   payment-service fail to start. Unfixed; a gap from TASK-101/102.
-- **644 automated tests** run against real PostgreSQL, Redis and Kafka via Testcontainers, and
-  in CI on every push and pull request (`.github/workflows/build.yml`).
+- **657 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
+  Testcontainers, and in CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
@@ -578,7 +598,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.43. Read the recent entries before starting a task — several record
+- Change Log is at v11.45. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
