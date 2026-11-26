@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.ministore</groupId>
+    <artifactId>ministore-parent</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>notification-service</artifactId>
+  <name>MiniStore Notification Service</name>
+  <description>Customer-facing email and in-app notifications. Pure event consumer.</description>
+
+  <!--
+    THE ELEVENTH AND LAST SERVICE, and the second of the two that had been
+    commented out in the parent pom since TASK-019 — TASK-110, whose expected
+    result is only "service starts and reports healthy".
+
+    SO THIS IS THE THINNEST POM IN THE PROJECT: `common` and the test starter,
+    and nothing else. That follows TASK-101's precedent for payment-service and
+    the reasoning is the same each time — a dependency added before there is a
+    call to make puts something on the classpath to serve nothing.
+
+    NO KAFKA, despite this task's description calling for "a Kafka consumer".
+    That describes what the service IS, not what this task builds: TASK-113
+    consumes the domain events and TASK-115 adds the read API, and the expected
+    result here stops at health. `common` declares spring-kafka as
+    <optional>true</optional> precisely so it is NOT transitive (TASK-203), so
+    the classpath stays clean until TASK-113 asks for it — and
+    KafkaErrorHandlingAutoConfiguration in common is @ConditionalOnClass, so it
+    sits inert rather than failing.
+
+    NO DATASTORE, AND THAT IS THE ORDERING THE PLAN CHOSE. TASK-111 decides
+    between MongoDB and PostgreSQL and must record its reasoning in
+    `database-design.md`; TASK-112 defines the model. Adding a driver here would
+    answer TASK-111 by accident — and the infrastructure has already leaned that
+    way, since `infra/.env.example` has carried MONGO_APP_DB=ministore_notification
+    since Phase 2. That makes it more important, not less, that the decision is
+    made explicitly rather than inherited from a pom.
+
+    NO FLYWAY either, unlike payment-service's skeleton, which took it early
+    "because the schema task is next". Here the schema task cannot be next:
+    TASK-111 has to choose the store first, and Flyway is meaningless if the
+    answer is MongoDB.
+
+    THE TEST STARTER ARRIVES WITH A TEST, never ahead of one. address-service
+    carried spring-boot-starter-test with no src/test for three phases and the
+    result was a live HTTP 500 nobody saw (TASK-057, v11.4). There is one test
+    here and it asserts exactly this task's expected result.
+  -->
+  <dependencies>
+    <dependency>
+      <groupId>com.ministore</groupId>
+      <artifactId>common</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+
+    <!--
+      Test scope is NOT transitive in Maven, so common's own test starter does
+      not reach here and each service declares its own.
+
+      No testcontainers: there is nothing to containerise. This service owns no
+      datastore yet and its test loads a context and calls two URLs, so a
+      container would add a Docker dependency to a build that does not need one.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!--
+      MockMvc IS NOT IN starter-test UNDER BOOT 4. `AutoConfigureMockMvc` moved
+      to `org.springframework.boot.webmvc.test.autoconfigure` and ships in this
+      artifact, so a test using it compiles only once this is declared — the
+      failure is a plain "cannot find symbol" that reads like a bad import
+      rather than a missing dependency. The six other services testing over
+      HTTP all declare it; payment-service does not, because its tests assert
+      database constraints through JdbcTemplate and never touch MockMvc.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+
+</project>
