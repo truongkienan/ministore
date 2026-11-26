@@ -17,6 +17,26 @@ spring:
   application:
     name: notification-service
 
+  # A DELIBERATELY UNREACHABLE MONGO, and it is required rather than tidy.
+  #
+  # `spring.mongodb.*`, not `spring.data.mongodb.*` — Boot 4 relocated the
+  # namespace and silently ignores the old keys. The main config has
+  # `uri: ${NOTIFICATION_MONGO_URI}` with no default, so without something here
+  # every test in this module fails at property resolution. Port 1 so an
+  # accidental query fails instantly rather than reaching the Mongo running in
+  # Docker — the same choice payment-service's test config makes with
+  # `bootstrap-servers: localhost:1`, and for the reason v11.2 records.
+  #
+  # The driver connects LAZILY, so a context that never queries starts fine
+  # against this. NotificationDocumentTest overrides the URI with
+  # @ServiceConnection from a real container — but NOT this uuid setting, which
+  # is a client-level option rather than a connection detail, so it has to be
+  # here too or every write in that test fails to encode its UUIDs.
+  mongodb:
+    uri: mongodb://localhost:1/notification-test
+    representation:
+      uuid: standard
+
   # Carried over from the main config, because this file shadows it. Without
   # these the test would exercise different behaviour from production for an
   # unmapped path — which is precisely what the main config's pair prevents.

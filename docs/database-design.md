@@ -88,16 +88,22 @@ constraint, validated by calling the owning service on write.
   spanning another aggregate. Choosing PostgreSQL here would retire a stack commitment by
   side effect and orphan a provisioned database.
 
-  Accepted cost, and it is not nominal. This is the project's FIRST and only MongoDB
-  consumer, so TASK-112 brings a driver, `testcontainers-mongodb`, and a document section
-  in a file whose conventions are PostgreSQL-shaped throughout. There is no Flyway, so
-  index creation moves from a versioned migration to application startup — a different
-  operational story from the other ten services, and one with no migration history to read.
-  Q-008 gains a stateful component to answer for. And TASK-113's "exactly one notification
-  even if the event is redelivered" needs a SECOND idempotency idiom: every existing guard
-  in this system is a PostgreSQL unique or partial index inside a transaction —
-  `inventory_transactions`, the outbox, order idempotency keys — so this one becomes a
-  unique index plus a duplicate-key catch, equally sound and not the same pattern.
+  Accepted cost. This is the project's FIRST and only MongoDB consumer, so TASK-112 brings a
+  driver and `testcontainers-mongodb` into a build that has needed neither, and Q-008 gains a
+  stateful component to answer for. There is no Flyway here, so the index definitions live in
+  `infra/mongo/init/01-create-user-and-indexes.js` rather than in a versioned migration —
+  created once when the container's data directory is empty, with no migration history to read
+  and no second run if the shape later changes.
+
+  Two costs this entry CLAIMED and should not have, corrected by v11.44. It said TASK-112 would
+  bring "a document section in a file whose conventions are PostgreSQL-shaped": the notifications
+  collection has in fact been fully specified since TASK-006 — see the schema section below,
+  including an honest note on this very engine choice that predates this entry. And it said
+  TASK-113 would need "a SECOND idempotency idiom". It does not. `sourceEventId` is **the same
+  pattern** as `inventory_transactions` and `audit_logs.source_event_id`: record the event id,
+  let a unique index reject the redelivery. `kafka-events.md`'s idempotency table lists all three
+  side by side. Only the mechanism differs — a constraint violation inside a transaction versus a
+  duplicate-key error on insert — and calling that a separate idiom overstated it.
 
   Reversal trigger: notifications needing to be read in the same transaction as the
   business change that caused them, or any query that joins them to orders or customers.
@@ -1408,7 +1414,8 @@ are no columns, constraints, or foreign keys — the shape is enforced by the ap
   "lastError": null,
   "sourceEventId": "UUID",
   "createdAt": "ISODate",
-  "sentAt": "ISODate"
+  "sentAt": "ISODate",
+  "readAt": "ISODate | null"
 }
 ```
 
@@ -1426,6 +1433,22 @@ against it.
 
 `sourceEventId` is the same pattern used by `inventory_transactions`: the Kafka event id is
 recorded, and a redelivered event fails the unique index instead of sending a second email.
+
+`readAt` was added by TASK-112 and is the one field this specification lacked. **Unread means
+`readAt == null`** — a timestamp rather than a boolean, because "when" answers "whether" and a
+boolean does not answer "when". It is deliberately NOT `status`, which is DELIVERY state:
+conflating them would make a FAILED email read as unread forever, and would make marking an
+in-app notification read tell TASK-114's retry worker that a delivery had succeeded.
+
+**Three configuration facts this shape depends on, none of them obvious** (TASK-112). The
+`"UUID"` fields require `spring.mongodb.representation.uuid: standard` — the driver's default is
+`unspecified` and it REFUSES to encode a UUID rather than guessing, because JAVA_LEGACY and
+STANDARD disagree on byte order. The properties live under `spring.mongodb.*`, not
+`spring.data.mongodb.*`: Boot 4 relocated the namespace and silently ignores the old keys, while
+`spring.mongodb.uri` defaults to `mongodb://localhost/test` — so the old spelling connects to the
+wrong database and works in development. And the Spring Data starter is
+`spring-boot-starter-data-mongodb`; `spring-boot-starter-mongodb` is the driver alone, with no
+`MongoRepository` and no `@Document`.
 
 **This service only consumes.** It has no outbox and publishes nothing.
 

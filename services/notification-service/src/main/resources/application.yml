@@ -1,9 +1,9 @@
-# notification-service — TASK-110.
+# notification-service — TASK-110, with MongoDB wired by TASK-112.
 #
 # 8100, because 8090-8099 are all taken. Ten services occupy that block and
 # nothing reserved a port for this one, so this is the first free number above
-# it. The default is inline so the service runs with no .env entry at all —
-# which it can, because it has no datastore and no broker to reach yet.
+# it. The default is inline, so only the Mongo URI has to come from the
+# environment.
 server:
   port: ${NOTIFICATION_PORT:8100}
 
@@ -11,14 +11,52 @@ spring:
   application:
     name: notification-service
 
-  # NO datasource, NO flyway, NO kafka, and all three absences are deliberate.
+  # MONGODB, confirmed by TASK-111 (v11.43) and wired by TASK-112.
   #
-  # The datastore is TASK-111's decision — MongoDB or PostgreSQL, with reasoning
-  # owed to database-design.md — and TASK-112 defines the model. Writing a
-  # datasource block here would answer that question by accident, which matters
-  # because the infrastructure has already leaned one way:
-  # infra/.env.example has carried MONGO_APP_DB=ministore_notification since
-  # Phase 2 and `ministore-mongo` is already running.
+  # `spring.mongodb.*`, NOT `spring.data.mongodb.*`. Boot 4 RELOCATED this whole
+  # namespace and marks every old key `deprecated level=error` — and without the
+  # properties-migrator module an unknown key is SILENTLY IGNORED, not rejected.
+  # That makes the old spelling the worst kind of wrong here, because
+  # **`spring.mongodb.uri` defaults to `mongodb://localhost/test`**: a service
+  # configured under the old keys connects to a database called `test` on
+  # localhost and works perfectly in development, where Mongo is listening,
+  # while writing nothing to ministore_notification. The same shape as
+  # catalog-service's `management.kafka.*` binding to nothing for three phases
+  # (v11.1).
+  #
+  # THE URI IS SUPPLIED WHOLE rather than assembled from host/port/database
+  # keys, because it has to carry `authSource`. The init script creates
+  # notification_user INSIDE ministore_notification, not in `admin`, so a URI
+  # without `?authSource=ministore_notification` authenticates against the wrong
+  # database — and the driver connects lazily, so that failure arrives at the
+  # first query rather than at startup.
+  #
+  # auto-index-creation IS DELIBERATELY ABSENT, which means FALSE — Spring Data
+  # MongoDB's default since 3.0. The three indexes come from
+  # infra/mongo/init/01-create-user-and-indexes.js, so the application must not
+  # declare them too: two writers for one definition, with whichever ran first
+  # silently winning. The consequence worth knowing is that `@Indexed` on a
+  # document field would be read by NOBODY here — it would compile, document an
+  # intention, and create nothing. So there are none, and
+  # NotificationDocumentTest asserts the indexes against the running server.
+  mongodb:
+    uri: ${NOTIFICATION_MONGO_URI}
+    representation:
+      # EXPLICIT, BECAUSE THE DRIVER REFUSES TO GUESS. The default is
+      # `unspecified`, and `database-design.md` specifies `"_id": "UUID"` and
+      # `"customerId": "UUID"` — so without this every write fails with "The
+      # uuidRepresentation has not been specified, so the UUID cannot be
+      # encoded", at the FIRST WRITE rather than at startup.
+      #
+      # It refuses rather than defaulting for a good reason: JAVA_LEGACY and
+      # STANDARD disagree on byte order, so a driver that picked one silently
+      # would write documents another driver reads back as a different UUID.
+      # STANDARD is BSON binary subtype 4, the cross-language form — correct for
+      # a greenfield collection, and the only choice that keeps `mongosh` and
+      # any future non-Java reader agreeing with this service.
+      uuid: standard
+
+  # NO datasource and NO kafka, and both absences are deliberate.
   #
   # Kafka arrives with TASK-113, the first consumer. The block is not written
   # ahead of it for a specific reason: KafkaTestIsolationTest in `common`
