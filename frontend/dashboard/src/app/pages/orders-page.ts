@@ -1,4 +1,4 @@
-import { Component, OnInit, TemplateRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, OnInit, TemplateRef, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Breadcrumb } from '../layout/breadcrumb';
 import { HasPermission } from '../core/has-permission.directive';
@@ -115,7 +115,34 @@ export class OrdersPage implements OnInit {
     },
   ]);
 
+  /**
+   * A status to pre-select, supplied as `?status=PENDING` — TASK-204.
+   *
+   * THE HOME PAGE'S "Awaiting payment" CARD LINKS HERE AND THE LINK HAS TO BE
+   * TRUE. That card shows how many orders are PENDING; a link that landed on
+   * the unfiltered listing would put a different set of rows in front of the
+   * operator from the number they just clicked, which reads as the figure being
+   * wrong. Added here rather than dropping the filter from the link, because
+   * "view the thing this number counts" is the only useful destination.
+   *
+   * NULLABLE AND COALESCED, not `input('')` — v11.32. Under
+   * withComponentInputBinding a missing query parameter is bound as `undefined`
+   * and OVERWRITES a declared default, so a typed `string` input would hold
+   * undefined and the form would be reset with it.
+   *
+   * NOT VALIDATED AGAINST ALL_STATUSES here. An unknown value fails the
+   * `<select>` match and leaves the control empty, which is the same outcome as
+   * omitting it; sending it on would be a 400 from enum conversion. The select
+   * is the validator.
+   */
+  readonly status = input<string | undefined>(undefined);
+
   ngOnInit(): void {
+    const requested = this.status();
+    if (requested) {
+      this.searchForm.patchValue({ status: requested });
+    }
+
     this.search();
   }
 

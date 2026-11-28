@@ -102,6 +102,40 @@ export interface OrderDetail {
   readonly updatedAt: string;
 }
 
+/** One day of the home page's order history — TASK-204. */
+export interface DailyOrderCount {
+  /** An ISO calendar date, `yyyy-MM-dd`, cut in the zone that was requested. */
+  readonly date: string;
+  readonly count: number;
+}
+
+/**
+ * `GET /api/v1/internal/orders/summary` — TASK-204.
+ *
+ * `countsByStatus` CARRIES ALL EIGHT STATUSES, zero-filled server-side, and
+ * `ordersPerDay` carries every day of the window including the quiet ones. Both
+ * guarantees are the server's; a chart that had to fill gaps itself would need a
+ * second copy of the status list and the calendar.
+ *
+ * THERE IS NO REVENUE FIGURE, deliberately. Currency is per-variant in this
+ * system and an order inherits its cart's, so the orders table holds amounts in
+ * whatever has been sold — summing them would give a number in no currency at
+ * all. The template's bar chart was revenue by month; this one is counts.
+ */
+export interface OrderStats {
+  readonly countsByStatus: Readonly<Record<OrderStatus, number>>;
+  readonly ordersPerDay: readonly DailyOrderCount[];
+
+  /** Lifetime, every status. NOT the window's total — that is the series' sum. */
+  readonly totalOrders: number;
+
+  /** Echoed back, because the server clamps `days` to 1..90. */
+  readonly windowDays: number;
+
+  /** Echoed back, so a caller can see it was given UTC by default. */
+  readonly zone: string;
+}
+
 export interface OrderSearch {
   readonly status?: OrderStatus | '';
   readonly customerEmail?: string;
@@ -183,6 +217,35 @@ export class OrdersService {
 
   detail(orderId: string): Observable<OrderDetail> {
     return this.http.get<OrderDetail>(`${ORDERS}/${orderId}`);
+  }
+
+  /**
+   * The home page's order figures — TASK-204.
+   *
+   * ONE REQUEST FOR BOTH CHARTS. v11.55 decided the stat cards should compose
+   * existing list endpoints with `size=1` rather than add summary endpoints, and
+   * recorded "a grouped series" as its own reversal trigger. Both charts are
+   * grouped series, so this endpoint exists; the stock and product counts still
+   * compose, because a single filtered figure is not what that trigger
+   * describes.
+   *
+   * THE ZONE IS THE BROWSER'S, AND SENDING IT IS THE WHOLE POINT. The server
+   * defaults to UTC, which is seven hours behind the store — so every order
+   * placed in Vietnam before 07:00 would land in UTC's yesterday and a morning
+   * shift would open this page to a figure of zero. Nothing in the backend
+   * configures a zone, so the viewer's is the only one that means "today".
+   *
+   * `resolvedOptions().timeZone` is an IANA id in every browser that supports
+   * Intl, which is all of them; the server validates it and answers 400
+   * UNKNOWN_TIME_ZONE for anything it does not recognise, so a stale id degrades
+   * to a visible error rather than a wrong chart.
+   */
+  stats(days = 7): Observable<OrderStats> {
+    const params = new HttpParams()
+      .set('days', days)
+      .set('zone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+    return this.http.get<OrderStats>(`${ORDERS}/summary`, { params });
   }
 
   /**

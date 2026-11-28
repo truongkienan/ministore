@@ -498,6 +498,39 @@ phases arrive (TASK-016).
   dropped; subsetting icomoon and ionicons belongs to TASK-119. **`blog.html` and
   `blog-single.html` are dropped** — no blog service, no posts table, no task. `about` and
   `contact` have no owning task (v11.26).
+- **NOTHING IN THIS PROJECT CONFIGURES A TIME ZONE, and that makes "today" the CALLER's
+  question (v11.57, TASK-204).** A grep for `ZoneId` or a Jackson time-zone setting across
+  all eleven services returns nothing, so the container's default decides — UTC in CI, local
+  on a developer machine. Hanoi is UTC+7, so every order placed before 07:00 falls into
+  UTC's yesterday and a dashboard "orders today" would read zero after a busy morning. So
+  **`GET /api/v1/internal/orders/summary` takes `?zone=`**, the dashboard sends
+  `Intl.DateTimeFormat().resolvedOptions().timeZone`, and the server validates with
+  `ZoneId.of` BEFORE the value reaches `AT TIME ZONE` — unknown there is a PostgreSQL error
+  and therefore a 500, where this is a 400 naming it. **Any future per-day figure needs the
+  same treatment.**
+- **"N HOURS AGO" IS NOT "TODAY", and a test of mine was flaky by time of day because of it
+  (v11.57).** `hoursAgo(3)` for "an order placed today" passed at 23:21 Hanoi time and
+  failed at 02:32. A test asserting WHICH DAY BUCKET something lands in must derive the
+  moment from the zone's own current date; `hoursAgo` is fine only when the test merely
+  counts. **Caught by the break probe's clean-tree sanity check** — the second time that
+  step has found a real defect rather than a probe artifact (v11.42 was the first), and
+  without it this would have reached CI as an unexplained red beside TASK-208's flake.
+- **THERE IS NO EXPRESSIBLE REVENUE FIGURE IN THIS SYSTEM (v11.57).** Currency is a
+  per-variant attribute (Q-007, TASK-196), a cart adopts its first item's and refuses mixed,
+  and `orders.currency` inherits from the cart — so the orders table holds amounts in
+  whatever has been sold and summing them gives a number in no currency at all. The
+  dashboard template's revenue-by-month chart is therefore **counts** instead, and any
+  revenue reporting has to be per-currency, which is an unasked product question.
+- **A RECORDED REVERSAL TRIGGER FIRED ONE DAY AFTER BEING WRITTEN (v11.55 → v11.57).**
+  TASK-204's audit decided against summary endpoints and wrote down the condition for
+  changing its mind in the same breath — "a grouped series needs a real endpoint, and
+  `GET /api/v1/internal/orders/summary` is where it goes". The charts were grouped series,
+  so the endpoint is at exactly the path the trigger named. Worth knowing as evidence the
+  habit pays, not just as ceremony.
+- **TASK-204 IS DONE, so one of v11.18's two orphaned pages is built (v11.57).** `/` serves
+  `HomePage`: four figure cards, two **hand-built inline SVG** charts (v11.56 — 7.5 kB of
+  budget headroom, so no charting library fits), and TASK-139's `DataTable`. **TASK-205 is
+  still blocked** on an internal-facing customer endpoint that does not exist.
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
   dashboard home or a customer list — 140 is internal users, 141 roles, 142 catalog,
@@ -713,7 +746,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.56. Read the recent entries before starting a task — several record
+- Change Log is at v11.57. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

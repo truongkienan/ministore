@@ -85,10 +85,23 @@ export const routes: Routes = [
        * Recorded in the Change Log as a gap for the backlog.
        */
       {
+        /*
+         * TASK-204 replaced the placeholder here. The comment above describes
+         * the gap that found it: nothing in Phase 13 owned this page, and
+         * saying "no Phase 13 task yet" in the route data beat naming a
+         * plausible number. One of the two holes is now filled; /customers
+         * still has none, because TASK-205 needs an internal-facing customer
+         * endpoint that does not exist.
+         *
+         * `order:read`, because the figures and both charts are orders. The
+         * product and stock cards need their own permissions and are gated
+         * inside the page — a route-level union would have locked out every
+         * ORDER_MANAGER to protect two cards.
+         */
         path: '',
-        loadComponent: () => import('./pages/placeholder-page').then((m) => m.PlaceholderPage),
+        loadComponent: () => import('./pages/home-page').then((m) => m.HomePage),
         pathMatch: 'full',
-        data: { title: 'Dashboard', plannedIn: 'no Phase 13 task yet', requiredPermission: 'order:read' },
+        data: { title: 'Dashboard', requiredPermission: 'order:read' },
       },
       {
         // TASK-144 replaced the placeholder TASK-137 put here.

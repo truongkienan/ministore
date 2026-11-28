@@ -4,6 +4,7 @@ import com.ministore.common.web.PageResponse;
 import com.ministore.order.domain.OrderStatus;
 import com.ministore.order.service.InternalOrderService;
 import com.ministore.order.web.dto.InternalOrderDetailResponse;
+import com.ministore.order.web.dto.InternalOrderStatsResponse;
 import com.ministore.order.web.dto.InternalOrderSummaryResponse;
 import com.ministore.order.web.dto.OrderStatusChangeRequest;
 import jakarta.validation.Valid;
@@ -70,6 +71,38 @@ public class InternalOrderController {
 
         return ResponseEntity.ok(orders.search(
             status, customerEmail, orderNumber, placedFrom, placedTo, page, size));
+    }
+
+    /**
+     * The dashboard home page's order figures — TASK-204.
+     *
+     * DECLARED BEFORE /{orderId}, and that ordering is defensive rather than
+     * load-bearing. Spring MVC's pattern comparator prefers a literal segment
+     * over a template one, so /summary wins over /{orderId} whichever is
+     * declared first — unlike Spring Cloud Gateway, where declaration order IS
+     * the rule and v11.23 had to put the internal order route above the broad
+     * internal-api predicate for exactly this reason. The two frameworks differ,
+     * which is reason enough to write them in the order that reads correctly in
+     * both. OrderStatsApiTest asserts the resolution rather than trusting it: if
+     * the template ever won, "summary" would be parsed as a UUID and the page
+     * would get a 400.
+     *
+     * `order:read`, the same permission as the search it summarises. A count is
+     * strictly less than the rows it counts, so a figure nobody may derive from
+     * search should not be readable here.
+     *
+     * @param days how many days of daily counts, clamped 1..90 by the service
+     * @param zone an IANA zone id — the viewer's, not the server's. Defaults to
+     *             UTC, which is a defensible default and almost never the right
+     *             answer: see OrderRepository.countPerDay.
+     */
+    @GetMapping("/summary")
+    @PreAuthorize("hasAuthority('order:read')")
+    public ResponseEntity<InternalOrderStatsResponse> summary(
+        @RequestParam(defaultValue = "7") int days,
+        @RequestParam(defaultValue = "UTC") String zone) {
+
+        return ResponseEntity.ok(orders.stats(days, zone));
     }
 
     /**
