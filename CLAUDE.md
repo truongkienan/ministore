@@ -32,6 +32,17 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
    constraint. Start it. Get as far as the work allows. An unfinished branch costs nothing —
    it is not `main` — and a task not started costs a whole session.
 
+   **WHEN A SESSION STARTS, RESUME WITHOUT BEING TOLD.** I should never have to say "continue",
+   "go next" or "carry on" — if I have to, the loop is broken. On your first turn, before
+   anything else: read `task_list.md`, find the first task that is not done, and start it. A
+   task whose Status says IN PROGRESS or whose branch exists unmerged is the one to pick up,
+   from the notes it left. **The existence of an unfinished task IS the instruction.** The only
+   thing that changes this is me asking for something else in that session's first message.
+
+   This is the clause that matters most in practice. Context runs out; sessions end; that is
+   physics and no rule repeals it. What a rule CAN do is make the restart free — so that an
+   ended session costs one turn of reading rather than a conversation about whether to proceed.
+
    **BEFORE ANY STOP, LEAVE THE WORK RESUMABLE IN THE REPOSITORY, not in the chat.** Whatever
    has been decided — the design, the blocking fact, the next concrete step — goes into the
    owning document or the task's Status text and is committed. A conclusion that exists only
