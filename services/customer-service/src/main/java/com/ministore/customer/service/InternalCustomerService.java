@@ -112,9 +112,32 @@ public class InternalCustomerService {
      *
      * Blank is treated as absent: an empty search box must not filter to the
      * empty string.
+     *
+     * ONE BLANK CHECK, NOT TWO — a break probe found the first version carried
+     * both. It read `if (term == null || term.isBlank())` AND ended with
+     * `stripped.isEmpty() ? null : stripped`, and removing the `isBlank()` half
+     * broke nothing: trimming a blank string yields an empty one, which the
+     * second check already turns into null. The FIFTH redundant guard this
+     * codebase has found hiding behind a later check (v11.33, v11.35 twice,
+     * v11.40, and this). The surviving check is the one that also catches a term
+     * made entirely of wildcards, which the `isBlank()` version could not.
+     *
+     * AND NO TEST ASSERTS THE SURVIVING CHECK, WHICH IS HONEST RATHER THAN A
+     * GAP. Both columns this method feeds — `email` and `full_name` — are NOT
+     * NULL, so an empty term reaching the query as `lower(col) like '' || '%'`
+     * becomes `like '%'` and matches every row: the same answer as no filter at
+     * all. The check is therefore DEFENSIVE and unobservable through this
+     * endpoint, and a break probe reports it uncaught for that reason rather
+     * than because coverage is missing. It is kept because it costs nothing and
+     * would matter the moment a nullable column were searched this way — where
+     * `like '%'` excludes NULLs and no-filter does not. Contriving a test for an
+     * effect that cannot be observed would be worse than saying so.
+     *
+     * `exact()` BELOW IS THE OPPOSITE CASE and IS covered: `=` on a blank term
+     * collapses the listing to nobody.
      */
     private static String prefix(String term) {
-        if (term == null || term.isBlank()) {
+        if (term == null) {
             return null;
         }
 
@@ -122,7 +145,15 @@ public class InternalCustomerService {
         return stripped.isEmpty() ? null : stripped;
     }
 
-    /** Exact match, trimmed; blank is absent. No wildcards to strip — it is `=`. */
+    /**
+     * Exact match, trimmed; blank is absent.
+     *
+     * HERE THE BLANK CHECK IS NOT REDUNDANT, unlike in `prefix` above, and the
+     * difference is worth stating because the two methods look parallel. There
+     * is no wildcard-stripping step and therefore no second emptiness check, so
+     * without this a blank phone field would send `c.phone = ''` and filter the
+     * listing down to nobody.
+     */
     private static String exact(String term) {
         return term == null || term.isBlank() ? null : term.trim();
     }

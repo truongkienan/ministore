@@ -1,0 +1,119 @@
+<!--
+  The customer directory — TASK-205.
+
+  READ ONLY, and there are no action buttons at all. `customer:read` is the only
+  permission internal-identity seeds for this resource and the API offers no
+  writes, so there is nothing to gate with *appHasPermission. A row of disabled
+  buttons would imply a capability that does not exist — and the obvious ones a
+  support agent would reach for (unlock, reset password) are not merely
+  unimplemented: `customers` holds no credentials, which live in
+  customer-auth-service's own database.
+-->
+<h1 class="mt-4">Customers</h1>
+<app-breadcrumb [trail]="['MiniStore dashboard', 'Customers']" />
+
+@if (error()) {
+  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+}
+
+<div class="card mb-4">
+  <div class="card-header"><i class="fas fa-search mr-1"></i> Find customers</div>
+  <div class="card-body">
+    <!--
+      SERVER-SIDE SEARCH. DataTable's own filter searches the rows it was
+      handed, which for a paged directory is one page — so it is disabled on the
+      table below and these three parameters do the work.
+    -->
+    <form [formGroup]="searchForm" (ngSubmit)="search()" class="form-row">
+      <div class="form-group col-md-4">
+        <label class="small mb-1" for="searchEmail">Email</label>
+        <input class="form-control" id="searchEmail" type="text" formControlName="email" />
+        <!--
+          THE HINT IS LOAD-BEARING, not decoration. The search is a PREFIX: a
+          support agent typing the middle of an address and getting nothing
+          would otherwise conclude the customer does not exist. A contains
+          search needs pg_trgm, which V3 deliberately does not add.
+        -->
+        <small class="form-text text-muted">Matches the start of the address.</small>
+      </div>
+
+      <div class="form-group col-md-4">
+        <label class="small mb-1" for="searchName">Name</label>
+        <input class="form-control" id="searchName" type="text" formControlName="name" />
+        <small class="form-text text-muted">Matches the start of the name.</small>
+      </div>
+
+      <div class="form-group col-md-4">
+        <label class="small mb-1" for="searchPhone">Phone</label>
+        <input class="form-control" id="searchPhone" type="text" formControlName="phone" />
+        <small class="form-text text-muted">Must match in full.</small>
+      </div>
+
+      <div class="form-group col-12 mb-0">
+        <button class="btn btn-primary mr-2" type="submit" [disabled]="loading()">Search</button>
+        <button class="btn btn-outline-secondary" type="button" (click)="clearSearch()">
+          Clear
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header">
+    <i class="fas fa-users mr-1"></i>
+    Customers
+    @if (!loading()) {
+      <span class="small text-muted">— {{ totalCustomers() }} found</span>
+    }
+  </div>
+  <div class="card-body">
+    @if (loading()) {
+      <p class="text-muted mb-0">Loading customers…</p>
+    } @else {
+      <app-data-table
+        [rows]="rows()"
+        [columns]="columns()"
+        [searchable]="false"
+        emptyMessage="No customers match this search." />
+
+      <!--
+        A NOTE ABOUT WHAT IS NOT HERE, shown rather than left to be rediscovered
+        by a support agent on a call. A profile row is written by the
+        CustomerRegistered consumer 1–2 seconds after registration (TASK-081),
+        so a customer who signed up moments ago is genuinely absent from this
+        directory — and "I cannot find them" otherwise reads as "they have no
+        account".
+      -->
+      <p class="small text-muted mt-3 mb-0">
+        A customer appears here a moment after registering, once their profile has been
+        created. Contact details are read-only: account status and passwords are held by the
+        authentication service, not here.
+      </p>
+
+      @if (totalPages() > 1) {
+        <div class="d-flex justify-content-between align-items-center mt-3">
+          <small class="text-muted">Page {{ pageIndex() + 1 }} of {{ totalPages() }}</small>
+          <div class="btn-group">
+            <button
+              class="btn btn-outline-secondary btn-sm"
+              type="button"
+              [disabled]="pageIndex() === 0"
+              (click)="search(pageIndex() - 1)"
+            >
+              Previous
+            </button>
+            <button
+              class="btn btn-outline-secondary btn-sm"
+              type="button"
+              [disabled]="pageIndex() + 1 >= totalPages()"
+              (click)="search(pageIndex() + 1)"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</div>

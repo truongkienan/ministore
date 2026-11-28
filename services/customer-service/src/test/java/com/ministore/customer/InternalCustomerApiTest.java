@@ -223,12 +223,26 @@ class InternalCustomerApiTest extends AbstractIntegrationTest {
             .andExpect(jsonPath("$.totalElements").value(0));
     }
 
-    /** A blank filter is no filter, so an empty search box shows everyone. */
+    /**
+     * A blank filter is no filter, so an empty search box shows everyone.
+     *
+     * PHONE IS THE DISCRIMINATING FIELD HERE, and a break probe is why it is
+     * included. `email` and `full_name` are NOT NULL, so a blank term reaching
+     * the query as `lower(col) like '' || '%'` becomes `like '%'` and matches
+     * every row anyway — the same answer as no filter at all. Removing their
+     * blank check is therefore UNOBSERVABLE through this endpoint, and
+     * `InternalCustomerService.prefix` says so rather than pretending otherwise.
+     *
+     * `phone` is different: it is matched with `=`, so a blank term becomes
+     * `c.phone = ''`, which no row satisfies — the listing collapses to nobody
+     * where it should show everybody. That break IS caught, by this test.
+     */
     @Test
     void aBlankFilterIsTreatedAsAbsent() throws Exception {
-        insert("alice@example.invalid", "Alice Probe", null, daysAgo(1));
+        insert("alice@example.invalid", "Alice Probe", "0900000001", daysAgo(1));
 
-        mvc.perform(get(INTERNAL).param("email", "   ").param("name", "")
+        mvc.perform(get(INTERNAL)
+                .param("email", "   ").param("name", "").param("phone", "   ")
                 .header("Authorization", bearer(internalToken(staff, READ))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.totalElements").value(1));

@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -124,6 +125,91 @@ class RouteCoverageTest {
         assertThat(yaml)
             .as("%s should be served by ${%s}", path, expectedUriProperty)
             .contains("${" + expectedUriProperty);
+    }
+
+    /**
+     * EVERY SPECIFIC INTERNAL PREFIX IS DECLARED BEFORE THE CATCH-ALL — TASK-205.
+     *
+     * Spring Cloud Gateway matches routes in DECLARATION ORDER and the first
+     * match wins, so `Path=/api/v1/internal/**` swallows anything more specific
+     * declared after it. The request then reaches internal-identity-service,
+     * which does not serve it, and the dashboard gets a 404 from the wrong
+     * service while the right one answers perfectly on its own port.
+     *
+     * THAT IS NOT HYPOTHETICAL: v11.23 records exactly this for
+     * `/api/v1/internal/orders`, and the comments beside those routes warn
+     * about it. The warning was all there was — and a break probe for TASK-205
+     * showed the two tests above CANNOT see this failure. `CUSTOMER_URI` stays
+     * referenced by the customer-profile route, so deleting the internal one
+     * leaves every URI "used"; and the prefix table covers client-facing paths
+     * only, because internal ones are not what the client app calls.
+     *
+     * So this reads the ORDER rather than the presence. It is deliberately
+     * general: any future `/api/v1/internal/<service>/**` route is covered the
+     * moment it is added, with no list to keep in step.
+     *
+     * The yaml is read as TEXT, like the tests above, and for the same reason
+     * their comments give: the resolved route table substitutes placeholders, so
+     * a MISSPELLED property name looks perfectly healthy in it.
+     *
+     * PREDICATE LINES ONLY, AND THE FIRST VERSION DID NOT DO THAT. It searched
+     * the whole file and failed on a correct configuration, because the COMMENTS
+     * beside these routes quote the catch-all they warn about — "internal-api's
+     * Path=/api/v1/internal/** would otherwise swallow..." — and that mention
+     * came before every real predicate. A class named in a comment is not a
+     * usage and a path named in a comment is not a route; TASK-206 hit the same
+     * shape twice in its icon and reveal-coverage scanners, which is why this
+     * reads `internalPredicates()` rather than the raw text.
+     */
+    @Test
+    void everySpecificInternalPrefixIsDeclaredBeforeTheCatchAll() throws IOException {
+        List<String> predicates = internalPredicates();
+
+        int catchAllAt = predicates.indexOf("/api/v1/internal/**");
+
+        assertThat(catchAllAt)
+            .as("the broad internal-api predicate has gone; this test needs rewriting")
+            .isGreaterThan(-1);
+
+        assertThat(predicates.subList(catchAllAt + 1, predicates.size()))
+            .as("declared AFTER /api/v1/internal/**, so the catch-all swallows them "
+                + "and they 404 from internal-identity-service")
+            .isEmpty();
+    }
+
+    /**
+     * NOT VACUOUS. If the parse found nothing, the assertion above would pass
+     * for every possible configuration — the failure v11.41 recorded for a
+     * check that could not read its input.
+     */
+    @Test
+    void theInternalPrefixCheckActuallyFindsSomePrefixes() throws IOException {
+        // orders (v11.23) and customers (TASK-205) at the time of writing, plus
+        // the catch-all itself.
+        assertThat(internalPredicates())
+            .as("no internal predicate was parsed, so the order check proves nothing")
+            .contains("/api/v1/internal/orders/**", "/api/v1/internal/customers/**")
+            .hasSizeGreaterThanOrEqualTo(3);
+    }
+
+    /**
+     * Every `/api/v1/internal/...` predicate, in DECLARATION ORDER.
+     *
+     * A line is a predicate only if its trimmed form begins `- Path=`, which is
+     * what keeps comments out. Deliberately not a yaml parse: these tests read
+     * the file as text on purpose — see the comment above.
+     */
+    private static List<String> internalPredicates() throws IOException {
+        List<String> paths = new ArrayList<>();
+
+        for (String line : routeConfiguration().split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("- Path=/api/v1/internal/")) {
+                paths.add(trimmed.substring("- Path=".length()));
+            }
+        }
+
+        return paths;
     }
 
     /**
