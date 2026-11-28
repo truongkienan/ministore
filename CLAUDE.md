@@ -639,6 +639,14 @@ phases arrive (TASK-016).
   `PAYMENT_DB_URL`, `PAYMENT_DB_USER` and `PAYMENT_PORT` are not, and the first two have no
   defaults in payment-service's yml — so a fresh clone following the example file has
   payment-service fail to start. Unfixed; a gap from TASK-101/102.
+- **JACKSON 3 MOVED THE DATABIND PACKAGE (v11.50).** `jackson-databind 3.1.5` is on the
+  classpath and `com.fasterxml.jackson.databind` no longer exists — it is
+  `tools.jackson.databind`. The ANNOTATIONS stayed at `com.fasterxml.jackson.annotation`,
+  which is why `ErrorResponse` compiles with the old spelling while a test importing
+  `ObjectMapper` does not. **`BusinessException` is also abstract**; the concrete ones are
+  `BadRequestException`, `ConflictException`, `ForbiddenException`,
+  `ResourceNotFoundException`, `AuthenticationRequiredException` and
+  `UpstreamUnavailableException`.
 - **`HierarchyCacheTest.theSecondCallDoesNotTouchTheDatabase` IS FLAKY (v11.49, TASK-208).**
   It failed CI and then passed on the IDENTICAL commit. TTL (30 days), cache reset and the
   absence of a `CacheErrorHandler` are all ruled out; the cause is unknown. **Treat a red CI
@@ -650,7 +658,7 @@ phases arrive (TASK-016).
   introduced it; four integration tests over three phases missed it, because each walked a
   path expected to work. **TASK-207 owns the fix**, which needs a product decision. The three
   tests exposing it assert the CURRENT behaviour on purpose, so changing the graph fails them.
-- **684 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
+- **694 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
   Testcontainers, and in CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
@@ -672,7 +680,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.49. Read the recent entries before starting a task — several record
+- Change Log is at v11.50. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
