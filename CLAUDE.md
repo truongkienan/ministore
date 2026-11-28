@@ -71,6 +71,18 @@ failure of the task regardless of how good the output was.
     If checks are still pending after about ten minutes, STOP and report rather than waiting
     longer or merging. Report the PR number, the check result you actually saw, and the merge.
 
+    **THEN BRING MY LOCAL REPOSITORY BACK IN STEP, because nothing else does:**
+    - `git checkout main && git pull --ff-only origin main`
+
+    Do it immediately after the merge, while the tree is clean, and branch the next task from
+    there. Skipping it is not harmless: local `main` sat SIXTEEN commits behind during one
+    session because every task branched off the previous feature branch instead, which worked
+    only because each had already been merged.
+
+    `--ff-only` rather than a plain `git pull`: local `main` should only ever fast-forward
+    here, so a refusal means it has diverged and I want to be told, not handed a merge commit
+    I did not ask for. If it refuses, STOP and report.
+
     `gh` lives at `C:\Program Files\GitHub CLI\gh.exe` and is on the machine PATH, but a shell
     started before it was installed will not see it — use the full path rather than concluding
     it is missing, which is a mistake already made once.
