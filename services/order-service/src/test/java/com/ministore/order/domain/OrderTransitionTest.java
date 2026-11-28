@@ -243,72 +243,110 @@ class OrderTransitionTest {
 
     // =========================================================================
     @Nested
-    @DisplayName("A DEFECT THIS TEST FOUND — see TASK-207")
+    @DisplayName("the defect TASK-207 closed")
     // =========================================================================
-    class KnownDefect {
+    class DeliveredIsFinal {
 
         /**
          * =====================================================================
-         * THE SOURCE CONTRADICTS ITSELF, AND THE TABLE IS WHAT RUNS.
+         * WHAT WAS WRONG, kept because the shape recurs.
          * =====================================================================
-         * `OrderTransition`'s comment on the DELIVERED edge says: "PAID is
-         * terminal in turn, so the chain cannot continue past it." PAID is not
-         * terminal — it allows CONFIRMED and CANCELLED, as it has since
-         * TASK-093. TASK-103 added DELIVERED → PAID for Cash on Delivery
-         * without noticing that PAID's existing out-edges thereby became
-         * reachable from DELIVERED.
+         * `OrderTransition`'s comment on the DELIVERED edge asserted "PAID is
+         * terminal in turn, so the chain cannot continue past it". PAID was not
+         * terminal — it has allowed CONFIRMED and CANCELLED since TASK-093 — so
+         * TASK-103's `DELIVERED -> PAID`, added for Cash on Delivery, silently
+         * reopened both for a delivered order and closed a cycle back round to
+         * DELIVERED. The rule recorded two entries above it, that a parcel in
+         * transit cannot be un-sent, was enforced at SHIPPED and bypassed one
+         * step later.
          *
-         * Two consequences, both contradicting decisions recorded in this same
-         * file and in `distributed-transactions.md`:
+         * Four integration tests over three phases missed it, because each
+         * walked a path expected to work. Checking all 64 pairs found it.
          *
-         *   1. A DELIVERED order can be CANCELLED and then REFUNDED, by
-         *      DELIVERED → PAID → CANCELLED → REFUNDED. The rule that a shipped
-         *      parcel cannot be un-sent is enforced at SHIPPED and bypassed one
-         *      step later.
-         *   2. The graph has a CYCLE — PAID → CONFIRMED → PROCESSING → SHIPPED
-         *      → DELIVERED → PAID — so an order can loop indefinitely, writing
-         *      a history row each time.
-         *
-         * THESE TESTS ASSERT WHAT THE CODE ACTUALLY DOES, not what it should.
-         * Pinning it is the point: the behaviour is live in a shipped service
-         * and the fix is a product decision about whether a delivered COD order
-         * may be cancelled — recorded as TASK-207 rather than guessed at here.
-         * When that task changes the graph, these three tests fail, which is
-         * exactly the reminder it should get.
+         * THE FIX IS NOT IN THE TABLE, and could not be: a graph keyed on
+         * status alone cannot tell PAID-after-PENDING from PAID-after-DELIVERED.
+         * `orders.delivered_at` supplies the missing fact and the
+         * three-argument overloads consume it.
          */
         @Test
-        @DisplayName("PAID is NOT terminal, contradicting the comment above it")
-        void paidIsNotTerminalDespiteTheComment() {
-            assertThat(OrderTransition.isTerminal(OrderStatus.PAID)).isFalse();
-            assertThat(OrderTransition.allowedFrom(OrderStatus.PAID))
+        @DisplayName("a delivered order can reach NOTHING — not CANCELLED, not REFUNDED")
+        void deliveredIsFinalOnceSettled() {
+            assertThat(OrderTransition.allowedFrom(OrderStatus.PAID, true)).isEmpty();
+            assertThat(OrderTransition.isTerminal(OrderStatus.PAID, true)).isTrue();
+
+            for (OrderStatus to : OrderStatus.values()) {
+                assertThat(OrderTransition.isAllowed(OrderStatus.PAID, to, true))
+                    .as("PAID(delivered) -> %s", to)
+                    .isFalse();
+            }
+        }
+
+        /**
+         * THE HALF THAT MUST STILL WORK. Narrowing PAID unconditionally would
+         * have broken the ordinary path, where payment settles on an order
+         * still in flight and CONFIRMED and CANCELLED remain legitimate.
+         */
+        @Test
+        @DisplayName("a PAID order that was never delivered still continues normally")
+        void undeliveredPaidIsUnchanged() {
+            assertThat(OrderTransition.allowedFrom(OrderStatus.PAID, false))
                 .containsExactlyInAnyOrder(OrderStatus.CONFIRMED, OrderStatus.CANCELLED);
+            assertThat(OrderTransition.isAllowed(OrderStatus.PAID, OrderStatus.CANCELLED, false))
+                .isTrue();
+            assertThat(OrderTransition.isTerminal(OrderStatus.PAID, false)).isFalse();
         }
 
         @Test
-        @DisplayName("a DELIVERED order can still reach CANCELLED and REFUNDED")
-        void deliveredCanStillBeCancelled() {
-            Set<OrderStatus> reachable = reachableFrom(OrderStatus.DELIVERED);
+        @DisplayName("the cycle is gone: nothing returns to DELIVERED")
+        void theCycleIsGone() {
+            Set<OrderStatus> reachable = reachableFrom(OrderStatus.DELIVERED, true);
 
             assertThat(reachable)
-                .as("the SHIPPED rule is bypassed one step later")
-                .contains(OrderStatus.CANCELLED, OrderStatus.REFUNDED);
+                .as("DELIVERED -> PAID is the last edge; PAID ends there")
+                .containsExactly(OrderStatus.PAID);
+            assertThat(reachable).doesNotContain(
+                OrderStatus.CANCELLED, OrderStatus.REFUNDED, OrderStatus.DELIVERED);
         }
 
+        /**
+         * COD still settles. The edge TASK-103 needed survives the fix — this
+         * is the one transition a delivered order may make.
+         */
         @Test
-        @DisplayName("the graph contains a cycle, so an order can loop forever")
-        void theGraphHasACycle() {
-            assertThat(reachableFrom(OrderStatus.PAID))
-                .as("PAID reaches itself")
-                .contains(OrderStatus.PAID);
+        @DisplayName("Cash on Delivery can still settle after arrival")
+        void codStillSettles() {
+            assertThat(OrderTransition.isAllowed(
+                OrderStatus.DELIVERED, OrderStatus.PAID, false)).isTrue();
+            assertThat(OrderTransition.allowedFrom(OrderStatus.DELIVERED, false))
+                .containsExactly(OrderStatus.PAID);
         }
 
-        private Set<OrderStatus> reachableFrom(OrderStatus start) {
+        /**
+         * Only PAID's answer depends on history. If a future edit made another
+         * status history-sensitive without saying so, this fails.
+         */
+        @Test
+        @DisplayName("no status other than PAID is affected by the delivery flag")
+        void onlyPaidIsHistorySensitive() {
+            for (OrderStatus from : OrderStatus.values()) {
+                if (from == OrderStatus.PAID) {
+                    continue;
+                }
+                assertThat(OrderTransition.allowedFrom(from, true))
+                    .as("%s must answer the same either way", from)
+                    .isEqualTo(OrderTransition.allowedFrom(from, false));
+            }
+        }
+
+        private Set<OrderStatus> reachableFrom(OrderStatus start, boolean delivered) {
             Set<OrderStatus> seen = EnumSet.noneOf(OrderStatus.class);
-            Deque<OrderStatus> stack = new ArrayDeque<>(OrderTransition.allowedFrom(start));
+            Deque<OrderStatus> stack =
+                new ArrayDeque<>(OrderTransition.allowedFrom(start, delivered));
             while (!stack.isEmpty()) {
                 OrderStatus next = stack.pop();
                 if (seen.add(next)) {
-                    stack.addAll(OrderTransition.allowedFrom(next));
+                    /* Once PAID is reached from a delivery, it stays delivered. */
+                    stack.addAll(OrderTransition.allowedFrom(next, true));
                 }
             }
             return seen;

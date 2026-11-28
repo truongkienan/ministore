@@ -98,7 +98,7 @@ public class OrderStatusService {
             return order;
         }
 
-        if (!OrderTransition.isAllowed(from, to)) {
+        if (!OrderTransition.isAllowed(from, to, order.hasBeenDelivered())) {
             // Thrown BEFORE either write. There is no path where the history row
             // is written and then undone, which is what the expected result
             // asks for.
@@ -106,7 +106,7 @@ public class OrderStatusService {
 
             throw new ConflictException("ILLEGAL_STATUS_TRANSITION",
                 "An order that is %s cannot become %s.%s"
-                    .formatted(from, to, describeAlternatives(from)));
+                    .formatted(from, to, describeAlternatives(from, order.hasBeenDelivered())));
         }
 
         order.changeStatusTo(to);
@@ -163,8 +163,8 @@ public class OrderStatusService {
      * table; this one carries it. Terminal statuses say so explicitly rather
      * than listing nothing, because an empty list reads like a bug.
      */
-    private static String describeAlternatives(OrderStatus from) {
-        var allowed = OrderTransition.allowedFrom(from);
+    private static String describeAlternatives(OrderStatus from, boolean delivered) {
+        var allowed = OrderTransition.allowedFrom(from, delivered);
 
         if (allowed.isEmpty()) {
             return " %s is final.".formatted(from);

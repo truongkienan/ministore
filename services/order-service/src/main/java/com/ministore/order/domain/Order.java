@@ -115,6 +115,25 @@ public class Order {
     @Column(name = "placed_at", nullable = false, updatable = false)
     private Instant placedAt;
 
+    /**
+     * When this order reached DELIVERED, or null if it never has — TASK-207.
+     *
+     * NOT updatable = false, unlike placedAt: it starts null and is written
+     * once, on the transition into DELIVERED. But it is never CLEARED, because
+     * it records that delivery happened rather than the current status — an
+     * order that is PAID after delivery still has it set, and that is precisely
+     * the fact the state machine needs.
+     *
+     * Its reason for existing: OrderTransition is keyed on the current status
+     * alone, so without this it cannot tell PAID-after-PENDING (where CONFIRMED
+     * and CANCELLED must stay legal) from PAID-after-DELIVERED (where nothing
+     * may follow). The alternative was reading order_status_history from a pure
+     * class; `placedAt` already denormalises a lifecycle moment for the same
+     * reason.
+     */
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -215,9 +234,29 @@ public class Order {
         item.attachTo(this);
     }
 
-    /** TASK-093 owns the transition RULES; this only performs one. */
+    /**
+     * TASK-093 owns the transition RULES; this only performs one.
+     *
+     * EXCEPT for the delivery stamp, which is recorded here rather than by a
+     * caller — TASK-207. Leaving it to callers would mean every path that can
+     * reach DELIVERED has to remember, and the one that forgets produces an
+     * order that is cancellable after delivery with nothing to show why.
+     *
+     * Written once and never cleared. A second arrival at DELIVERED keeps the
+     * first timestamp, matching the migration's backfill, which takes MIN for
+     * the same reason: the first delivery is what makes the order
+     * undeliverable-again.
+     */
     public void changeStatusTo(OrderStatus next) {
         this.status = next;
+        if (next == OrderStatus.DELIVERED && this.deliveredAt == null) {
+            this.deliveredAt = Instant.now();
+        }
+    }
+
+    /** Whether this order has ever been delivered, regardless of its status now. */
+    public boolean hasBeenDelivered() {
+        return deliveredAt != null;
     }
 
     public UUID getId() {
@@ -298,6 +337,10 @@ public class Order {
 
     public Integer getShippingWardCode() {
         return shippingWardCode;
+    }
+
+    public Instant getDeliveredAt() {
+        return deliveredAt;
     }
 
     public Instant getPlacedAt() {

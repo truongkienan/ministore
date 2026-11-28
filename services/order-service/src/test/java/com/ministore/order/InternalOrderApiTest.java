@@ -817,6 +817,46 @@ class InternalOrderApiTest extends AbstractIntegrationTest {
     }
 
     /**
+     * A SETTLED COD ORDER OFFERS NOTHING — TASK-207, and this is the half the
+     * dashboard sees.
+     *
+     * The page renders one button per entry in this list, so before the fix a
+     * delivered-then-paid order showed Cancel, the click reached the service,
+     * and the service refused it. A button that exists only to produce an error
+     * is worse than no button: the operator believes cancellation is available
+     * and learns otherwise from a 409.
+     *
+     * Asserted through the API rather than the state machine because the DTO is
+     * where the flag has to be passed, and a break probe showed nothing else
+     * covers that — reverting `InternalOrderDetailResponse` to the two-argument
+     * `allowedFrom` broke no test until this one existed.
+     */
+    @Test
+    void aDeliveredOrderThatHasSettledOffersNothing() throws Exception {
+        UUID orderId = insertOrder(alice, "PAID", daysAgo(1));
+        /* PAID *after* delivery — the marker, not the status, is what decides. */
+        jdbc.update("UPDATE orders SET delivered_at = now() WHERE id = ?", orderId);
+
+        mvc.perform(get(INTERNAL + "/" + orderId)
+                .header("Authorization", bearer(internalToken(staff, READ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.allowedTransitions.length()").value(0));
+    }
+
+    /** The mirror: PAID with no delivery still offers its two edges. */
+    @Test
+    void aPaidOrderNeverDeliveredStillOffersItsEdges() throws Exception {
+        UUID orderId = insertOrder(alice, "PAID", daysAgo(1));
+
+        mvc.perform(get(INTERNAL + "/" + orderId)
+                .header("Authorization", bearer(internalToken(staff, READ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.allowedTransitions.length()").value(2))
+            .andExpect(jsonPath("$.allowedTransitions[?(@ == 'CONFIRMED')]").exists())
+            .andExpect(jsonPath("$.allowedTransitions[?(@ == 'CANCELLED')]").exists());
+    }
+
+    /**
      * THE OTHER UNGUESSABLE EDGE: DELIVERED → PAID, because Cash on Delivery
      * settles after the goods arrive. v11.x records that this made DELIVERED
      * non-terminal, inverting the "payment causes confirmation" reasoning the

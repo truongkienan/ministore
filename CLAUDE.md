@@ -682,13 +682,16 @@ phases arrive (TASK-016).
   occurrence says whether the seed was invisible or the cache entry was lost (v11.52). **Treat a red CI
   on this test as unexplained, not as noise** — re-running until green is what a flaky test
   trains you to do, and under autonomous operation that converts a real failure into a merge.
-- **A LIVE DEFECT IN THE ORDER STATE MACHINE, found by TASK-156 and unfixed (v11.48).**
-  `OrderTransition` lets a DELIVERED order reach CANCELLED and REFUNDED via PAID, and the
-  graph has a CYCLE — both contradicting decisions recorded in that same file. TASK-103
-  introduced it; four integration tests over three phases missed it, because each walked a
-  path expected to work. **TASK-207 owns the fix**, which needs a product decision. The three
-  tests exposing it assert the CURRENT behaviour on purpose, so changing the graph fails them.
-- **707 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
+- **A DELIVERED ORDER IS FINAL, and the mechanism is not obvious (v11.54, TASK-207).**
+  `OrderTransition` had let a DELIVERED order reach CANCELLED and REFUNDED via PAID, with a
+  cycle back round — TASK-103 added `DELIVERED → PAID` for COD while its comment claimed
+  "PAID is terminal in turn", which was false. **A graph keyed on status alone cannot fix
+  this**: PAID means one thing before delivery and another after. So `orders.delivered_at`
+  supplies the fact and `isAllowed` / `allowedFrom` / `isTerminal` take a three-argument
+  form. **Pass `order.hasBeenDelivered()` whenever you ask the machine anything**, or the
+  two-argument answer silently reopens the hole — the dashboard DTO did, and no test caught
+  it until one was written.
+- **713 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
   Testcontainers, and in CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
@@ -710,7 +713,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.53. Read the recent entries before starting a task — several record
+- Change Log is at v11.54. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
