@@ -50,6 +50,31 @@ failure of the task regardless of how good the output was.
 10. **Work incrementally.** One task at a time, in task-list order. Check dependencies before
     starting a task. After finishing, explain what changed and how I verify it works.
 
+11. **Pull requests: you may open one, wait for CI, and merge it.**
+    This is a standing exception to rules 3 and 5 — the only one. Once a task's work and its
+    records are committed and pushed, you may, without asking again:
+    - `gh pr create --base main --head <the current feature branch>`
+    - poll `gh pr checks <n>` until every check has concluded
+    - `gh pr merge <n> --merge`, and ONLY if every check passed
+
+    You may NEVER: merge a pull request whose checks are red, pending, or that you did not
+    actually read; use `--admin` or `--auto`; push or merge directly to `main`; force-push any
+    branch; or reopen a branch I have closed.
+
+    **THE GATE IS YOU, NOT GITHUB, AND THAT IS WHY THE POLL IS MANDATORY.** `ministore` is a
+    private repository on a free plan, so branch protection needs GitHub Pro and rulesets need
+    a Team organization — both return 403, and GitHub will let a ruleset be *created* on this
+    repo while enforcing nothing. There is therefore no required status check for `--auto` to
+    wait on. Reading the result of `gh pr checks` is the only thing standing between a red
+    build and `main`.
+
+    If checks are still pending after about ten minutes, STOP and report rather than waiting
+    longer or merging. Report the PR number, the check result you actually saw, and the merge.
+
+    `gh` lives at `C:\Program Files\GitHub CLI\gh.exe` and is on the machine PATH, but a shell
+    started before it was installed will not see it — use the full path rather than concluding
+    it is missing, which is a mistake already made once.
+
 ## Project files
 
 | File | Role |
