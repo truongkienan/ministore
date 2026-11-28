@@ -5,6 +5,7 @@ import { WishlistService } from '../core/wishlist.service';
 import { WishlistLine, WishlistResponse } from '../core/wishlist.types';
 import { formatPrice } from '../core/money';
 import { messageFor } from '../core/api-error';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /** The template's own photography, as every other page uses. */
 const FALLBACK_IMAGE = 'images/product-1.jpg';
@@ -44,7 +45,7 @@ const FALLBACK_IMAGE = 'images/product-1.jpg';
  */
 @Component({
   selector: 'app-wishlist-page',
-  imports: [RouterLink],
+  imports: [RouterLink, ScrollReveal],
   templateUrl: './wishlist-page.html',
 })
 export class WishlistPage {

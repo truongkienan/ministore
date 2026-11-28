@@ -5,6 +5,7 @@ import { CartService } from '../core/cart.service';
 import { CartLine, CartResponse } from '../core/cart.types';
 import { formatPrice } from '../core/money';
 import { messageFor } from '../core/api-error';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /** The server's own per-line ceiling, probed: CART_MAX_QUANTITY_PER_LINE:999. */
 const MAX_PER_LINE = 999;
@@ -61,7 +62,7 @@ const FALLBACK_IMAGE = 'images/product-1.jpg';
  */
 @Component({
   selector: 'app-cart-page',
-  imports: [RouterLink],
+  imports: [RouterLink, ScrollReveal],
   templateUrl: './cart-page.html',
 })
 export class CartPage {

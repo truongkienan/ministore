@@ -8,6 +8,7 @@ import { ProductCard } from '../shared/product-card';
 import { Pagination } from '../shared/pagination';
 import { messageFor } from '../core/api-error';
 import { HttpErrorResponse } from '@angular/common/http';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /** The template's grid is four tiles wide, so twelve is exactly three rows. */
 const PAGE_SIZE = 12;
@@ -53,7 +54,7 @@ const PAGE_SIZE = 12;
  */
 @Component({
   selector: 'app-shop-page',
-  imports: [ProductCard, Pagination],
+  imports: [Pagination, ProductCard, ScrollReveal],
   templateUrl: './shop-page.html',
 })
 export class ShopPage {

@@ -1,0 +1,275 @@
+<!--
+  The storefront's front door — TASK-206.
+
+  Four of the template's eight sections are not here, each for a backend reason
+  rather than a difficulty one — the deal-of-the-day countdown, the testimonial
+  carousel, the partner strip and the newsletter form. home-page.ts gives the
+  reason for each; the short version is v11.35's precedent, that a control with
+  nothing behind it is removed rather than faked.
+
+  THE `ftco-animate` CLASSES ARE LOAD-BEARING HERE AND WERE INERT BEFORE.
+  `ScrollReveal` attaches to them by class selector, so they need no attribute
+  of their own — and until this task nothing removed the `opacity: 0` the
+  template's CSS puts on them, which had left fourteen elements across nine
+  pages invisible.
+-->
+
+<!-- ============================================================== hero -->
+<!--
+  REBUILT WITHOUT owl.carousel, which Q-010 dropped along with jQuery.
+
+  Every slide is in the DOM and the inactive ones are hidden, rather than only
+  the current one being rendered. Two reasons: the browser has the next slide's
+  background image already decoded, so advancing does not flash; and a crawler
+  or a reader with no JavaScript sees all of the copy rather than a fifth of it.
+-->
+<section id="home-section" class="hero">
+  <!--
+    `owl-carousel` IS A STYLE HOOK HERE, NOT A LIBRARY, and removing it collapses
+    the hero to nothing. `assets/scss/style.scss` nests the whole
+    `&.home-slider` block — including `height: 650px` and `.slider-item`'s own
+    height — INSIDE `.owl-carousel`, so the compiled selector is
+    `.owl-carousel.home-slider` and `.home-slider` alone matches no rule at all.
+    Verified in the built stylesheet rather than assumed.
+
+    Keeping it is safe: `.owl-carousel`'s own declarations are `position:
+    relative` plus rules for `.owl-item` and `.owl-dots` descendants, and this
+    markup has neither. Same call v11.30 made for the shop dropdown — a template
+    class that is a style hook stays where the CSS expects it.
+  -->
+  <div class="owl-carousel home-slider">
+    @for (item of slides(); track item.image; let index = $index) {
+      <div
+        class="slider-item"
+        [style.background-image]="'url(' + item.image + ')'"
+        [hidden]="index !== slide()"
+        [attr.aria-hidden]="index !== slide()"
+        [attr.data-slide]="index"
+      >
+        <div class="overlay"></div>
+        <div class="container">
+          <div class="row slider-text justify-content-center align-items-center">
+            <div class="col-md-12 ftco-animate text-center">
+              <h1 class="mb-2">{{ item.heading }}</h1>
+              <h2 class="subheading mb-4">{{ item.subheading }}</h2>
+              <p><a routerLink="/shop" class="btn btn-primary">Shop now</a></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!--
+      REAL BUTTONS, not the template's <span> dots.
+
+      owl.carousel rendered its navigation as spans with click handlers, which
+      cannot be reached by keyboard and are announced as nothing. A <button> is
+      focusable and labelled for free, and aria-current says which slide is
+      showing rather than leaving it to a CSS class.
+
+      INSIDE the slider div on purpose: `.home-slider-nav` is absolutely
+      positioned and `.owl-carousel.home-slider` is the nearest positioned
+      ancestor. `section.hero` has NO rule of its own in the template's SCSS, so
+      placing this as its sibling would position it against the page.
+    -->
+    @if (slides().length > 1) {
+      <div class="home-slider-nav text-center">
+      @for (item of slides(); track item.image; let index = $index) {
+        <button
+          type="button"
+          class="btn btn-sm"
+          [class.btn-primary]="index === slide()"
+          [class.btn-light]="index !== slide()"
+          [attr.aria-current]="index === slide()"
+          [attr.aria-label]="'Show slide ' + (index + 1)"
+          (click)="goTo(index)"
+          >
+            {{ index + 1 }}
+          </button>
+        }
+      </div>
+    }
+  </div>
+</section>
+
+<!-- ========================================================== services -->
+<!--
+  THE ONLY USER OF `flaticon` IN THIS APP. v11.41 deleted that stylesheet and
+  its fonts because nothing referenced them; these four glyphs brought it back,
+  trimmed from six declarations to four. `icon-css.spec.ts` fails if a class is
+  used without being declared, which is how that stayed honest.
+
+  "On order over $100" IS GONE. architecture.md defers shipping-service, so no
+  free-shipping threshold exists anywhere — and the dev catalogue is priced in
+  VND, so the figure was in the wrong currency besides. The replacement promises
+  nothing the system cannot do.
+-->
+<section class="ftco-section">
+  <div class="container">
+    <div class="row no-gutters ftco-services">
+      <div class="col-md-3 text-center d-flex align-self-stretch ftco-animate">
+        <div class="media block-6 services mb-md-0 mb-4">
+          <div class="icon bg-color-1 active d-flex justify-content-center align-items-center mb-2">
+            <span class="flaticon-shipped"></span>
+          </div>
+          <div class="media-body">
+            <h3 class="heading">Delivered to you</h3>
+            <span>Cash on delivery available</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3 text-center d-flex align-self-stretch ftco-animate">
+        <div class="media block-6 services mb-md-0 mb-4">
+          <div class="icon bg-color-2 d-flex justify-content-center align-items-center mb-2">
+            <span class="flaticon-diet"></span>
+          </div>
+          <div class="media-body">
+            <h3 class="heading">Always Fresh</h3>
+            <span>Product well package</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3 text-center d-flex align-self-stretch ftco-animate">
+        <div class="media block-6 services mb-md-0 mb-4">
+          <div class="icon bg-color-3 d-flex justify-content-center align-items-center mb-2">
+            <span class="flaticon-award"></span>
+          </div>
+          <div class="media-body">
+            <h3 class="heading">Superior Quality</h3>
+            <span>Quality Products</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3 text-center d-flex align-self-stretch ftco-animate">
+        <div class="media block-6 services mb-md-0 mb-4">
+          <div class="icon bg-color-4 d-flex justify-content-center align-items-center mb-2">
+            <span class="flaticon-customer-service"></span>
+          </div>
+          <div class="media-body">
+            <h3 class="heading">Support</h3>
+            <span>Get in touch any time</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== categories -->
+<!--
+  REAL CATEGORIES behind the template's five photographs.
+
+  The template hard-coded Vegetables, Fruits, Vegetables, Juices and Dried —
+  with "Vegetables" twice, which is the clue that the names were chosen to fill
+  a layout. These come from the category tree, so the grid shrinks when the
+  catalogue is smaller rather than naming departments that do not exist.
+
+  The images are scenery assigned by position: `CategoryNode` carries no image,
+  and inventing one per category would be a schema decision from a frontend
+  task. See home-page.ts.
+-->
+<section class="ftco-section ftco-category ftco-no-pt">
+  <div class="container">
+    @if (categoriesFailed()) {
+      <div class="alert alert-warning" role="alert">
+        Our departments could not be loaded just now.
+      </div>
+    } @else if (tiles().length > 0) {
+      <div class="row">
+        @for (tile of tiles(); track tile.slug; let first = $first) {
+          <!--
+            The template gives the first tile a larger, text-centred treatment
+            and the rest a caption strip, so the first keeps `category-wrap-2`
+            and its description.
+          -->
+          <div class="col-md-6 col-lg-4 d-flex align-items-stretch mb-4">
+            <div
+              class="ftco-animate img align-self-stretch d-flex w-100"
+              [class.category-wrap-2]="first"
+              [class.category-wrap]="!first"
+              [class.align-items-end]="!first"
+              [style.background-image]="'url(' + tile.image + ')'"
+            >
+              @if (first) {
+                <div class="text text-center">
+                  <h2>{{ tile.name }}</h2>
+                  @if (tile.description) {
+                    <p>{{ tile.description }}</p>
+                  }
+                  <p>
+                    <a
+                      class="btn btn-primary"
+                      routerLink="/shop"
+                      [queryParams]="{ category: tile.slug }"
+                      >Shop now</a
+                    >
+                  </p>
+                </div>
+              } @else {
+                <div class="text px-3 py-1">
+                  <h2 class="mb-0">
+                    <a routerLink="/shop" [queryParams]="{ category: tile.slug }">{{ tile.name }}</a>
+                  </h2>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </div>
+</section>
+
+<!-- =================================================== featured products -->
+<section class="ftco-section">
+  <div class="container">
+    <div class="row justify-content-center mb-3 pb-3">
+      <div class="col-md-12 heading-section text-center ftco-animate">
+        <span class="subheading">Our catalogue</span>
+        <h2 class="mb-4">Our Products</h2>
+        <!--
+          "FEATURED PRODUCTS" WAS THE TEMPLATE'S SUBHEADING AND IS NOT USED.
+          Nothing marks a product as featured and no endpoint offers it, so
+          calling the first page of the listing "featured" would describe a
+          selection nobody made. The lorem-ipsum paragraph beneath it is dropped
+          for the same reason — it said nothing.
+        -->
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    @if (loadingFeatured()) {
+      <p class="text-center text-muted mb-0">Loading our products…</p>
+    } @else if (featuredFailed()) {
+      <div class="alert alert-warning text-center" role="alert">
+        Our products could not be loaded just now.
+        <a routerLink="/shop">Try the shop</a>.
+      </div>
+    } @else if (featured().length === 0) {
+      <!--
+        AN EMPTY CATALOGUE IS THE NORMAL PATH IN DEVELOPMENT, not an edge case —
+        v11.33 records that the dev catalogue holds ONE published product, and a
+        product is invisible to the shop until published.
+      -->
+      <p class="text-center text-muted mb-0">Nothing is in the shop just yet. Please come back soon.</p>
+    } @else {
+      <div class="row">
+        @for (product of featured(); track product.id) {
+          <div class="col-md-6 col-lg-3 ftco-animate">
+            <app-product-card [product]="product" />
+          </div>
+        }
+      </div>
+
+      <div class="row mt-4">
+        <div class="col-md-12 text-center ftco-animate">
+          <a routerLink="/shop" class="btn btn-primary">Browse the whole shop</a>
+        </div>
+      </div>
+    }
+  </div>
+</section>

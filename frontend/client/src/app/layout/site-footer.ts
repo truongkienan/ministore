@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /**
  * The storefront footer — TASK-120, routed by TASK-121.
@@ -24,11 +25,27 @@ import { RouterLink } from '@angular/router';
  *    it uses the platform's own smooth scrolling instead — which did not exist
  *    when this template was written in 2019 and is now the better answer.
  *
- * The `ftco-animate` classes on the social list are left in place but inert:
- * they are the scroll-reveal fade, which Q-010 assigned to be rebuilt and
- * which TASK-124 onwards owns. The class carries no styling of its own, so
- * leaving it changes nothing visually and keeps the hook where the markup
- * expects it.
+ * THE `ftco-animate` CLASSES ON THE SOCIAL LIST WERE NOT INERT, AND THIS
+ * COMMENT USED TO SAY THEY WERE — corrected by TASK-206, which is the kind of
+ * mistake worth leaving on the record rather than quietly deleting.
+ *
+ * It read: "The class carries no styling of its own, so leaving it changes
+ * nothing visually and keeps the hook where the markup expects it." The first
+ * clause is false. `assets/scss/style.scss` line 1443 declares
+ * `.ftco-animate { opacity: 0; visibility: hidden }` and it compiles straight
+ * into the shipped bundle — so these three social links, and eleven other
+ * elements across eight more pages, were INVISIBLE in production for four
+ * tasks. The template revealed them with jQuery Waypoints adding animate.css
+ * classes; Q-010 dropped jQuery and animate.css was never copied here at all.
+ *
+ * Nothing caught it because every spec asserts text through jsdom, which has no
+ * concept of opacity, and because CLAUDE.md records that no page can be looked
+ * at from this shell. The claim was plausible, never checked, and wrong — rule
+ * 10's "verify before claiming" in one sentence.
+ *
+ * `ScrollReveal` now attaches to the class and reveals these on scroll, and
+ * `styles.scss` scopes the hidden rule so a missing directive leaves content
+ * visible rather than hiding it.
  *
  * ---------------------------------------------------------------------------
  * TASK-121 CONVERTED FOUR OF THE FOOTER'S SIXTEEN LINKS AND LEFT TWELVE, and
@@ -55,7 +72,7 @@ import { RouterLink } from '@angular/router';
  */
 @Component({
   selector: 'app-site-footer',
-  imports: [RouterLink],
+  imports: [RouterLink, ScrollReveal],
   templateUrl: './site-footer.html',
 })
 export class SiteFooter {

@@ -1501,7 +1501,108 @@ and puts everything in CI.
   - Dependencies: TASK-124 (the product listing this page's "featured" sections read), TASK-133
   - Expected result: `/` renders the template's home page with live catalogue data, no jQuery and no
     CDN, and the initial bundle stays under its 600 kB error budget.
-  - Status: Not started. Raised by TASK-133 (Change Log v11.41) while auditing which icon declarations
+  - Status: **DONE (2026-11-29) — see Change Log v11.58.** `/` serves `HomePage`; the route's
+    `plannedIn` is corrected by DELETION rather than by a new number, because the field means
+    "not built yet".
+
+    **IT FOUND A LIVE DEFECT BIGGER THAN THE TASK, and that is the headline.** The scroll-reveal
+    fade this task was asked to rebuild was not a missing feature — it was an active fault.
+    `assets/scss/style.scss` declares `.ftco-animate { opacity: 0; visibility: hidden }` and it
+    compiles straight into the shipped bundle; the template revealed those elements with jQuery
+    Waypoints adding animate.css classes, Q-010 dropped jQuery, and **animate.css was never
+    copied into this app at all**. So nothing ever took the hidden state off: **fourteen elements
+    across nine pages were invisible in production** — BOTH halves of the product page, the
+    shop's product cards, the cart's table and its totals, checkout's form column, order detail,
+    the order list, the wishlist, the account page and the footer's social links. Verified by
+    grepping the built stylesheet: one rule, nothing restoring it, zero occurrences of
+    `fadeInUp`.
+
+    **NOTHING CAUGHT IT FOR FOUR TASKS, and the three reasons are each worth keeping.** Every
+    page spec asserts text through jsdom, which has no concept of opacity, so "the heading
+    renders" passed on an invisible heading. CLAUDE.md records that the built-in browser cannot
+    reach a dev server started from this shell, so no page had ever actually been looked at. And
+    `site-footer.ts` asserted the opposite in prose — "the class carries no styling of its own,
+    so leaving it changes nothing visually" — a plausible claim nobody verified. That comment is
+    corrected in place rather than deleted, because the false claim is the lesson.
+
+    **THE FIX INVERTS THE FAILURE MODE, which matters more than the animation.** The template had
+    hidden as the CSS default and visible only if a mechanism worked, so a dropped dependency
+    silently emptied nine pages. Now `styles.scss` scopes the hidden rule to
+    `html.ftco-reveal-active`, and `ScrollReveal` adds that class ONLY once it holds an
+    IntersectionObserver and can therefore take it off again. Missing directive, missing import,
+    unsupported API: the content simply shows.
+
+    **AND A STRUCTURAL GUARD, because the defect is one forgotten `imports:` entry from
+    returning.** `scroll-reveal-coverage.spec.ts` reads the source and asserts that every file
+    using `ftco-animate` has a component importing the directive — the same shape as
+    `icon-css.spec.ts` and `RouteCoverageTest`, and necessary for the same reason: a page's own
+    spec cannot see this.
+
+    **FOUR OF THE TEMPLATE'S EIGHT SECTIONS ARE DELIBERATELY NOT BUILT**, each for a backend
+    reason rather than a difficulty one, following v11.35's precedent exactly — and each asserted
+    ABSENT, so a later task cannot paste the markup back without reading why:
+
+    1. **Deal of the day**, with its days/hours/minutes/seconds countdown. `architecture.md`
+       defers `promotion-service` and v11.35 names "coupon codes" as its reversal trigger, so a
+       timed offer is the same question. Nothing anywhere holds an offer END TIME, so the
+       countdown would count down to a moment this app invented. Real discounts are not lost —
+       `compareAtPrice` and `discountPercent` are real and `ProductCard` already renders them.
+    2. **The testimonial carousel.** The shop API has exactly three endpoints — `/categories`,
+       `/products/{slug}`, `/products` — and **NO review listing**; reviews exist only as
+       `averageRating` and `reviewCount` aggregates on a product. The template's five are
+       invented quotes attributed to invented people, so rendering them presents fabricated
+       reviews as genuine. The clearest of the four: the coupon form merely did not work, where
+       this would assert that named people said things they did not.
+    3. **The partner logo strip.** A marginal call, recorded as such: unlike the hero and
+       category photography, which is scenery, five logos depict named third parties with no
+       relationship to this store, at the cost of five image requests.
+    4. **The newsletter form.** No service accepts a subscription — a search across all eleven
+       returns nothing — and `notification-service` is unwired behind Q-007. Identical in shape
+       to the coupon form.
+
+    **THE TASK DESCRIPTION'S LIST OF WHAT TO REBUILD WAS WRONG IN TWO PLACES.** v11.26 named
+    five items; only two were this page's. The **image lightbox** binds to
+    `product-single.html` and to nothing on `index.html` — magnific-popup is a bare CSS/JS
+    include there — and the **counter** is the deal-of-the-day timer, dropped above. What this
+    task actually rebuilt is the hero carousel and the scroll-reveal fade.
+
+    **WHAT IS BUILT**: the hero carousel without owl.carousel (every slide in the DOM, inactive
+    ones hidden, real `<button>` controls where owl used unfocusable `<span>` dots); the four
+    service blurbs, which needed `flaticon` restored; the category grid on **real categories**,
+    rendering fewer tiles for a smaller catalogue rather than naming departments that do not
+    exist; and the product grid on **real catalogue data**.
+
+    **`owl-carousel` STAYS ON THE SLIDER AS A STYLE HOOK, and dropping it collapses the hero to
+    nothing.** The SCSS nests the whole `&.home-slider` block — `height: 650px` included —
+    inside `.owl-carousel`, so the compiled selector is `.owl-carousel.home-slider` and
+    `.home-slider` alone matches no rule. Verified in the built stylesheet. Same call v11.30
+    made for the shop dropdown.
+
+    **`flaticon` IS RESTORED, trimmed from six declarations to four**, modern font formats only
+    per v11.28. v11.41 deleted it correctly — nothing referenced it — and this page is the
+    template's only user. `icon-css.spec.ts` is what made restoring it necessary rather than
+    optional: adding the four names there without the CSS would have traded a loud failure for a
+    blank box.
+
+    **TWO PIECES OF COPY CHANGED, AND ONLY TWO.** "Free Shipping / On order over $100" is a
+    specific commercial promise nothing implements — `architecture.md` defers
+    `shipping-service` — and the figure is in the wrong currency besides, the dev catalogue
+    being priced in VND. "Featured Products" is dropped because nothing marks a product as
+    featured. The rest of the template's puffery stands: "Quality Products" promises nothing in
+    particular, which is the difference.
+
+    **TEN STALE `plannedIn` ENTRIES REMOVED, found by writing the assertion rather than reading
+    the file.** `PlaceholderPage` declares it `input.required<string>()` and renders "this page
+    is not built yet", so it is copy for an unbuilt route — yet shop, product, cart, wishlist,
+    checkout, orders, orders/:id, account, login and register all still carried the task that
+    BUILT them. Never rendered, so never noticed. `app.routes.spec.ts` now asserts both
+    directions, which makes the route table a truthful inventory.
+
+    **VERIFIED**: 515 client specs (up from 479 — 36 new across three files), **16 break probes
+    and 16 caught**, and the build at **483.99 kB** against a 500 kB warning and a 600 kB error,
+    with `home-page` a 7.63 kB lazy chunk. `template/` is untouched.
+
+    Originally raised by TASK-133 (Change Log v11.41) while auditing which icon declarations
     were actually used; recorded as a backlog item by v11.42. **A third instance of the TASK-204/205
     shape** — a page the template supplies, the routing names, and no task owns. Unlike `about` and
     `contact`, whose absence v11.26 recorded deliberately, this one is the storefront's front door and
@@ -1851,3 +1952,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-11-28 | v11.55 | TASK-204's summary-endpoint audit done - the step its own status called "the first step rather than an assumption" - and the answer changes the task. **NO SERVICE EXPOSES A SUMMARY ENDPOINT. Not one.** A search for summary, stats, count, metrics or dashboard paths across order-service, catalog-service, inventory-service and customer-service returns nothing, so the obvious reading is that this task needs backend work in three services before any page can be built. **IT DOES NOT, AND THAT IS THE FINDING.** Every internal list endpoint already returns `PageResponse`, which carries `totalElements`, and they already accept the filters the cards need: `/api/v1/internal/orders` takes `status`, `placedFrom` and `placedTo`, so "orders today" is `?placedFrom=<midnight>&size=1` and "awaiting payment" is `?status=PENDING&size=1`; `/api/v1/admin/stock` takes `belowReorder`, so "below reorder point" is `?belowReorder=true&size=1`. The dashboard also already has `orders.service.ts`, `inventory.service.ts` and `catalog.service.ts`, so there is no new HTTP layer either. **DECISION: compose the existing endpoints rather than add summary endpoints.** Four new endpoints across three services would mean four controllers, four service methods, four queries and their tests, plus four more pieces of public API to keep correct - to produce numbers three filtered queries already return. Accepted cost: four HTTP calls per page load, each fetching a single row, with the count computed by the same `COUNT(*)` a dedicated endpoint would run. Reversal trigger recorded: a figure no list endpoint can express - a revenue sum, a grouped series - needs a real endpoint, and `/api/v1/internal/orders/summary` is where it goes. **WHAT REMAINS UNDECIDED IS THE CHARTS**, and it is an architectural question rather than a coding one: the template's two charts came from CDN Chart.js driven by inline jQuery, both ruled out by Q-009. Hand-built inline SVG costs nothing and does less; an npm charting library is permitted in letter - Q-009 bans CDNs and jQuery, not all JavaScript - but spends bundle against the dashboard's 500 kB warning budget. The four stat cards and the table do not depend on that answer. | TASK-204, TASK-139, Q-009 |
 | 2026-11-28 | v11.56 | TASK-204's charting decision settled - **hand-built inline SVG, no library** - and settled on measurement rather than preference. **THE BUDGET DECIDED IT**: the dashboard builds at **492.49 kB against a 500 kB warning**, so there is **7.5 kB of headroom**. Chart.js is roughly 160-250 kB minified and even a deliberately small charting library is tens of kilobytes, so **no library fits** and the question was never really open. Arguing it on elegance would have wasted the decision. Two SVG shapes - a `polyline` for the area chart and `rect`s for the bars - cost nothing, and Angular renders SVG in a template natively. Accepted cost: no tooltips, no animation, no axis auto-scaling unless hand-written, and the drawing code is ours rather than a dependency's; for two charts on one page that is a smaller liability than 200 kB and a CDN. Reversal trigger: a third chart type or interaction beyond hover, at which point a library is weighed again and the budget raised deliberately rather than by accident. **WHAT THE TEMPLATE ACTUALLY NEEDS, read rather than assumed**: `dist/index.html` has four stat cards, two charts (`myAreaChart`, `myBarChart`) and one table, exactly as v11.12 recorded - driven by Chart.js from cdnjs, DataTables from cdn.datatables.net and jQuery, all three banned by Q-009. **The table needs nothing new**: TASK-139's reusable `DataTable` already serves the catalog, inventory, order and audit pages. **A NEAR-MISS WORTH RECORDING AS METHOD**: a first search with `find -maxdepth 1` found only a 16-line redirect stub and no `charts.html`, and I was one step from recording that v11.12's whole page mapping referenced files which do not exist. They do - the distribution is under `dist/`. The claim was checked before it was written down, which is the only reason it is not now a false entry in this log. | TASK-204, TASK-139, Q-009 |
 | 2026-11-29 | v11.57 | TASK-204 done - the dashboard home page exists and `/` no longer serves a placeholder. Four figure cards, two hand-built SVG charts, the recent-orders table, and ONE new backend endpoint. **THE ENDPOINT EXISTS BECAUSE v11.55's OWN REVERSAL TRIGGER FIRED**, which is the part worth recording: that audit decided against summary endpoints and wrote down the condition for changing its mind in the same breath - "a figure no list endpoint can express - a sum of revenue, A GROUPED SERIES - needs a real endpoint, and `GET /api/v1/internal/orders/summary` is where it goes". Both charts are grouped series, so the endpoint is at exactly the path the trigger named, and the stat cards still compose as the audit decided. A recorded reversal trigger did the job it was written for one day later. **THE ALTERNATIVE WAS FIFTEEN ROUND TRIPS** - one `COUNT(*)` per bucket for seven days plus eight statuses, to produce two SQL statements' worth of answer - and for the daily half there is no alternative at all: `InternalOrderService` caps `size` at 100, so bucketing a fetched page in the browser truncates silently and draws a chart that is simply wrong above a hundred orders in the window. **THE TIME ZONE IS THE CALLER'S AND NOTHING IN THIS PROJECT HAD ONE.** A grep for `ZoneId` or a Jackson time-zone setting across all eleven services returns nothing, so the container's default decides - UTC in CI, local on a developer machine. "Orders today" is a question about the OPERATOR's day: Hanoi is UTC+7, so every order placed before 07:00 falls into UTC's yesterday and a morning shift would see zero after a busy hour. `summary` therefore takes `?zone=`, the dashboard sends `Intl.DateTimeFormat().resolvedOptions().timeZone`, and the server validates with `ZoneId.of` BEFORE the value reaches `AT TIME ZONE`, where an unknown zone is a PostgreSQL error and therefore a 500. **MY OWN TEST WAS FLAKY BY TIME OF DAY AND THE PROBE'S SANITY CHECK CAUGHT IT - the second time that check has found a real defect rather than a probe artifact.** `daysWithNoOrdersAppearWithZeroRatherThanBeingOmitted` used `hoursAgo(3)` for "an order placed today"; it passed at 23:21 Hanoi time and failed at 02:32, when three hours ago had become 23:32 YESTERDAY. **"N hours ago" is not "today"** - it is today only once the day is N hours old - so the class now derives a moment from the zone's own current date. Had the probe trusted its verifier, this would have reached CI as an unexplained red beside TASK-208's existing flake. **A REDUNDANT GUARD HIDING BEHIND AN EARLIER BRANCH, FOR THE FOURTH TIME** (v11.33, v11.35 twice, v11.40): the single-point x centring was guarded in two places and removing the first broke nothing, because the second already stopped the step being read. **AND AN `ORDER BY` NOTHING READS**: reversing the daily query to DESC also broke nothing, because the service zero-fills by WALKING THE WINDOW and consumes those rows as a map - so the clause was a sort nobody needed plus a false signal to the next reader that the order mattered. Both removed rather than covered by a new test; 14 breaks, 14 caught after that. **NO REVENUE FIGURE, and the absence is a decision**: the template's bar chart was revenue by month, and currency is per-variant here with `orders.currency` inherited from the cart, so summing would give a number in no currency at all. Counts are currency-free, and the recent-orders table shows each row in its own currency. **ONE EXISTING PAGE CHANGED**: `orders-page.ts` now reads `?status=`, because the "Awaiting payment" card links to `/orders?status=PENDING` and the parameter was previously ignored - the operator would have clicked a figure counting PENDING and landed on the unfiltered listing. Nullable and coalesced per v11.32. **THE STATUS CHART IS HORIZONTAL** where the template's was vertical: eight status names will not fit under 44-unit bars without rotating or truncating them. 252 order-service tests, 331 dashboard specs, build 492.69 kB against a 500 kB warning with `home-page` a 10.30 kB lazy chunk. **ONE OF v11.18's TWO ORPHANED PAGES IS NOW BUILT; TASK-205 IS STILL BLOCKED** on an internal-facing customer endpoint that does not exist. | TASK-204, TASK-139, TASK-144, Q-009 |
+| 2026-11-29 | v11.58 | TASK-206 done - the client has a home page, and building it found a live defect far bigger than the task. **FOURTEEN ELEMENTS ACROSS NINE SHIPPED PAGES WERE INVISIBLE IN PRODUCTION.** `assets/scss/style.scss` declares `.ftco-animate { opacity: 0; visibility: hidden }` and it compiles into the bundle; the template revealed those elements with jQuery Waypoints adding animate.css classes, Q-010 dropped jQuery, and **animate.css was never copied into this app at all** - so nothing ever took the hidden state off. Affected: BOTH halves of the product page, the shop's product cards, the cart's table and its totals, checkout's form column, order detail, the order list, the wishlist, the account page, and the footer's social links. Verified by grepping the built stylesheet - one rule, nothing restoring it, ZERO occurrences of `fadeInUp`. **NOTHING CAUGHT IT FOR FOUR TASKS, and the three reasons matter more than the fix.** Every page spec asserts text through jsdom, which has no concept of opacity, so "the heading renders" passed on an invisible heading. CLAUDE.md records that the built-in browser cannot reach a dev server started from this shell, so no page had ever been LOOKED at. And `site-footer.ts` said the opposite in prose - "the class carries no styling of its own, so leaving it changes nothing visually" - a plausible claim nobody checked and the exact failure rule 10 names. That comment is corrected in place rather than deleted. **THE FIX INVERTS THE FAILURE MODE, which matters more than the animation**: the template had hidden as the default and visible only if a mechanism worked, so a dropped dependency silently emptied nine pages. Now `styles.scss` scopes the hidden rule to `html.ftco-reveal-active` and `ScrollReveal` adds that class ONLY once it holds an IntersectionObserver and can therefore remove it - missing directive, missing import or unsupported API all leave the content VISIBLE. **PLUS A STRUCTURAL GUARD**, because the defect is one forgotten `imports:` entry from returning and no page's own spec can see it: `scroll-reveal-coverage.spec.ts` reads the source and asserts every user of the class has a component importing the directive, the same shape as `icon-css.spec.ts` and `RouteCoverageTest`. **FOUR OF THE TEMPLATE'S EIGHT SECTIONS ARE DELIBERATELY NOT BUILT**, each for a backend reason and each asserted ABSENT so a later task cannot paste the markup back unread, following v11.35's precedent: the DEAL-OF-THE-DAY countdown (promotion-service is deferred and nothing anywhere holds an offer END TIME, so it would count down to an invented moment); the TESTIMONIAL carousel (the shop API has three endpoints and NO review listing - reviews exist only as `averageRating` and `reviewCount` aggregates - so the template's five invented quotes from invented people would present fabricated reviews as genuine, which is the clearest of the four); the PARTNER strip (a marginal call, recorded as such - unlike the hero and category photography, which is scenery, five logos depict named third parties); and the NEWSLETTER form (no service accepts a subscription). **THE TASK DESCRIPTION'S REBUILD LIST WAS WRONG IN TWO PLACES**: v11.26 named five items and only two are this page's - the image lightbox binds to `product-single.html` and to NOTHING on `index.html`, where magnific-popup is a bare CSS/JS include, and the "counter" is the deal-of-the-day timer. **`owl-carousel` STAYS ON THE SLIDER AS A STYLE HOOK**: the SCSS nests the whole `&.home-slider` block including `height: 650px` inside `.owl-carousel`, so the compiled selector is `.owl-carousel.home-slider` and the class alone matches no rule - dropping it collapses the hero to zero height with no text assertion affected. Verified in the built CSS; same call v11.30 made for the shop dropdown. **`flaticon` RESTORED, six declarations trimmed to four**, modern formats only per v11.28 - v11.41 deleted it correctly and this page is its only user, and `icon-css.spec.ts` is what made restoring the CSS necessary rather than just extending ALLOWED. **TEN STALE `plannedIn` ENTRIES REMOVED, found by writing the assertion rather than reading the file**: the field is `PlaceholderPage`'s own copy for an unbuilt route, yet shop, product, cart, wishlist, checkout, orders, orders/:id, account, login and register all carried the task that BUILT them - never rendered, so never noticed. The spec now asserts both directions. **THREE PROBES OF MY OWN WERE BROKEN BEFORE THEY WERE RIGHT**, and each is the same shape: a scanner that read `icon-css` out of a TEMPLATE COMMENT and demanded a declaration for a filename (comments are now stripped); a wrap test driven through the dots, which call `goTo` and SET the index, so `next()` - reachable only from the interval - was never exercised and a clamp-instead-of-modulo break passed twice before fake timers caught it; and a build-time flaticon check whose needle `'\\f102'` arrived through a heredoc as a FORM FEED, so the anchor never matched and it reported "nothing missing" for a tree it had not modified. **`whenStable()` ALSO DEADLOCKS UNDER FAKE TIMERS** - a pending timer is a pending task - which is v11.33's HTTP rule with a second cause. 515 client specs (up from 479), 16 breaks and 16 caught, build 483.99 kB against a 500 kB warning and a 600 kB error with `home-page` a 7.63 kB lazy chunk. `template/` untouched. | TASK-206, TASK-133, TASK-124, Q-010 |

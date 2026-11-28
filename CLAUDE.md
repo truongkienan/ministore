@@ -483,7 +483,43 @@ phases arrive (TASK-016).
   `import.meta.glob` over `.html` and `.ts` returns full text. So `icon-css.spec.ts` owns
   USAGE and the trim script owns the stylesheets. Had this gone unprobed, an "every class is
   declared" assertion would have passed for every possible input.
-- **THE CLIENT HAS NO HOME PAGE AND NO TASK BUILDS ONE (v11.41).** `/` serves TASK-121's
+- **FOURTEEN CLIENT ELEMENTS ACROSS NINE PAGES WERE INVISIBLE IN PRODUCTION, and TASK-206
+  fixed it (v11.58).** `.ftco-animate` compiles to `opacity: 0; visibility: hidden` and the
+  template revealed those elements with jQuery Waypoints adding animate.css classes — Q-010
+  dropped jQuery and **animate.css was never copied into this app at all**, so nothing ever
+  took the hidden state off. Both halves of the product page, the shop's cards, the cart's
+  table and totals, checkout's form column, order detail, orders, wishlist, account, and the
+  footer's social links. **`ScrollReveal` attaches by class selector**, so every user must
+  import it — `scroll-reveal-coverage.spec.ts` asserts that pairing, because a page's own
+  spec cannot see this. **The hidden rule is now scoped to `html.ftco-reveal-active`, which
+  the directive adds only once it holds an IntersectionObserver**: a missing directive leaves
+  content VISIBLE rather than hidden, which is the way round the template had backwards.
+- **A jsdom SPEC CANNOT SEE AN INVISIBLE ELEMENT, and three things together hid this for four
+  tasks (v11.58).** Every page spec asserts text, and jsdom has no concept of opacity; the
+  built-in browser cannot reach a dev server started from this shell, so no page had ever been
+  LOOKED at; and `site-footer.ts` claimed in prose that the class "carries no styling of its
+  own", which was false and unverified. **When a visual property is the claim, grep the BUILT
+  stylesheet** — that is what settled it.
+- **THE CLIENT TEMPLATE'S `owl-carousel` CLASS IS A STYLE HOOK AND MUST STAY ON THE SLIDER
+  (v11.58).** `assets/scss/style.scss` nests the whole `&.home-slider` block — `height:
+  650px` included — inside `.owl-carousel`, so the compiled selector is
+  `.owl-carousel.home-slider` and `.home-slider` alone matches no rule. Removing it collapses
+  the hero to zero height with no text assertion affected. Same shape as v11.30's shop dropdown.
+- **`whenStable()` DEADLOCKS UNDER FAKE TIMERS TOO (v11.58)** — a pending timer is itself a
+  pending task, the same cause as v11.33's rule about an unanswered HTTP request. A spec that
+  advances the clock must skip it and use `detectChanges()`.
+- **A CONTROL THAT SETS IS NOT THE CONTROL THAT ADVANCES (v11.58).** A carousel wrap test
+  driven through the dots caught nothing twice: the dots call `goTo`, which SETS the index,
+  while the wrap lives in `next()` — reachable only from the interval. Test the path the
+  behaviour is on, not the control that looks related.
+- **THE CLIENT HAD NO HOME PAGE; TASK-206 BUILT IT (v11.58).** `/` now serves `HomePage` —
+  hero carousel, four service blurbs, a category grid on real categories and a product grid on
+  real catalogue data. **Four of the template's eight sections are deliberately absent**, each
+  asserted absent: the deal-of-the-day countdown (nothing holds an offer end time), the
+  testimonial carousel (**no review-listing endpoint exists**, so the template's five invented
+  quotes would be fabricated reviews), the partner strip and the newsletter form. **`flaticon`
+  is restored, trimmed to its four used glyphs.** The note below records the gap as it stood:
+- **THE CLIENT HAD NO HOME PAGE AND NO TASK BUILT ONE (v11.41).** `/` serves TASK-121's
   placeholder, its `plannedIn: 'TASK-124'` names the task that built the SHOP page, and
   nothing in Phase 12 owns a landing page. A third instance of the TASK-204/205 shape, and
   unlike `about`/`contact` (v11.26) it was unrecorded. A backlog candidate.
@@ -735,8 +771,11 @@ phases arrive (TASK-016).
   form. **Pass `order.hasBeenDelivered()` whenever you ask the machine anything**, or the
   two-argument answer silently reopens the hole — the dashboard DTO did, and no test caught
   it until one was written.
-- **713 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
+- **726 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
   Testcontainers, and in CI on every push and pull request (`.github/workflows/build.yml`).
+  Counted from CI's own log for PR #168 by summing the thirteen per-module totals, not from a
+  local run. The two Angular suites are separate and not in that number: the dashboard has
+  **331** specs and the client **its own**, neither run by Maven nor by CI today.
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
@@ -757,7 +796,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.57. Read the recent entries before starting a task — several record
+- Change Log is at v11.58. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

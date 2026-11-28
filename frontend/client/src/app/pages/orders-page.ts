@@ -8,6 +8,7 @@ import { PageResponse } from '../core/shop.types';
 import { Pagination } from '../shared/pagination';
 import { formatPrice } from '../core/money';
 import { messageFor } from '../core/api-error';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /**
  * Order history — TASK-130.
@@ -40,7 +41,7 @@ import { messageFor } from '../core/api-error';
  */
 @Component({
   selector: 'app-orders-page',
-  imports: [RouterLink, Pagination],
+  imports: [Pagination, RouterLink, ScrollReveal],
   templateUrl: './orders-page.html',
 })
 export class OrdersPage {

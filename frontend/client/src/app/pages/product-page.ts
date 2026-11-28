@@ -8,6 +8,7 @@ import { WishlistService } from '../core/wishlist.service';
 import { SessionStore } from '../core/session.store';
 import { formatPrice } from '../core/money';
 import { messageFor } from '../core/api-error';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /** The template's own fallback photography, as the shop tiles use. */
 const FALLBACK_IMAGE = 'images/product-1.jpg';
@@ -43,7 +44,7 @@ const FALLBACK_IMAGE = 'images/product-1.jpg';
  */
 @Component({
   selector: 'app-product-page',
-  imports: [RouterLink],
+  imports: [RouterLink, ScrollReveal],
   templateUrl: './product-page.html',
 })
 export class ProductPage {

@@ -27,3 +27,93 @@
  * location and the cascade order is explicit in the build configuration.
  */
 @import 'assets/scss/style.scss';
+
+/* The hero carousel's slide buttons — TASK-206.
+ *
+ * owl.carousel supplied `.owl-dots` and Q-010 dropped it, so this is the
+ * replacement's own rule. Absolutely positioned against
+ * `.owl-carousel.home-slider`, which the template already declares
+ * `position: relative` — the buttons sit over the bottom of the 650px hero
+ * rather than pushing the next section down.
+ */
+.home-slider-nav {
+  position: absolute;
+  right: 0;
+  bottom: 24px;
+  left: 0;
+  z-index: 2;
+
+  .btn {
+    min-width: 2.25rem;
+    margin: 0 0.2rem;
+    opacity: 0.85;
+  }
+}
+
+/* ===========================================================================
+ * THE SCROLL-REVEAL FADE, AND A LIVE DEFECT IT CLOSES — TASK-206.
+ * ===========================================================================
+ *
+ * The template above declares `.ftco-animate { opacity: 0; visibility: hidden }`
+ * unconditionally and revealed those elements with jQuery Waypoints adding
+ * animate.css classes. Q-010 dropped jQuery and `animate.css` was never copied
+ * into this app, so NOTHING ever took the hidden state back off: fourteen
+ * elements across nine pages — both halves of the product page, the shop's
+ * cards, the cart's table and totals, checkout's form column, the footer's
+ * social links — have been invisible in the shipped bundle. Verified by
+ * grepping the built stylesheet: one rule, no restore, zero `fadeInUp`.
+ *
+ * THE RULE IS NOW SCOPED TO A DOCUMENT THAT CAN ACTUALLY REVEAL, which is the
+ * part that matters more than the animation. `ScrollReveal` adds
+ * `ftco-reveal-active` to <html> only once it holds an IntersectionObserver, so
+ * if the directive is missing, not imported, or unsupported, the hidden rule
+ * never matches and the content simply shows. The template had this exactly
+ * backwards — hidden by default, visible only if a mechanism works — which is
+ * why a dropped dependency silently emptied nine pages.
+ *
+ * The keyframes are written out rather than pulled from animate.css: that
+ * library is ~70 kB of CSS for the one effect this needs, against a 500 kB
+ * warning budget the client is already close to (v11.41).
+ */
+/* VISIBLE BY DEFAULT, overriding the template's rule above by cascade order
+ * rather than by editing it. Same specificity (0,1,0), declared later, so this
+ * wins — and `assets/scss/style.scss` stays a faithful copy of the vendored
+ * source, which it would not if the rule were deleted from it. The two rules
+ * below are (0,2,0) and (0,3,0), so each beats this in turn. */
+.ftco-animate {
+  opacity: 1;
+  visibility: visible;
+}
+
+html.ftco-reveal-active .ftco-animate {
+  opacity: 0;
+  visibility: hidden;
+}
+
+html.ftco-reveal-active .ftco-animate.ftco-animated {
+  opacity: 1;
+  visibility: visible;
+  animation: ftco-fade-in-up 0.65s ease-out both;
+}
+
+@keyframes ftco-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* An honoured preference, not a nicety: `prefers-reduced-motion` exists for
+ * vestibular disorders, and a fade that moves 24px vertically is exactly the
+ * kind of thing it is set to avoid. The element still becomes visible — only
+ * the movement is dropped — so the preference cannot hide content. */
+@media (prefers-reduced-motion: reduce) {
+  html.ftco-reveal-active .ftco-animate.ftco-animated {
+    animation: none;
+  }
+}
