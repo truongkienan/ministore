@@ -35,6 +35,18 @@ spring:
               predicates:
                 - Path=/api/v1/internal/orders/**
 
+            # TASK-205. BEFORE internal-api for the same reason order-internal
+            # is: Spring Cloud Gateway matches in DECLARATION order, so
+            # Path=/api/v1/internal/** would otherwise swallow this and the
+            # dashboard's customer lookup would answer 404 from
+            # internal-identity-service. v11.23 records that exact failure for
+            # order-service, and v11.34's RouteCoverageTest exists because three
+            # services were unrouted this way.
+            - id: customer-internal
+              uri: ${CUSTOMER_URI:http://localhost:8096}
+              predicates:
+                - Path=/api/v1/internal/customers/**
+
             - id: internal-api
               uri: ${INTERNAL_IDENTITY_URI:http://localhost:8092}
               predicates:

@@ -51,6 +51,16 @@ ministore:
     audience: ministore-storefront-test
     public-key-path: set-by-AbstractIntegrationTest
 
+  # TASK-205's internal chain. A DIFFERENT issuer and a DIFFERENT key pair from
+  # the customer one - using a single pair for both would make every test pass
+  # while the cryptographic separation between the two account domains was
+  # broken, which is the one thing these values exist to prove.
+  internal-token:
+    issuer: https://auth.test.local/internal
+    audience: ministore-dashboard-test
+    service-audience: ministore-internal-test
+    public-key-path: set-by-AbstractIntegrationTest
+
   # Never called: AddressHierarchyClient is replaced with @MockitoBean, because
   # the ward hierarchy is address-service's data and TASK-053 has not seeded it.
   # Unreachable, so a test that forgets the mock fails loudly rather than hanging.
