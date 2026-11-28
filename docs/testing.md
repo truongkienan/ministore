@@ -1,6 +1,246 @@
 # MiniStore — Testing Strategy
 
-> **Placeholder.** Filled in by Phase 15.
+| Field | Value |
+|---|---|
+| Version | v1.0 |
+| Created | 2026-11-28 |
+| Covers | TASK-155 — the shape of the suite, what each layer owns, naming and placement conventions, and the traps this project has actually hit |
 
-Will hold the unit, integration, system, security and API testing approach, including
-Testcontainers for database, Kafka and Redis integration tests.
+## This project does not have a test pyramid
+
+It has the opposite, and that is deliberate rather than neglected. Counted from
+`services/*/src/test`:
+
+| Kind | Files | What it means here |
+|---|---|---|
+| Integration, against a real engine | **55** | `@SpringBootTest` with a Testcontainers PostgreSQL, Redis, Kafka or MongoDB |
+| Plain unit, no Spring context | **11** | Arithmetic, validators, and the project-wide invariant guards |
+| Shared base classes | 9 | One `AbstractIntegrationTest` per service |
+| Context-only, no container | 3 | Service skeletons whose expected result is "starts and reports healthy" |
+
+Plus **32** client spec files and **25** dashboard spec files under vitest.
+
+Totals: **657 backend tests, 479 client, 307 dashboard — 1,443.**
+
+The classic advice is many unit tests, fewer integration tests, fewest end-to-end. This
+suite inverts it because **almost every defect this project has actually shipped lived in
+the gap between two components, where a unit test cannot see.** A sample, all of them real
+and all recorded in the Change Log:
+
+- Three services were routed nowhere at the gateway. Each worked perfectly on its own port
+  and 404'd through the gateway, and every service's own suite passed throughout (v11.23,
+  v11.34).
+- `management.kafka.*` in catalog-service bound to nothing for three phases. The producer
+  silently used client defaults instead of the configured durability (v11.1).
+- `spring.data.mongodb.*` under Boot 4 is deprecated at error level and silently ignored,
+  and `spring.mongodb.uri` defaults to `mongodb://localhost/test` — so the wrong spelling
+  connects to the wrong database and works in development (v11.45).
+- Five real Kafka events were published into the development broker by a test suite nobody
+  had pinned to a test broker (v11.2).
+- `@Indexed` on a MongoDB document creates no index, because `auto-index-creation` defaults
+  to false. It compiles, documents an intention, and does nothing (v11.45).
+
+The common shape: **a mechanism that runs, throws nothing, and does nothing.** Mocks
+reproduce the intention, so a unit test of a mocked collaborator asserts the thing that was
+already believed. Only a real engine, a real broker or a real route table disagrees.
+
+**So the rule is: if a behaviour depends on something outside the class, test it against the
+real thing.** Containers are cheap; a wrong belief that survives for three phases is not.
+
+## The four layers, and what each owns
+
+### 1. Plain unit — no Spring, no container
+
+For logic that depends on nothing: `StockArithmeticTest`, `AnyAudienceValidatorTest`,
+`AdministrativeCodeTest`. If a test needs a mock of a collaborator to exist, that is a
+signal it belongs one layer down, not that a mock is needed.
+
+**Mocks are for service boundaries, and nothing else.** Mockito appears in 9 of 78 backend
+files, 21 `@MockitoBean` declarations, and every single one stands in for another
+service's client: `AddressHierarchyClient`, `CartClient`, `CustomerClient`,
+`ProductLookupClient`, `StockCheckClient`. Not one mocks a repository, a `JdbcTemplate`, a
+`MongoTemplate` or a Kafka template.
+
+That line is the whole policy, and it follows from the rule above. You cannot run eleven
+services inside one service's suite, so the boundary gets a mock. You *can* run your own
+database, so it never does — mocking a `JdbcTemplate` tests the author's belief about SQL,
+while a container tests the SQL.
+
+### 2. Integration — the default, against the real engine
+
+`AbstractIntegrationTest` per service, `@SpringBootTest` with `@ServiceConnection`.
+
+**The container starts in a static initializer and is never stopped.** Not `@Container`,
+and this is the single most important convention in this file:
+
+```java
+@ServiceConnection
+static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+static { POSTGRES.start(); }
+```
+
+`@Container` stops the container after each test class, while **Spring caches the
+application context across classes** — so the next class inherits a connection pool
+pointing at a dead container. This project has already hit that. One container per JVM,
+shared by every class that shares the context.
+
+Pin the image to the same major version the stack runs (`postgres:17-alpine`, `mongo:8`,
+`apache/kafka:4.0.0`). A test that passes against a different engine version than
+development runs is a result about the wrong thing.
+
+### 3. Web layer — MockMvc inside the service
+
+Ten of the eleven services use MockMvc to assert status codes, bodies and the security
+chain. The exception is `customer-auth-service`, which drives its service layer directly —
+worth knowing rather than assuming, because it means **the only coverage of that service's
+HTTP surface is whatever crosses the gateway, and nothing does yet.** **Boot 4 note:** `AutoConfigureMockMvc` moved to
+`org.springframework.boot.webmvc.test.autoconfigure` and ships in
+`spring-boot-webmvc-test`, which `spring-boot-starter-test` does NOT bring — the failure is
+a plain "cannot find symbol" that reads like a bad import.
+
+**What this layer structurally cannot see: anything above the service.** Every MockMvc test
+runs inside one service and never crosses the gateway, which is exactly why three services
+shipped unrouted. That gap is covered by layer 4, not here.
+
+### 4. Project-wide invariant guards
+
+The layer this project leans on hardest, and the one a standard pyramid has no name for.
+Each guards a property **no single component owns**, usually one duplicated across files by
+hand, where divergence is silent:
+
+| Guard | Property | Born from |
+|---|---|---|
+| `RouteCoverageTest` | Every configured service URI is reachable by some route | Three services shipped unrouted |
+| `ServicePortTest` | Each port is unique and agrees across `application.yml`, `start-all.sh` and the parent pom | The eleventh hand-assignment |
+| `KafkaTestIsolationTest` | No service's tests can reach the development broker | Five real events published |
+| `TopicDeclarationTest` | Topic declarations match the catalogue | — |
+| `ChangeLogVersionTest` | `CLAUDE.md`'s version marker matches `task_list.md` | The section went stale twice in one day |
+| `ContractShapeTest` | The shared contract shapes | — |
+| `app.routes.spec.ts` / `api.config.spec.ts` | Every route is `loadComponent`, never `component` | `component:` compiles and silently un-lazies the page |
+| `icon-css.spec.ts` | Every icon class used is declared | 2,316 declarations trimmed |
+
+**Write one whenever configuration is duplicated across files by hand.** The test is cheap;
+discovering the divergence from a browser three months later is not.
+
+## Naming and placement
+
+- **`*Test.java`, always.** All 78 backend test files use it — no `*Tests`, no `*IT`. One
+  suffix means one Surefire pattern and no file that silently never runs.
+- Mirror the production package. `com.ministore.order.web.OrderControllerTest` sits beside
+  `OrderController`.
+- `*.spec.ts` on the frontend, beside the file under test.
+- **`@DisplayName` where the name is a sentence worth reading** — currently 4 of 78 files,
+  all project-wide guards, where the display name states the invariant
+  ("every configured service is actually routed"). Not required elsewhere.
+- Name the behaviour, not the method: `refusesADuplicateSourceEvent`, not `testSave`.
+
+## Test configuration
+
+**`src/test/resources/application.yml` REPLACES the main one; it does not merge.** Boot
+resolves `classpath:/application.yml` to the first match and `target/test-classes` precedes
+`target/classes`. TASK-201 found three services where that shadowing had silently removed a
+whole Kafka block. **Anything the application needs must be repeated there.**
+
+Two things every test config must do:
+
+- **Point datastores and brokers at somewhere unreachable** — `bootstrap-servers:
+  localhost:1`, `uri: mongodb://localhost:1/...`. A container overrides it through
+  `@ServiceConnection`; a test that forgot one then fails fast instead of reaching the
+  development stack.
+- **`server.port: 0`.** A fixed port in a test config collides with a running instance.
+
+## Writing a test that can actually fail
+
+A passing test proves nothing until it has failed for the right reason. Several of this
+project's tests passed for every possible input before anyone checked.
+
+**Break probes.** For a behaviour worth asserting, change the production code so the
+behaviour is wrong, and confirm the suite goes red. This has caught, among others: a
+redundant guard hiding behind template branch order (three times), four uncovered
+behaviours in one task, and an "every class is declared" assertion that would have passed
+whatever the stylesheet said.
+
+**A break probe can itself be broken, and it has been twice.** Once the replacement changed
+the file without changing behaviour; once the script invoked `./mvnw.cmd`, which cmd cannot
+resolve, so every verifier returned non-zero and **all eight breaks reported "caught" with
+zero tests run.** A probe must therefore:
+
+1. **sanity-check that the suite PASSES on a clean tree** before any verdict is trusted;
+2. fail loudly if the test command did not actually run;
+3. verify the break breaks *the thing it names* — a replacement that changes nothing, or
+   fails to compile, proves nothing about coverage.
+
+A false "caught" is worse than a false "uncaught": the second prompts investigation, the
+first ends it.
+
+**An uncaught break is not always a coverage gap.** Sometimes it means the thing is not
+load-bearing — `[selected]` on a `formControlName` select, or `auto-index-creation` with no
+annotations to act on. Record which, and correct the comment that claimed otherwise.
+
+## Frontend specifics
+
+- **Angular's TestBed resolves `HttpClient` against a real `FetchBackend` when nothing
+  provides one.** A spec that forgets `provideHttpClientTesting()` does not fail — it calls
+  `localhost:8090` for real.
+- **`httpResource` has three traps.** It schedules its fetch through an effect, so nothing
+  is requested at construction and `expectOne` reports none — `ApplicationRef.tick()`
+  flushes it. `whenStable()` **deadlocks** before a flush, because an unanswered request is
+  itself a pending task. With a navigation in flight neither ordering works: interleave
+  drain / tick / flush in a loop.
+- **`HttpTestingController.match()` and `expectOne()` CONSUME** what they return. Capture
+  once.
+- **`value()` on an errored `httpResource` throws**; `?.` cannot save it. Use `hasValue()`.
+- **A `.css` import yields an empty string** under Angular's test builder — probed with both
+  `?raw` and `?inline` — while `.html` and `.ts` return full text. An assertion over
+  stylesheet contents passes for every possible input.
+- **Assert the RENDERED value, not the computed one**, for anything a template binds.
+
+## Coverage expectation
+
+**No percentage target, deliberately.** A line-coverage number is satisfied by tests that
+execute code without asserting anything about it, and every defect listed at the top of this
+file sat in fully-executed code.
+
+The expectation is per behaviour instead:
+
+- Every **business rule** has a test that fails when the rule is removed.
+- Every **error path a client must distinguish** has one — codes, not just statuses. This
+  system returns several same-status failures that need opposite handling.
+- Every **cross-file or cross-service invariant** has a guard (layer 4).
+- Every **defect found** gets a test asserting the property that was violated, not the
+  instance of it.
+
+What is explicitly *not* expected: tests for getters, for framework behaviour, or for
+mapping code with no branches.
+
+## What tests do not cover, and is known not to
+
+Stated so that a green suite is not mistaken for a verified system:
+
+- **Anything by eye.** No visual or screenshot testing exists; "it looks right" is always a
+  human check.
+- **End-to-end across services.** Phase 19 owns that. Today every backend test runs inside
+  one service, and layer 4 covers only what is statically checkable.
+- **The Mongo init script.** A plain `mongo:8` container never runs
+  `docker-entrypoint-initdb.d`, so `NotificationDocumentTest` recreates the three indexes
+  and proves they *work*, not that the script creates them.
+- **Write paths whose only writer is blocked.** TASK-112's expected result is proved through
+  the repository because TASK-113's consumer does not exist yet — the same two-halves
+  treatment TASK-197 recorded.
+
+---
+
+## Known divergence
+
+`NotificationDocumentTest` is **the only `@Container` annotation in the entire backend.**
+Every other occurrence of that word in `src/test` is the base classes' own comment warning
+against it.
+
+It is correct today — that container serves one class, so nothing inherits a dead pool —
+but it is precisely the pattern this file warns about, and the warning exists because the
+project already paid for it once. It should move to the static-initializer shape when
+notification-service gains a second integration test, which TASK-113 will.
+
+Recorded rather than quietly left, because a convention with one unexplained exception is
+how the exception becomes the convention.
