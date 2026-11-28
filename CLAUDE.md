@@ -50,6 +50,26 @@ failure of the task regardless of how good the output was.
 10. **Work incrementally.** One task at a time, in task-list order. Check dependencies before
     starting a task. After finishing, explain what changed and how I verify it works.
 
+11. **Pull requests: you may open one and arm auto-merge, and only in this one way.**
+    This is a standing exception to rules 3 and 5 — the only one. Once a task's work and its
+    records are committed and pushed, you may, without asking again:
+    - `gh pr create --base main --head <the current feature branch>`
+    - `gh pr merge --auto --merge` to queue it behind CI
+
+    You may NEVER: merge a pull request CI has not passed; use `--admin` or any flag that
+    bypasses a required check; push or merge directly to `main`; force-push any branch; or
+    reopen a branch I have closed.
+
+    **If `gh` reports that auto-merge is unavailable, STOP and tell me.** That message means
+    `main` has no required status check, so merging would be unchecked — which is a reason to
+    stop, never a reason to merge it by hand.
+
+    Report the PR number and that auto-merge is armed. Do not poll CI or wait for it.
+
+    `gh` lives at `C:\Program Files\GitHub CLI\gh.exe` and is on the machine PATH, but a shell
+    started before it was installed will not see it — use the full path rather than concluding
+    it is missing, which is a mistake already made once.
+
 ## Project files
 
 | File | Role |
