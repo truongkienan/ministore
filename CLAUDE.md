@@ -639,7 +639,13 @@ phases arrive (TASK-016).
   `PAYMENT_DB_URL`, `PAYMENT_DB_USER` and `PAYMENT_PORT` are not, and the first two have no
   defaults in payment-service's yml — so a fresh clone following the example file has
   payment-service fail to start. Unfixed; a gap from TASK-101/102.
-- **657 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
+- **A LIVE DEFECT IN THE ORDER STATE MACHINE, found by TASK-156 and unfixed (v11.48).**
+  `OrderTransition` lets a DELIVERED order reach CANCELLED and REFUNDED via PAID, and the
+  graph has a CYCLE — both contradicting decisions recorded in that same file. TASK-103
+  introduced it; four integration tests over three phases missed it, because each walked a
+  path expected to work. **TASK-207 owns the fix**, which needs a product decision. The three
+  tests exposing it assert the CURRENT behaviour on purpose, so changing the graph fails them.
+- **684 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
   Testcontainers, and in CI on every push and pull request (`.github/workflows/build.yml`).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
@@ -661,7 +667,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.47. Read the recent entries before starting a task — several record
+- Change Log is at v11.48. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
