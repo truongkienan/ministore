@@ -56,12 +56,26 @@ management:
       show-details: always
 
 ministore:
-  # The storefront issuer, not the internal one. TASK-080's endpoints are for
-  # customers; nothing in this service answers to a dashboard token.
+  # TWO ISSUERS SINCE TASK-205. This comment used to read "nothing in this
+  # service answers to a dashboard token", which was true until the staff
+  # customer listing was added — corrected rather than deleted, because the
+  # change of fact is the point.
+  #
+  # The storefront issuer. TASK-080's endpoints are for customers and authorize
+  # by ownership against the token subject.
   customer-token:
     issuer: ${CUSTOMER_AUTH_ISSUER}
     audience: ${CUSTOMER_AUTH_AUDIENCE}
     public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
+
+  # The internal issuer, for /api/v1/internal/customers — TASK-205. A DIFFERENT
+  # key pair, which is what makes the two account domains separable by
+  # cryptography rather than by an `if`. Same four keys order-service reads.
+  internal-token:
+    issuer: ${INTERNAL_AUTH_ISSUER}
+    audience: ${INTERNAL_AUTH_AUDIENCE}
+    service-audience: ${INTERNAL_AUTH_INTERNAL_AUDIENCE}
+    public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
 
   # Resolved through platform DNS with no registry — TASK-033's decision.
   # ADDRESS_URI is not set in .env, so this falls through to the default, the

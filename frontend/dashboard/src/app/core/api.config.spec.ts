@@ -2,6 +2,7 @@ import { Route } from '@angular/router';
 import { routes } from '../app.routes';
 import { environment } from '../../environments/environment';
 import { API_BASE_URL, INTERNAL_AUTH } from './api.config';
+import { PlaceholderPage } from '../pages/placeholder-page';
 
 /**
  * That the build configuration reaches the code — TASK-146.
@@ -84,6 +85,80 @@ describe('route loading', () => {
       expect(route.component, `route "${route.path}" is eagerly loaded`).toBeUndefined();
       expect(route.loadComponent, `route "${route.path}" has no loader`).toBeDefined();
     }
+  });
+
+  /**
+   * NO ROUTE SERVES THE PLACEHOLDER ANY MORE — TASK-205, and a break probe is
+   * why this exists.
+   *
+   * Reverting `/customers` to `PlaceholderPage` broke NOTHING: the test above
+   * only asks that a loader exists, and `customers-page.spec.ts` constructs the
+   * component directly rather than routing to it. So the dashboard could lose a
+   * whole page to a one-line change with a green suite — which is how
+   * `/customers` and `/` came to sit on placeholders for an entire phase in the
+   * first place (v11.17, v11.18).
+   *
+   * EMPTY, NOT A LIST, because TASK-204 and TASK-205 filled the last two: every
+   * dashboard route now has a real page. If a later task adds a route ahead of
+   * its page, this fails and the right move is to name it here with the task
+   * that owns it — deliberately, which is the whole point.
+   *
+   * The component is RESOLVED rather than compared by loader identity: that is
+   * the only thing reachable from here, and it also catches a route that writes
+   * its own inline import of the placeholder. The client's
+   * `app.routes.spec.ts` does the same, for the same reason.
+   *
+   * BY IDENTITY, NOT BY `.name`, AND THE FIRST VERSION GOT THAT WRONG. It
+   * compared `loaded.name === 'PlaceholderPage'` and caught nothing — because
+   * **Angular's compiler renames the class with a leading underscore**. The
+   * resolved components are `_HomePage`, `_CustomersPage`, `_PlaceholderPage`,
+   * so an exact comparison against the authored name never matches and the
+   * assertion passed for every possible route table. Found by a break probe
+   * reporting UNCAUGHT, then by printing what the loaders actually resolve to.
+   *
+   * Comparing the class itself cannot drift that way, and it is what the
+   * client's spec already does.
+   */
+  it('leaves no route on the placeholder except the 404', async () => {
+    const placeholders: string[] = [];
+
+    for (const route of [...topLevel, ...shellChildren]) {
+      const loaded = await (route.loadComponent as () => Promise<unknown> | unknown)();
+      if (loaded === PlaceholderPage) {
+        placeholders.push(route.path ?? '(root)');
+      }
+    }
+
+    /*
+     * THE WILDCARD IS THE ONE LEGITIMATE USER, and a first version of this test
+     * forgot it and failed on a correct route table. `**` renders TASK-134's
+     * 404 mapping through the placeholder — a signed-in user who mistypes a URL
+     * gets "page not found" inside the shell, with navigation to get out with.
+     *
+     * Asserted as an EXACT list rather than filtered out, so adding a second
+     * placeholder route fails here and has to be justified. That is the whole
+     * point: `/` and `/customers` sat on placeholders for an entire phase
+     * (v11.17, v11.18) with nothing to notice.
+     */
+    expect(placeholders).toEqual(['**']);
+  });
+
+  /**
+   * NOT VACUOUS — the loaders must actually resolve to components, or the check
+   * above passes by never comparing anything. The second assertion is the one
+   * that would have caught the `.name` mistake: it proves the resolved value is
+   * the real class, which is what identity comparison needs.
+   */
+  it('resolves every loader to a real component class', async () => {
+    for (const route of [...topLevel, ...shellChildren]) {
+      const loaded = await (route.loadComponent as () => Promise<unknown> | unknown)();
+
+      expect(typeof loaded, `route "${route.path}" resolved to nothing`).toBe('function');
+    }
+
+    // And the comparison target is itself a class, so `=== PlaceholderPage`
+    // above is comparing against something rather than undefined.
+    expect(typeof PlaceholderPage).toBe('function');
   });
 
   /**

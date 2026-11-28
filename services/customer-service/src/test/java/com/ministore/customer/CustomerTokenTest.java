@@ -31,7 +31,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class CustomerTokenTest extends AbstractIntegrationTest {
 
-    @Autowired private JwtDecoder jwtDecoder;
+    /*
+     * BY NAME, NOT BY TYPE, SINCE TASK-205 ADDED A SECOND DECODER.
+     *
+     * This field was `JwtDecoder jwtDecoder` and the context stopped starting:
+     * "expected single matching bean but found 2: customerJwtDecoder,
+     * internalJwtDecoder". Spring falls back to the parameter or field NAME when
+     * a type is ambiguous, so each injection point must now spell the decoder it
+     * wants. A loud failure at startup rather than a quiet one — the alternative
+     * would have been this class silently verifying the wrong decoder.
+     */
+    @Autowired private JwtDecoder customerJwtDecoder;
+
+    /** TASK-205's chain. Present here to assert the separation BOTH ways. */
+    @Autowired private JwtDecoder internalJwtDecoder;
+
     @Autowired private CustomerTokenProperties properties;
 
     private JwtEncoder trusted;
@@ -46,7 +60,7 @@ class CustomerTokenTest extends AbstractIntegrationTest {
         String token = mint(trusted, properties.issuer(), properties.audience(),
             Instant.now().plusSeconds(900));
 
-        assertThat(jwtDecoder.decode(token).getSubject()).isNotNull();
+        assertThat(customerJwtDecoder.decode(token).getSubject()).isNotNull();
     }
 
     /**
@@ -68,7 +82,7 @@ class CustomerTokenTest extends AbstractIntegrationTest {
         String token = mint(other, properties.issuer(), properties.audience(),
             Instant.now().plusSeconds(900));
 
-        assertThatThrownBy(() -> jwtDecoder.decode(token))
+        assertThatThrownBy(() -> customerJwtDecoder.decode(token))
             .isInstanceOf(JwtException.class);
     }
 
@@ -77,7 +91,7 @@ class CustomerTokenTest extends AbstractIntegrationTest {
         String token = mint(trusted, properties.issuer(), "ministore-dashboard",
             Instant.now().plusSeconds(900));
 
-        assertThatThrownBy(() -> jwtDecoder.decode(token))
+        assertThatThrownBy(() -> customerJwtDecoder.decode(token))
             .isInstanceOf(JwtException.class);
     }
 
@@ -89,7 +103,7 @@ class CustomerTokenTest extends AbstractIntegrationTest {
         String token = mint(trusted, properties.issuer(), "ministore-internal",
             Instant.now().plusSeconds(900));
 
-        assertThatThrownBy(() -> jwtDecoder.decode(token))
+        assertThatThrownBy(() -> customerJwtDecoder.decode(token))
             .isInstanceOf(JwtException.class);
     }
 
@@ -98,7 +112,7 @@ class CustomerTokenTest extends AbstractIntegrationTest {
         String token = mint(trusted, "https://auth.elsewhere.invalid/customer",
             properties.audience(), Instant.now().plusSeconds(900));
 
-        assertThatThrownBy(() -> jwtDecoder.decode(token))
+        assertThatThrownBy(() -> customerJwtDecoder.decode(token))
             .isInstanceOf(JwtException.class);
     }
 
@@ -108,7 +122,7 @@ class CustomerTokenTest extends AbstractIntegrationTest {
         String token = mint(trusted, properties.issuer(), properties.audience(),
             Instant.now().minusSeconds(300));
 
-        assertThatThrownBy(() -> jwtDecoder.decode(token))
+        assertThatThrownBy(() -> customerJwtDecoder.decode(token))
             .isInstanceOf(JwtException.class);
     }
 
@@ -117,13 +131,13 @@ class CustomerTokenTest extends AbstractIntegrationTest {
         String token = mint(trusted, properties.issuer(), properties.audience(),
             Instant.now().plusSeconds(900));
 
-        assertThatThrownBy(() -> jwtDecoder.decode(tamper(token)))
+        assertThatThrownBy(() -> customerJwtDecoder.decode(tamper(token)))
             .isInstanceOf(JwtException.class);
     }
 
     @Test
     void aMalformedTokenIsRejected() {
-        assertThatThrownBy(() -> jwtDecoder.decode("not.a.jwt"))
+        assertThatThrownBy(() -> customerJwtDecoder.decode("not.a.jwt"))
             .isInstanceOf(JwtException.class);
     }
 
@@ -165,5 +179,42 @@ class CustomerTokenTest extends AbstractIntegrationTest {
         return token.substring(0, signature)
             + (first == 'A' ? 'B' : 'A')
             + token.substring(signature + 1);
+    }
+
+    // ================================================================
+    //  TASK-205: the separation asserted in BOTH directions
+    // ================================================================
+
+    /**
+     * A CUSTOMER TOKEN IS REFUSED BY THE INTERNAL DECODER.
+     *
+     * Every test above checks that the customer decoder refuses foreign tokens.
+     * TASK-205 added a second chain to this service, so the interesting question
+     * became the reverse one: can a storefront token reach the staff endpoints?
+     *
+     * It cannot, and it fails at the SIGNATURE rather than at the issuer or the
+     * audience — the two decoders are built from different key pairs, which is
+     * what `authentication.md` means by "enforced by cryptography rather than by
+     * remembering to write an `if`". The refusal therefore survives any mistake
+     * in the claim validators.
+     *
+     * This is the assertion that would fail if someone "simplified" the two
+     * decoders into one, which is the shape of mistake that looks like cleanup.
+     */
+    @Test
+    void theInternalDecoderRefusesAWellFormedCustomerToken() {
+        String token = mint(trusted, properties.issuer(), properties.audience(),
+            Instant.now().plusSeconds(900));
+
+        assertThatThrownBy(() -> internalJwtDecoder.decode(token))
+            .isInstanceOf(JwtException.class);
+    }
+
+    /** And the customer decoder is the one that accepts it, so the above is not vacuous. */
+    @Test
+    void theCustomerDecoderAcceptsTheSameToken() {
+        assertThat(customerJwtDecoder.decode(mint(trusted, properties.issuer(), properties.audience(),
+            Instant.now().plusSeconds(900))).getSubject())
+            .isNotBlank();
     }
 }

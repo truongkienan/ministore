@@ -578,6 +578,42 @@ phases arrive (TASK-016).
   `HomePage`: four figure cards, two **hand-built inline SVG** charts (v11.56 — 7.5 kB of
   budget headroom, so no charting library fits), and TASK-139's `DataTable`. **TASK-205 is
   still blocked** on an internal-facing customer endpoint that does not exist.
+- **`(:x is null or ...)` BREAKS ON A BIND POSITION WITH NO TYPE CONTEXT, NOT ON A
+  PARTICULAR JAVA TYPE (v11.59).** `OrderRepository` says "Enums and strings survived it;
+  Instant did not" — true of the usage there and misleading as a rule, now corrected in
+  place. `CustomerRepository.search` hit it on a **String** inside `lower(?)`: PostgreSQL
+  inferred `bytea` and answered **"function lower(bytea) does not exist"**, eleven tests red.
+  **Casting only the `is null` occurrence is not enough** — a named parameter renders as one
+  bind per occurrence and each is typed independently — so cast EVERY occurrence. Doing that
+  is why this one could stay a readable `@Query` where order-service had to move to a
+  Specification.
+- **`like ? escape ''` IS STILL WHAT HIBERNATE EMITS (v11.59, confirmed in generated SQL).**
+  An empty escape character means no escape processing in PostgreSQL, so escaping a user's
+  `%` and `_` in Java does nothing. **Strip the wildcards instead** — a support agent typing
+  `%` wants no results, not every row.
+- **customer-service NOW SERVES BOTH ACCOUNT DOMAINS (v11.59, TASK-205), the second service
+  to.** Two filter chains with the narrower internal path first, two decoders from DIFFERENT
+  key pairs, a `typ`-dependent converter, and the gateway route declared before `internal-api`.
+  **This is not a weakening of the two-domain rule**: the rule governs accounts and tokens,
+  not which service holds which data, and `customer:read` has been seeded on ORDER_MANAGER
+  since Phase 4 with no endpoint behind it. **`customers` holds NO CREDENTIALS** — they live
+  in customer-auth-service's own database — so there is no password to leak and no lockout
+  state any dashboard page could show or change.
+- **ANGULAR RENAMES COMPONENT CLASSES WITH A LEADING UNDERSCORE (v11.59).** A resolved
+  `loadComponent` yields `_HomePage`, `_CustomersPage`, `_PlaceholderPage` — so comparing
+  `.name` against the authored name NEVER matches and an assertion built on it passes for
+  every possible input. **Compare the class by IDENTITY.** Found by a break probe reporting
+  UNCAUGHT twice, then by printing what the loaders actually resolve to.
+- **ADDING A SECOND `JwtDecoder` BREAKS INJECTION BY TYPE, LOUDLY (v11.59).** The existing
+  bean had to be renamed `customerJwtDecoder`, and `CustomerTokenTest` then failed to start
+  with "expected single matching bean but found 2". Spring falls back to the field or
+  parameter NAME, so every injection point must spell the decoder it wants — a startup
+  failure rather than a silent verification of the wrong one.
+- **BOTH OF v11.18's ORPHANED DASHBOARD PAGES ARE NOW BUILT (v11.57, v11.59).** TASK-204 did
+  the home page; TASK-205 did the customer directory and the endpoint it needed. **TASK-205
+  was recorded as blocked and was not** — a missing endpoint is work, not one of rule 5's four
+  blockers, and the decision it needed was mine under rule 3. Worth remembering when a status
+  line written under the old agreement says "blocked".
 - **Two dashboard pages had no owning task; they are now TASK-204 and TASK-205 in the
   backlog (v11.17 found it, v11.18 added them).** Nothing in Phase 13 builds the
   dashboard home or a customer list — 140 is internal users, 141 roles, 142 catalog,
@@ -796,7 +832,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.58. Read the recent entries before starting a task — several record
+- Change Log is at v11.59. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -128,9 +128,17 @@ export const routes: Routes = [
         data: { title: 'Inventory', requiredPermission: 'inventory:read' },
       },
       {
+        /*
+         * TASK-205 replaced the placeholder here, filling the second of the two
+         * gaps v11.18 recorded. The page was the smaller half: TASK-080's
+         * customer endpoints authorize by OWNERSHIP against the token subject,
+         * so an internal token has no path through them and none of them lists
+         * anybody. customer-service gained an internal filter chain and
+         * `GET /api/v1/internal/customers` for this.
+         */
         path: 'customers',
-        loadComponent: () => import('./pages/placeholder-page').then((m) => m.PlaceholderPage),
-        data: { title: 'Customers', plannedIn: 'no Phase 13 task yet', requiredPermission: 'customer:read' },
+        loadComponent: () => import('./pages/customers-page').then((m) => m.CustomersPage),
+        data: { title: 'Customers', requiredPermission: 'customer:read' },
       },
       {
         // TASK-140, the first route here that is a real page rather than a

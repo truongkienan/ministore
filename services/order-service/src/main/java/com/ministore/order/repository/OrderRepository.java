@@ -109,9 +109,18 @@ public interface OrderRepository extends JpaRepository<Order, UUID>,
     // more readable right up until it runs:
     //
     //   1. `(:placedFrom is null or o.placedAt >= :placedFrom)` renders ONE
-    //      named parameter as TWO independent JDBC binds, and the `is null` one
-    //      carries no type. PostgreSQL answers "could not determine data type of
-    //      parameter $7". Enums and strings survived it; Instant did not.
+    //      named parameter as TWO independent JDBC binds, each typed on its own.
+    //      PostgreSQL answers "could not determine data type of parameter $7".
+    //
+    //      THE SECOND SENTENCE HERE USED TO READ "Enums and strings survived it;
+    //      Instant did not", and TASK-205 proved that misleading. It is true of
+    //      the usage in THIS file and false as a general rule: the condition is
+    //      a bind position with no type CONTEXT, not a particular Java type.
+    //      `CustomerRepository.search` hit it on a String, inside `lower(?)` —
+    //      PostgreSQL inferred `bytea` and answered "function lower(bytea) does
+    //      not exist". The fix there was to cast EVERY occurrence of the
+    //      parameter rather than only the `is null` one, which is also why that
+    //      query could stay a readable @Query where this one could not.
     //
     //   2. Hibernate emits `like ? escape ''` — an EMPTY escape character, which
     //      in PostgreSQL means no escape processing at all. So LIKE-escaping the
