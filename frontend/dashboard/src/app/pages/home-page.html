@@ -1,0 +1,243 @@
+<!--
+  The dashboard home page — TASK-204.
+
+  The template's index.html laid out four stat cards, two charts and a table.
+  All three were driven by things Q-009 bans: Chart.js 2.8.0 from cdnjs,
+  DataTables from cdn.datatables.net, and jQuery. The cards are Bootstrap
+  classes with real figures behind them, the charts are hand-built SVG (v11.56
+  — the budget left 7.5 kB, and no charting library fits in that), and the
+  table is TASK-139's DataTable, which already serves four other pages.
+-->
+<h1 class="mt-4">Dashboard</h1>
+<app-breadcrumb [trail]="['MiniStore dashboard']" />
+
+@if (error()) {
+  <div class="alert alert-danger" role="alert">{{ error() }}</div>
+}
+
+<!--
+  THE FOUR FIGURE CARDS. The template's colours are kept — primary, warning,
+  success, danger — and assigned by MEANING rather than by position: warning for
+  orders waiting on someone, danger for stock running out. The two gated cards
+  are last so that a user without those permissions sees a row that still fills
+  from the left rather than one with holes in it.
+-->
+<div class="row">
+  <div class="col-xl-3 col-md-6">
+    <div class="card bg-primary text-white mb-4">
+      <div class="card-body">
+        <div class="h4 mb-0">{{ ordersToday() ?? '—' }}</div>
+        <div class="small">Orders today</div>
+      </div>
+      <div class="card-footer d-flex align-items-center justify-content-between">
+        <a class="small text-white stretched-link" routerLink="/orders">View orders</a>
+        <div class="small text-white"><i class="fas fa-angle-right"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-3 col-md-6">
+    <div class="card bg-warning text-white mb-4">
+      <div class="card-body">
+        <div class="h4 mb-0">{{ awaitingPayment() ?? '—' }}</div>
+        <div class="small">Awaiting payment</div>
+      </div>
+      <div class="card-footer d-flex align-items-center justify-content-between">
+        <!--
+          The Orders page's own status filter, pre-set. PENDING is the status
+          this figure counts, so the link has to land on the same set of rows
+          the number came from or the two disagree in front of the operator.
+        -->
+        <a class="small text-white stretched-link"
+           routerLink="/orders"
+           [queryParams]="{ status: 'PENDING' }">View pending</a>
+        <div class="small text-white"><i class="fas fa-angle-right"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-3 col-md-6" *appHasPermission="'product:read'">
+    <div class="card bg-success text-white mb-4">
+      <div class="card-body">
+        <div class="h4 mb-0">{{ activeProducts() ?? '—' }}</div>
+        <div class="small">Active products</div>
+      </div>
+      <div class="card-footer d-flex align-items-center justify-content-between">
+        <a class="small text-white stretched-link" routerLink="/products">View catalogue</a>
+        <div class="small text-white"><i class="fas fa-angle-right"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-3 col-md-6" *appHasPermission="'inventory:read'">
+    <div class="card bg-danger text-white mb-4">
+      <div class="card-body">
+        <div class="h4 mb-0">{{ lowStock() ?? '—' }}</div>
+        <div class="small">Below reorder level</div>
+      </div>
+      <div class="card-footer d-flex align-items-center justify-content-between">
+        <a class="small text-white stretched-link" routerLink="/inventory">View stock</a>
+        <div class="small text-white"><i class="fas fa-angle-right"></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <!-- ========================================================= area chart -->
+  <div class="col-xl-6">
+    <div class="card mb-4">
+      <div class="card-header">
+        <i class="fas fa-chart-area mr-1"></i>
+        Orders per day
+        @if (stats(); as loaded) {
+          <span class="small text-muted">— last {{ loaded.windowDays }} days, {{ loaded.zone }}</span>
+        }
+      </div>
+      <div class="card-body">
+        @if (loading()) {
+          <p class="text-muted mb-0">Loading…</p>
+        } @else if (areaPoints().length === 0) {
+          <p class="text-muted mb-0">No orders have been placed yet.</p>
+        } @else {
+          <!--
+            width 100% WITH A FIXED viewBox is what makes this responsive with no
+            JavaScript: the viewBox is a coordinate system, not a size, so the
+            browser scales it to the card. A canvas would need measured pixels
+            and therefore a ResizeObserver.
+
+            role="img" AND A <title>, because an SVG with no accessible name is
+            announced as "graphic" and nothing else. The figures are also in the
+            cards above and the table below, so no information is SVG-only.
+          -->
+          <svg [attr.viewBox]="'0 0 ' + area.width + ' ' + area.height"
+               width="100%"
+               [attr.height]="area.height"
+               role="img"
+               aria-label="Orders placed per day over the selected window"
+               data-testid="orders-per-day">
+            <title>Orders per day</title>
+
+            <!-- The baseline and the top gridline, which is what makes the
+                 y-axis maximum readable rather than decorative. -->
+            <line [attr.x1]="areaPadLeft" [attr.y1]="areaBaseY"
+                  [attr.x2]="areaRightEdge" [attr.y2]="areaBaseY"
+                  stroke="#d7dce3" stroke-width="1" />
+            <line [attr.x1]="areaPadLeft" [attr.y1]="area.padTop"
+                  [attr.x2]="areaRightEdge" [attr.y2]="area.padTop"
+                  stroke="#eef1f5" stroke-width="1" />
+
+            <text [attr.x]="areaPadLeft - 6" [attr.y]="area.padTop + 4"
+                  text-anchor="end" font-size="9" fill="#7a869a">{{ areaMax() }}</text>
+            <text [attr.x]="areaPadLeft - 6" [attr.y]="areaBaseY + 3"
+                  text-anchor="end" font-size="9" fill="#7a869a">0</text>
+
+            <!-- The fill first, so the line and the dots draw on top of it.
+                 SVG has no z-index; document order IS the stacking order. -->
+            <polygon [attr.points]="areaFill()" fill="rgba(0, 123, 255, 0.12)" />
+            <polyline [attr.points]="areaLine()"
+                      fill="none"
+                      stroke="#007bff"
+                      stroke-width="2"
+                      stroke-linejoin="round" />
+
+            @for (point of areaPoints(); track point.date) {
+              <!-- <title> inside the shape is SVG's own tooltip, which is the
+                   whole of the "no tooltips" cost v11.56 accepted: it needs no
+                   script and no library, and it is what a hover shows. -->
+              <circle [attr.cx]="point.x" [attr.cy]="point.y" r="2.5" fill="#007bff">
+                <title>{{ point.date }}: {{ point.count }}</title>
+              </circle>
+            }
+
+            @for (label of areaLabels(); track label.text) {
+              <text [attr.x]="label.x" [attr.y]="area.height - 6"
+                    text-anchor="middle" font-size="9" fill="#7a869a">{{ label.text }}</text>
+            }
+          </svg>
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================== bar chart -->
+  <div class="col-xl-6">
+    <div class="card mb-4">
+      <div class="card-header">
+        <i class="fas fa-chart-bar mr-1"></i>
+        Orders by status
+        @if (stats(); as loaded) {
+          <span class="small text-muted">— {{ loaded.totalOrders }} in total</span>
+        }
+      </div>
+      <div class="card-body">
+        @if (loading()) {
+          <p class="text-muted mb-0">Loading…</p>
+        } @else if (statusBars().length === 0) {
+          <p class="text-muted mb-0">No orders have been placed yet.</p>
+        } @else {
+          <!--
+            HORIZONTAL, where the template's was vertical. Eight status names
+            will not fit under 44-unit-wide bars without rotating or truncating
+            them; a row each puts every label at full size. See home-page.ts.
+
+            The height grows with the number of bars rather than being fixed, so
+            adding a ninth status would not squash them.
+          -->
+          <svg [attr.viewBox]="'0 0 ' + bars.width + ' ' + barsHeight()"
+               width="100%"
+               [attr.height]="barsHeight()"
+               role="img"
+               aria-label="How many orders are in each status"
+               data-testid="orders-by-status">
+            <title>Orders by status</title>
+
+            @for (bar of statusBars(); track bar.status) {
+              <text [attr.x]="bars.padLeft - 8" [attr.y]="bar.labelY + 3"
+                    text-anchor="end" font-size="10" fill="#495057">{{ bar.status }}</text>
+
+              <!-- The track behind the bar, so a zero-count status still reads
+                   as a row with nothing in it rather than as a missing row. -->
+              <rect [attr.x]="bars.padLeft" [attr.y]="bar.y"
+                    [attr.width]="bars.width - bars.padLeft - bars.padRight"
+                    [attr.height]="bars.barHeight"
+                    fill="#f1f3f6" />
+
+              <rect [attr.x]="bars.padLeft" [attr.y]="bar.y"
+                    [attr.width]="bar.width" [attr.height]="bars.barHeight"
+                    fill="#007bff"
+                    [attr.data-status]="bar.status">
+                <title>{{ bar.status }}: {{ bar.count }}</title>
+              </rect>
+
+              <text [attr.x]="bars.width - bars.padRight + 6" [attr.y]="bar.labelY + 3"
+                    font-size="10" fill="#495057">{{ bar.count }}</text>
+            }
+          </svg>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================================================= recent orders -->
+<div class="card mb-4">
+  <div class="card-header d-flex align-items-center justify-content-between">
+    <span><i class="fas fa-table mr-1"></i> Recent orders</span>
+    <a class="small" routerLink="/orders">View all orders</a>
+  </div>
+  <div class="card-body">
+    <!--
+      searchable FALSE, unlike the Orders page's table. These are the ten newest
+      rows, so a filter here would search ten of however many thousands exist
+      and find nothing — the same trap v11.x recorded for the Orders page, where
+      client-side filtering of a server-paged result silently misses the rest.
+      The link above goes to the page that can actually search.
+    -->
+    <app-data-table
+      [rows]="recent()"
+      [columns]="columns()"
+      [searchable]="false"
+      emptyMessage="No orders have been placed yet." />
+  </div>
+</div>

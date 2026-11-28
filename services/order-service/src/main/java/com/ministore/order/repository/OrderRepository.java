@@ -11,6 +11,8 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -196,4 +198,80 @@ public interface OrderRepository extends JpaRepository<Order, UUID>,
         where i.order.id = :orderId
         """)
     long countDistinctVariants(@Param("orderId") UUID orderId);
+
+    // -------------------------------- TASK-204, the dashboard home page's charts
+
+    /**
+     * How many orders sit in each status, across every customer.
+     *
+     * Returns only the statuses that have at least one order — a GROUP BY cannot
+     * invent a row for a status nothing is in — so the SERVICE zero-fills the
+     * other seven. Handing this through unpadded is how a bar chart's categories
+     * silently reorder themselves between page loads.
+     *
+     * Object[] rather than a projection interface or a constructor expression.
+     * The constructor expression is the tempting one — `select new
+     * DailyOrderCount(...)` reads beautifully — and it would put a web DTO's
+     * class name inside a JPQL string, which means the repository can no longer
+     * be compiled without the web layer and a rename breaks at bootstrap rather
+     * than at compile time. Two columns of a documented shape do not need that.
+     *
+     * Each row is {OrderStatus, Long}: Hibernate maps the enum back through the
+     * same @Enumerated(STRING) the entity declares, and count() is a long.
+     */
+    @Query("select o.status, count(o) from Order o group by o.status")
+    List<Object[]> countByStatus();
+
+    /**
+     * Orders per calendar day over a window, oldest first.
+     *
+     * NATIVE, because this needs a cast JPQL has no way to write. The grouping
+     * key is a calendar DATE in a named time zone, and `placed_at AT TIME ZONE
+     * :zone` converts the stored timestamptz into local wall-clock time before
+     * `::date` cuts it. JPQL's function() escape could reach date_trunc, but
+     * date_trunc returns a timestamp — so the group key would still carry a time
+     * and midnight-in-Hanoi and midnight-in-UTC would be two different buckets
+     * on the same day.
+     *
+     * THE ZONE IS A PARAMETER AND THAT IS THE POINT. Nothing in this project
+     * configures a time zone — grep finds no ZoneId and no spring.jackson
+     * time-zone setting — so the container's default decides, which on CI is UTC
+     * and on a developer's machine is not. "Orders today" is a question about
+     * the operator's day: with a seven-hour offset, every order placed in Hanoi
+     * before 07:00 lands in UTC's yesterday, so a morning shift would open the
+     * dashboard and see nothing it had just done. The caller supplies the zone;
+     * the service validates it before it ever reaches this SQL, because an
+     * unknown zone here is a PostgreSQL error and therefore a 500.
+     *
+     * NO ORDER BY, AND THAT IS DELIBERATE RATHER THAN AN OMISSION. The clause
+     * was here and a break probe found that reversing it to DESC changed
+     * nothing: the service zero-fills by WALKING THE WINDOW day by day and
+     * looking each one up, so these rows are consumed as a map and their
+     * sequence is never read. An ORDER BY nothing depends on costs a sort and,
+     * worse, tells the next reader that the order matters — which is how a
+     * future change comes to rely on it. The series' order is
+     * InternalOrderService.dailyCounts's to guarantee, and it does.
+     *
+     * HALF-OPEN RANGE — `>= :from AND < :to`. An inclusive upper bound built
+     * from end-of-day needs a sentinel like 23:59:59.999999, which is both a
+     * precision guess and wrong for the microsecond before midnight;
+     * `< startOfNextDay` has neither problem. idx_orders_placed_at serves the
+     * range scan.
+     *
+     * Each row is {a date, Long} — and WHICH date type is not knowable from
+     * here. An untyped native query declares nothing, so the `::date` column
+     * comes back as whatever the driver and Hibernate version agree on:
+     * java.time.LocalDate with the current pair, java.sql.Date with older
+     * pgjdbc. InternalOrderService.asLocalDate accepts both and names anything
+     * else, having been written as a blind java.sql.Date cast first and failed.
+     */
+    @Query(value = """
+        SELECT (placed_at AT TIME ZONE :zone)::date AS day, count(*) AS total
+        FROM orders
+        WHERE placed_at >= :from AND placed_at < :to
+        GROUP BY day
+        """, nativeQuery = true)
+    List<Object[]> countPerDay(@Param("from") Instant from,
+                               @Param("to") Instant to,
+                               @Param("zone") String zone);
 }
