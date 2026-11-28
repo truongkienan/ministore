@@ -664,7 +664,10 @@ phases arrive (TASK-016).
   `UpstreamUnavailableException`.
 - **`HierarchyCacheTest.theSecondCallDoesNotTouchTheDatabase` IS FLAKY (v11.49, TASK-208).**
   It failed CI and then passed on the IDENTICAL commit. TTL (30 days), cache reset and the
-  absence of a `CacheErrorHandler` are all ruled out; the cause is unknown. **Treat a red CI
+  absence of a `CacheErrorHandler` are all ruled out, as is parallel execution (there is none);
+  the cause is unknown and SIX local runs did not reproduce it. The test is now DIAGNOSABLE —
+  it asserts the first response body and the Redis key between the two calls, so the next
+  occurrence says whether the seed was invisible or the cache entry was lost (v11.52). **Treat a red CI
   on this test as unexplained, not as noise** — re-running until green is what a flaky test
   trains you to do, and under autonomous operation that converts a real failure into a merge.
 - **A LIVE DEFECT IN THE ORDER STATE MACHINE, found by TASK-156 and unfixed (v11.48).**
@@ -695,7 +698,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.51. Read the recent entries before starting a task — several record
+- Change Log is at v11.52. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
