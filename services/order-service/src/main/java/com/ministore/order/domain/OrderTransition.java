@@ -95,7 +95,15 @@ public final class OrderTransition {
         // Still no CANCELLED and still no REFUNDED from here. Returns remain the
         // out-of-scope business process distributed-transactions.md describes;
         // the single addition is the money arriving for goods already handed
-        // over. PAID is terminal in turn, so the chain cannot continue past it.
+        // over.
+        //
+        // "PAID is terminal in turn, so the chain cannot continue past it" is
+        // what this comment said, and it was FALSE — PAID has allowed CONFIRMED
+        // and CANCELLED since TASK-093, so this edge silently reopened both for
+        // a delivered order and closed a cycle back to here. TASK-207 makes the
+        // claim true, but NOT in this table: a graph keyed on status alone
+        // cannot tell PAID-after-PENDING from PAID-after-DELIVERED. See the
+        // three-argument isAllowed below.
         ALLOWED.put(OrderStatus.DELIVERED, EnumSet.of(OrderStatus.PAID));
 
         // Money that was captured and has been returned. The only route to
@@ -124,6 +132,38 @@ public final class OrderTransition {
     }
 
     /**
+     * The same question, for an order that may already have been delivered —
+     * TASK-207, and the reason this overload exists is a defect the two-argument
+     * form could not avoid.
+     *
+     * TASK-103 added DELIVERED → PAID so Cash on Delivery could settle after
+     * arrival, and wrote above that "PAID is terminal in turn, so the chain
+     * cannot continue past it". **PAID is not terminal** — it has allowed
+     * CONFIRMED and CANCELLED since TASK-093 — so the table silently permitted
+     * `DELIVERED → PAID → CANCELLED → REFUNDED` and a cycle back round to
+     * DELIVERED. That contradicted the rule recorded two entries above it, that
+     * a parcel in transit cannot be un-sent, and `distributed-transactions.md`'s
+     * "returns are a separate business process, out of scope".
+     *
+     * A GRAPH KEYED ON STATUS ALONE CANNOT FIX THIS, which is the whole
+     * difficulty: PAID means two different things depending on how it was
+     * reached. Pre-delivery it is money settled on an order still in flight, and
+     * CONFIRMED and CANCELLED must stay reachable. Post-delivery it is a
+     * completed Cash on Delivery sale, and nothing may follow. So the caller
+     * supplies the one fact the table lacks.
+     *
+     * `delivered` IS "HAS EVER BEEN", NOT "IS NOW". An order sitting at PAID
+     * after a COD delivery is not DELIVERED any more, and that is exactly the
+     * case this closes.
+     */
+    public static boolean isAllowed(OrderStatus from, OrderStatus to, boolean delivered) {
+        if (delivered && from == OrderStatus.PAID) {
+            return false;
+        }
+        return isAllowed(from, to);
+    }
+
+    /**
      * Whether the order is already in the requested status.
      *
      * Separated from isAllowed so a redelivered event can be distinguished from
@@ -149,7 +189,33 @@ public final class OrderTransition {
             : EnumSet.copyOf(allowed);
     }
 
+    /**
+     * What a DELIVERED order may still do — TASK-207.
+     *
+     * The dashboard renders one button per entry, so this is what stops it
+     * offering Cancel on an order that has already arrived. Before this, a
+     * delivered order showed Cancel, the click succeeded, and the refusal
+     * recorded in `distributed-transactions.md` existed only in prose.
+     */
+    public static Set<OrderStatus> allowedFrom(OrderStatus from, boolean delivered) {
+        if (delivered && from == OrderStatus.PAID) {
+            return EnumSet.noneOf(OrderStatus.class);
+        }
+        return allowedFrom(from);
+    }
+
     public static boolean isTerminal(OrderStatus status) {
         return ALLOWED.getOrDefault(status, EnumSet.noneOf(OrderStatus.class)).isEmpty();
+    }
+
+    /**
+     * Terminal for THIS order rather than for the status in general — TASK-207.
+     *
+     * PAID is the only status whose terminality depends on history: reached
+     * from PENDING it continues, reached from DELIVERED it ends. Every other
+     * status answers the same either way.
+     */
+    public static boolean isTerminal(OrderStatus status, boolean delivered) {
+        return allowedFrom(status, delivered).isEmpty();
     }
 }

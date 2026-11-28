@@ -118,7 +118,7 @@ public record InternalOrderDetailResponse(
                 order.getShippingProvinceName(),
                 order.getShippingCountryName()),
             history.stream().map(InternalStatusHistoryResponse::from).toList(),
-            OrderTransition.allowedFrom(order.getStatus()),
+            OrderTransition.allowedFrom(order.getStatus(), order.hasBeenDelivered()),
             order.getPlacedAt(),
             order.getUpdatedAt());
     }

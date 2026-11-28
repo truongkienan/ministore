@@ -142,6 +142,69 @@ class OrderStatusMachineTest extends AbstractIntegrationTest {
             "PROCESSING->SHIPPED", "SHIPPED->DELIVERED");
     }
 
+    // ------------------------------------------- a delivered order is final (TASK-207)
+
+    /**
+     * THE DEFECT TASK-207 CLOSED, proved through the service and the real
+     * database rather than against the table in isolation.
+     *
+     * `DELIVERED -> PAID -> CANCELLED -> REFUNDED` used to be a legal walk, so
+     * a parcel that had already arrived could be cancelled and refunded —
+     * contradicting `distributed-transactions.md`'s "returns are a separate
+     * business process, out of scope" and the rule the machine enforces one
+     * step earlier at SHIPPED. `OrderTransitionTest` asserts the graph; this
+     * asserts that the fix survives the round trip through `orders.delivered_at`,
+     * which is the part a pure test cannot see.
+     */
+    @Test
+    void aDeliveredOrderCannotBeCancelledAfterCashOnDeliverySettles() {
+        UUID orderId = insertOrder(OrderStatus.PENDING);
+
+        statuses.transition(orderId, OrderStatus.CONFIRMED, "COD accepted", null, "SYSTEM");
+        statuses.transition(orderId, OrderStatus.PROCESSING, "Picking", null, "internal-user-1");
+        statuses.transition(orderId, OrderStatus.SHIPPED, "Dispatched", null, "internal-user-1");
+        statuses.transition(orderId, OrderStatus.DELIVERED, "Signed for", null, "SYSTEM");
+
+        // The marker is written by the transition, not by a caller.
+        assertThat(jdbc.queryForObject(
+            "SELECT delivered_at FROM orders WHERE id = ?", java.sql.Timestamp.class, orderId))
+            .as("delivered_at must be stamped when the order reaches DELIVERED")
+            .isNotNull();
+
+        // COD settles. This edge must survive the fix — it is why it exists.
+        statuses.transition(orderId, OrderStatus.PAID, "Cash collected", null, "SYSTEM");
+        assertThat(statusOf(orderId)).isEqualTo("PAID");
+
+        // And now nothing follows, which is the whole point.
+        for (OrderStatus to : List.of(OrderStatus.CANCELLED, OrderStatus.CONFIRMED,
+                                      OrderStatus.REFUNDED, OrderStatus.PROCESSING)) {
+            assertThatThrownBy(() -> statuses.transition(orderId, to, "should fail", null, "STAFF"))
+                .as("PAID after delivery -> %s", to)
+                .isInstanceOf(ConflictException.class);
+        }
+
+        assertThat(statusOf(orderId)).isEqualTo("PAID");
+        // Five transitions, and not one of the four refusals wrote a row.
+        assertThat(historyCount(orderId)).isEqualTo(5);
+    }
+
+    /**
+     * The mirror: an order PAID without ever being delivered is unaffected.
+     * Narrowing PAID unconditionally would have broken the ordinary path.
+     */
+    @Test
+    void aPaidOrderThatWasNeverDeliveredCanStillBeCancelled() {
+        UUID orderId = insertOrder(OrderStatus.PENDING);
+        statuses.transition(orderId, OrderStatus.PAID, "PaymentSucceeded", null, "SYSTEM");
+
+        assertThat(jdbc.queryForObject(
+            "SELECT delivered_at FROM orders WHERE id = ?", java.sql.Timestamp.class, orderId))
+            .isNull();
+
+        statuses.transition(orderId, OrderStatus.CANCELLED, "Customer changed mind", null, "STAFF");
+        assertThat(statusOf(orderId)).isEqualTo("CANCELLED");
+    }
+
     /** COD: requires_online_capture is false, so there is nothing to capture. */
     @Test
     void codSkipsPaidAndGoesStraightToConfirmed() {
