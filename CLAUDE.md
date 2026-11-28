@@ -98,6 +98,7 @@ failure of the task regardless of how good the output was.
 | `docs/service-communication.md` | REST/gRPC/Kafka matrix with a justification per edge. TASK-004. |
 | `docs/authentication.md` | Two account domains, JWT structure, validation, Q-003. TASK-007. |
 | `docs/kafka-events.md` | Topics, payloads, consumer groups, ordering, retry, DLT, idempotency. TASK-008. |
+| `docs/testing.md` | The suite's real shape, the four layers, conventions, and the traps. TASK-155. |
 | `template/client/vegefoods_template/` | Static HTML/SCSS storefront template -> Angular client app. |
 | `template/dashboard/startbootstrap-sb-admin-gh-pages/` | SB Admin template -> Angular dashboard app. |
 
@@ -635,7 +636,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.45. Read the recent entries before starting a task — several record
+- Change Log is at v11.46. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
