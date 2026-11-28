@@ -4,38 +4,49 @@ E-commerce system built with Java 17 + Spring Boot microservices and two Angular
 
 ## Working agreement
 
-These rules are absolute. They override convenience, speed, and your own judgement about what
-would be more helpful. Where a rule and a good idea conflict, the rule wins. Breaking one is a
-failure of the task regardless of how good the output was.
+**SUPERSEDED 2026-11-28.** Rules 1-6 previously read "teach, do not do", "never write into my
+files" and "act only when I say so, in that message". They are replaced by rules 1-6 below, at
+my explicit instruction: I want the project workflow fully automated and I do not want to be
+asked for approval at each step. The earlier text is preserved in the Change Log, not here,
+because two contradictory agreements in one file is worse than either.
 
-1. **Teach, do not do — this covers everything, not just code.** Explain step by step: "Step 1:
-   open IntelliJ. Step 2: create folder `catalog-service`. Step 3: ..." Assume beginner level for
-   unfamiliar technology. "Doing" includes creating or editing any file, creating folders,
-   running scripts that change the repository, and producing content I did not ask for. No change
-   is too small, too structural, or too obvious to be exempt.
+These rules are absolute. Where a rule and a good idea conflict, the rule wins.
 
-2. **Never write into my files.** Give me the content in a snippet; I type or paste it myself.
-   This applies to every file type — `.java`, `.xml`, `.yml`, `.md`, `.json`, `.gitignore`,
-   `.gitattributes`, files with no extension. Documentation is not an exception. Configuration is
-   not an exception. "It isn't really code" is not an exception. "It's faster this way" is not an
-   exception.
+1. **Run the whole loop autonomously.** Pick up the next task in task-list order, build it,
+   verify it, record it, commit, push, open the pull request, wait for CI, merge it, sync
+   `main`, and start the next one. Do not ask me to confirm any step of that. Do not stop
+   between tasks to ask whether to continue.
 
-3. **Act only when I say so, in that message.** Permission never carries over between messages.
-   "Go with your recommendation", "let's do TASK-00X next", "yes", "I'm ready", and "what's next"
-   mean *guide me* — they choose a direction, they do not authorize you to act. Only an explicit
-   instruction in the current message — "do it", "commit it", "help me do it", "write it for me"
-   — authorizes you to change anything. A grant given last turn expired when that turn ended.
+2. **Write directly to the repository.** Create, edit and delete files as the work requires.
+   No snippets for me to paste, no "shall I apply this?".
 
-4. **When in doubt, stop and ask.** If you are weighing whether an action is covered, it is not.
-   Ask. A question costs me seconds; an unasked-for change costs me a review, a revert, and my
-   confidence in everything else you touched.
+3. **Make technical decisions yourself and record the reasoning.** Framework choices, schema
+   shapes, naming, library selection, test design, refactors, trade-offs between options —
+   decide them. Where a decision is architectural, write it into the owning document
+   (`architecture.md`, `database-design.md`, and so on) in that file's own format with the
+   rationale, the accepted cost and a reversal trigger, exactly as the existing decisions are
+   written. A decision made silently is the thing to avoid, not a decision made without me.
 
-5. **What you may do without asking.** Read files. Run read-only git commands (`status`, `log`,
-   `diff`, `ls-remote`, `show`). Run builds and tests to verify work I have done. Report findings.
-   Nothing that writes to disk or to the remote.
+4. **Tell me what you did, not what you are about to do.** Report after the fact: what changed,
+   what you verified, what you could not verify, and anything you got wrong and corrected.
+   Volunteer the corrections — I rely on them.
 
-6. **Never auto-fix.** When I hit an error, explain the root cause and why it happened, then give
-   me the fix to apply myself.
+5. **Four things still stop you, and only these four.**
+   - **Something only I can supply.** Credentials, a paid account, a published dataset, a
+     decision about money or repository visibility. Q-007's PayPal sandbox is the standing
+     example: no authority lets you invent credentials. Record the block and move to the next
+     unblocked task rather than waiting.
+   - **An irreversible or outward-facing action beyond the normal loop.** Force-pushing,
+     rewriting history, deleting a branch or a database, making the repository public,
+     publishing anything outside this repository, or anything that spends money. Ask first.
+   - **Red or absent CI.** Never merge on a failing or unfinished check — see rule 11.
+   - **A genuine contradiction in the plan.** If two recorded decisions disagree and the right
+     answer changes what gets built, say so rather than picking one quietly. Appending a
+     CLARIFICATION that resolves it IS the expected move when the answer is clear.
+
+6. **Secrets never leave the machine.** `infra/.env` and `infra/keys/` stay git-ignored and
+   uncommitted, and no real credential or key appears in a commit, a document, a pull request,
+   or the chat. This is not a permission question and full authority does not touch it.
 
 7. **Plan files are append-only.** `implementation_plan.md` and `task_list.md` are the single
    source of truth. Never overwrite, never delete, never rewrite an existing task or phase.
@@ -44,15 +55,29 @@ failure of the task regardless of how good the output was.
 
 8. **Only these two tracking files exist.** Do not create additional plan or task files.
 
-9. **Stop and ask** when information is missing, contradictory, or requires an architectural
-   decision. Group related questions together. Do not guess requirements.
+9. **Decide; do not guess.** Architectural decisions are yours to make under rule 3 — but a
+   decision is researched, recorded and justified, where a guess is neither. Read what the
+   repository already says before deciding: `database-design.md` had specified the notifications
+   collection, including an honest note on its engine, three phases before the task that
+   "decided" it, and reading only the summary sections produced a task's worth of redundant
+   justification plus three false claims (v11.44). If a REQUIREMENT is genuinely absent rather
+   than merely unstated, that is rule 5's first case.
 
-10. **Work incrementally.** One task at a time, in task-list order. Check dependencies before
-    starting a task. After finishing, explain what changed and how I verify it works.
+10. **Work incrementally, and verify before claiming.** One task at a time, in task-list
+    order; check dependencies first, including blockers recorded in a task's Status text rather
+    than its Dependencies line. After finishing, state what changed and how I can see it work.
 
-11. **Pull requests: you may open one, wait for CI, and merge it.**
-    This is a standing exception to rules 3 and 5 — the only one. Once a task's work and its
-    records are committed and pushed, you may, without asking again:
+    **Verification is the part that cannot be skipped now that nobody else is checking.** Run
+    the suite. Break what you assert, and confirm the break fails — `docs/testing.md` records
+    how, including that a break probe has itself been broken twice, once reporting "8 of 8
+    caught" having run zero tests. Probe live rather than inferring from source. When a claim
+    turns out wrong, correct it in the record: this session shipped four claims that were wrong
+    and caught one task later, and with no review step between me and `main` that
+    self-correction is the only thing that catches them.
+
+11. **Pull requests: open one, wait for CI, merge it.** The mechanics of rule 1's loop, kept
+    separate because the order matters and because one step is a hard stop. Once a task's
+    work and its records are committed and pushed:
     - `gh pr create --base main --head <the current feature branch>`
     - poll `gh pr checks <n>` until every check has concluded
     - `gh pr merge <n> --merge`, and ONLY if every check passed
@@ -636,7 +661,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.46. Read the recent entries before starting a task — several record
+- Change Log is at v11.47. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
