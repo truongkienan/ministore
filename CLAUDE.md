@@ -27,6 +27,18 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
    and do not dress it up as a natural pause. A rule nobody can follow is worse than none, so
    the honest version is: keep going until something actually stops you, and then say what.
 
+   **A limit you are ANTICIPATING is not a limit you have hit.** Stopping early because a task
+   looks large, or because finishing it well seems unlikely, is a judgement call dressed as a
+   constraint. Start it. Get as far as the work allows. An unfinished branch costs nothing —
+   it is not `main` — and a task not started costs a whole session.
+
+   **BEFORE ANY STOP, LEAVE THE WORK RESUMABLE IN THE REPOSITORY, not in the chat.** Whatever
+   has been decided — the design, the blocking fact, the next concrete step — goes into the
+   owning document or the task's Status text and is committed. A conclusion that exists only
+   in a message I have to scroll back through is a conclusion the next session re-derives from
+   scratch, which is the single most wasteful way a run can end. This happened once: TASK-207's
+   design was worked out, explained in chat, and written down nowhere.
+
 2. **Write directly to the repository.** Create, edit and delete files as the work requires.
    No snippets for me to paste, no "shall I apply this?".
 
@@ -698,7 +710,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.52. Read the recent entries before starting a task — several record
+- Change Log is at v11.53. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
