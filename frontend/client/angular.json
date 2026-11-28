@@ -36,6 +36,7 @@
               }
             ],
             "styles": [
+              "src/assets/css/flaticon.css",
               "src/assets/css/ionicons.min.css",
               "src/assets/css/icomoon.css",
               "src/styles.scss"

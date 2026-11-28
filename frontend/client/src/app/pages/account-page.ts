@@ -8,6 +8,7 @@ import { Country, CustomerAddress, Province, Ward } from '../core/address.types'
 import { CustomerProfile, GENDERS, Gender } from '../core/profile.types';
 import { UNEXPECTED, messageFor } from '../core/api-error';
 import { applyServerError, controlMessage } from '../core/form-errors';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /**
  * Profile and address book — TASK-131.
@@ -55,7 +56,7 @@ import { applyServerError, controlMessage } from '../core/form-errors';
  */
 @Component({
   selector: 'app-account-page',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, ScrollReveal],
   templateUrl: './account-page.html',
 })
 export class AccountPage {

@@ -5,6 +5,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { routes } from './app.routes';
 import { appConfig } from './app.config';
 import { SessionStore } from './core/session.store';
+import { PlaceholderPage } from './pages/placeholder-page';
 
 /**
  * Every route in the table, parent and child alike — TASK-123 restructured
@@ -66,12 +67,46 @@ describe('app routes', () => {
     expect(routes.filter((route) => route.path === '**')).toHaveLength(1);
   });
 
-  it('gives every page the data the placeholder requires', () => {
+  /**
+   * `data.title` ON EVERY PAGE; `data.plannedIn` ONLY ON THE ONES STILL SERVED
+   * BY A PLACEHOLDER — narrowed by TASK-206, which built the first real page to
+   * replace one.
+   *
+   * `plannedIn` is the placeholder's own copy: it renders "planned in TASK-nnn"
+   * so a visitor to an unbuilt route sees which task owns it. A built page has
+   * nothing to plan, and demanding the field of every route would have meant
+   * either carrying a stale task number forever or failing this test on every
+   * page that gets built — which is what it did.
+   *
+   * THE NARROWING IS BY RESOLVING THE COMPONENT, not by a list and not by
+   * comparing loader identity. `app.routes.ts` keeps its placeholder loader as a
+   * module-private const, so identity is not even reachable from here — and
+   * awaiting the loader is better regardless: it asserts which component the
+   * route actually yields, so a route that writes its own inline
+   * `import('./pages/placeholder-page')` is still recognised. Enumerating which
+   * routes are still placeholders would need editing every time one is
+   * replaced, and the edit that gets forgotten is the one that makes the test
+   * vacuous.
+   */
+  it('gives every page a title, and every placeholder the task that owns it', async () => {
     for (const route of pages) {
       const data = route.data as { title?: string; plannedIn?: string } | undefined;
 
       expect(data?.title, `route "${route.path}" has no data.title`).toBeTruthy();
-      expect(data?.plannedIn, `route "${route.path}" has no data.plannedIn`).toBeTruthy();
+
+      const loaded = await (route.loadComponent as () => Promise<unknown> | unknown)();
+
+      if (loaded === PlaceholderPage) {
+        expect(
+          data?.plannedIn,
+          `placeholder route "${route.path}" has no data.plannedIn`,
+        ).toBeTruthy();
+      } else {
+        expect(
+          data?.plannedIn,
+          `built route "${route.path}" still carries data.plannedIn`,
+        ).toBeUndefined();
+      }
     }
   });
 

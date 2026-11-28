@@ -49,8 +49,10 @@
  * hole: `top-bar.ts` and `product-card.ts` hold inline templates carrying five
  * of the nineteen classes between them.
  *
- * Specs are excluded. This file names `flaticon-award` in prose below, and a
- * spec that mentions a class must not thereby demand it exist.
+ * Specs are excluded. This file named `flaticon-award` in prose while the class
+ * did not exist, and a spec that mentions a class must not thereby demand it —
+ * TASK-206 has since restored all four, so the exclusion now matters for the
+ * two that are still dropped, `flaticon-box` and `flaticon-salad`.
  */
 const sources = import.meta.glob(['./**/*.html', './**/*.ts', '!./**/*.spec.ts'], {
   query: '?raw',
@@ -79,10 +81,41 @@ const sources = import.meta.glob(['./**/*.html', './**/*.ts', '!./**/*.spec.ts']
 const CLASS_PATTERN = /(?<![$\w-])(?:icon|ion|flaticon)-[a-z0-9_-]+/g;
 
 /**
+ * Comments are stripped before scanning — TASK-206, and it cost a failing run
+ * to learn why.
+ *
+ * That task's template carries the comment "`icon-css.spec.ts` fails if a class
+ * is used without being declared", explaining this very guard. The scanner read
+ * `icon-css` out of it as a USED CLASS, and both assertions below failed
+ * demanding a declaration for a file name.
+ *
+ * A class inside `<!-- -->` or a block comment is not rendered, so it is not a
+ * usage, and stripping is strictly more correct than matching it. The failure
+ * direction was at least the safe one — a loud spurious failure rather than a
+ * missed usage — but it is still a false alarm waiting for the next person who
+ * writes about an icon rather than using one.
+ *
+ * HTML comments and block comments only. `//` is deliberately left alone: in a
+ * `.ts` file it would need line-by-line handling, and in CSS-ish prose it
+ * appears inside URLs — for little benefit, since the class pattern needs a
+ * hyphen and a lowercase word, which a dropped `// TODO: icon-star` would still
+ * catch as a real-looking usage worth a second look.
+ */
+function withoutComments(text: string): string {
+  return text.replace(/<!--[\s\S]*?-->/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ');
+}
+
+/**
  * The nineteen declared in the trimmed stylesheets, and the complete list of
  * what may be used without adding a declaration first.
  */
 const ALLOWED = [
+  // TASK-206 restored flaticon for these four, and only these four. The home
+  // page's service blurbs are the template's only users of the family.
+  'flaticon-award',
+  'flaticon-customer-service',
+  'flaticon-diet',
+  'flaticon-shipped',
   'icon-envelope',
   'icon-facebook',
   'icon-heart',
@@ -107,7 +140,7 @@ const ALLOWED = [
 function referenced(): Map<string, string[]> {
   const where = new Map<string, string[]>();
   for (const [path, text] of Object.entries(sources)) {
-    for (const name of text.match(CLASS_PATTERN) ?? []) {
+    for (const name of withoutComments(text).match(CLASS_PATTERN) ?? []) {
       where.set(name, [...(where.get(name) ?? []), path.replace('./', '')]);
     }
   }

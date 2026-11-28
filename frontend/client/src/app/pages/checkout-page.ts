@@ -14,6 +14,7 @@ import {
 import { CheckoutQuote, OrderResponse, PaymentMethod } from '../core/checkout.types';
 import { formatPrice } from '../core/money';
 import { codeFor, messageFor } from '../core/api-error';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /**
  * Which control each rejection belongs to.
@@ -67,7 +68,7 @@ const SENDS_BACK_TO_CART: ReadonlySet<string> = new Set([
  */
 @Component({
   selector: 'app-checkout-page',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, ScrollReveal],
   templateUrl: './checkout-page.html',
 })
 export class CheckoutPage {

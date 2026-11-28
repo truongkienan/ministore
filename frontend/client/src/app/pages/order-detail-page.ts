@@ -6,6 +6,7 @@ import { OrderResponse } from '../core/checkout.types';
 import { OrderTracking, TrackingEvent } from '../core/order.types';
 import { formatPrice } from '../core/money';
 import { codeFor, messageFor } from '../core/api-error';
+import { ScrollReveal } from '../shared/scroll-reveal';
 
 /**
  * One order, with its tracking timeline — TASK-130.
@@ -34,7 +35,7 @@ import { codeFor, messageFor } from '../core/api-error';
  */
 @Component({
   selector: 'app-order-detail-page',
-  imports: [RouterLink],
+  imports: [RouterLink, ScrollReveal],
   templateUrl: './order-detail-page.html',
 })
 export class OrderDetailPage {

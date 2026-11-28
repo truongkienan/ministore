@@ -1,0 +1,70 @@
+/* Restored and trimmed to the glyphs this app references — TASK-206.
+ *
+ * v11.41 DELETED THIS FILE, and correctly: nothing referenced any of its six
+ * classes, so the stylesheet and a whole font family were shipped on every page
+ * load for nothing. TASK-206's four service blurbs are the first users, and
+ * `index.html` is the only page in the template that needs them —
+ * `flaticon-shipped`, `flaticon-diet`, `flaticon-award` and
+ * `flaticon-customer-service`.
+ *
+ * `icon-css.spec.ts` IS WHAT MADE THIS NECESSARY RATHER THAN OPTIONAL. Using a
+ * class that no stylesheet declares renders a BLANK BOX with nothing logged, so
+ * the spec asserts equality between the classes templates reference and the set
+ * it allows. Adding the four names there without restoring the CSS would have
+ * traded a loud failure for a silent one, which is the whole thing that guard
+ * exists to prevent.
+ *
+ * TWO OF THE ORIGINAL SIX ARE DROPPED — `flaticon-box` and `flaticon-salad` —
+ * for the same reason the file was deleted: nothing uses them, and the spec's
+ * equality check would fail on a declaration no template references.
+ *
+ * MODERN FORMATS ONLY, per v11.28. The template shipped .eot (IE), .ttf,
+ * .woff, .woff2 and .svg (iOS 4) of one font; only the two web formats are
+ * copied, which is what icomoon.css and ionicons.min.css already do. The
+ * `url()`s below were checked against the files actually copied into
+ * src/assets/fonts/flaticon — a @font-face pointing at a missing file fails
+ * SILENTLY as a blank box, which is the same failure this header is about.
+ *
+ * Source: template/client/vegefoods_template/css/flaticon.css, untouched.
+ */
+
+@font-face {
+  font-family: 'Flaticon';
+  src:
+    url('../fonts/flaticon/Flaticon.woff2') format('woff2'),
+    url('../fonts/flaticon/Flaticon.woff') format('woff');
+  font-weight: normal;
+  font-style: normal;
+}
+
+[class^='flaticon-']:before,
+[class*=' flaticon-']:before,
+[class^='flaticon-']:after,
+[class*=' flaticon-']:after {
+  font-family: Flaticon;
+  font-style: normal;
+  font-weight: normal;
+  font-variant: normal;
+  text-transform: none;
+  line-height: 1;
+
+  /* Better Font Rendering =========== */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.flaticon-shipped:before {
+  content: '\f100';
+}
+
+.flaticon-award:before {
+  content: '\f102';
+}
+
+.flaticon-customer-service:before {
+  content: '\f103';
+}
+
+.flaticon-diet:before {
+  content: '\f105';
+}

@@ -45,6 +45,27 @@ import { customerGuard } from './core/customer.guard';
  */
 const placeholder = () => import('./pages/placeholder-page').then((m) => m.PlaceholderPage);
 
+/*
+ * `data.plannedIn` MEANS "NOT BUILT YET", AND TASK-206 MADE THAT TRUE.
+ *
+ * `PlaceholderPage` declares it `input.required<string>()` and renders "This
+ * page is not built yet. TASK-nnn replaces it." — so it is copy for an unbuilt
+ * route and nothing else reads it. Ten built routes were still carrying the
+ * task that built them: shop TASK-124, product TASK-125, cart TASK-126,
+ * wishlist TASK-127, checkout TASK-128, orders and orders/:id TASK-130, account
+ * TASK-131, login and register TASK-123. Never rendered, so never noticed.
+ *
+ * They are stripped, and `app.routes.spec.ts` now asserts both directions — a
+ * placeholder route must have one and a built route must not. That makes this
+ * table a truthful inventory of what exists rather than a record of what was
+ * once intended. The drift was found by writing the assertion, not by reading
+ * the file.
+ *
+ * The three that keep the field name a GAP rather than a task, because there is
+ * no task: `about` and `contact` have no owner in Phase 12 (v11.26), and the
+ * wildcard is the 404 itself.
+ */
+
 export const routes: Routes = [
   /*
    * pathMatch: 'full' is belt-and-braces TODAY and load-bearing TOMORROW, and
@@ -56,11 +77,17 @@ export const routes: Routes = [
    * would otherwise swallow /login.
    */
   {
+    /*
+     * TASK-206 replaced the placeholder here, and CORRECTED `plannedIn` on the
+     * way out: it named TASK-124, which built the SHOP page. Nothing in Phase
+     * 12 owned a landing page at all, which is why `/` served a placeholder for
+     * the whole phase — found by TASK-133 (v11.41) and recorded as TASK-206.
+     */
     path: '',
     pathMatch: 'full',
-    loadComponent: placeholder,
+    loadComponent: () => import('./pages/home-page').then((m) => m.HomePage),
     title: 'Vegefoods — fresh produce delivered',
-    data: { title: 'Home', plannedIn: 'TASK-124' },
+    data: { title: 'Home' },
   },
   {
     /*
@@ -72,7 +99,7 @@ export const routes: Routes = [
     path: 'shop',
     loadComponent: () => import('./pages/shop-page').then((m) => m.ShopPage),
     title: 'Shop — Vegefoods',
-    data: { title: 'Products', plannedIn: 'TASK-124' },
+    data: { title: 'Products' },
   },
   {
     /*
@@ -84,13 +111,13 @@ export const routes: Routes = [
     path: 'product/:slug',
     loadComponent: () => import('./pages/product-page').then((m) => m.ProductPage),
     title: 'Product — Vegefoods',
-    data: { title: 'Product', plannedIn: 'TASK-125' },
+    data: { title: 'Product' },
   },
   {
     path: 'cart',
     loadComponent: () => import('./pages/cart-page').then((m) => m.CartPage),
     title: 'Cart — Vegefoods',
-    data: { title: 'My cart', plannedIn: 'TASK-126' },
+    data: { title: 'My cart' },
   },
   /*
    * ===========================================================================
@@ -129,13 +156,13 @@ export const routes: Routes = [
         path: 'wishlist',
         loadComponent: () => import('./pages/wishlist-page').then((m) => m.WishlistPage),
         title: 'Wishlist — Vegefoods',
-        data: { title: 'My wishlist', plannedIn: 'TASK-127' },
+        data: { title: 'My wishlist' },
       },
       {
         path: 'checkout',
         loadComponent: () => import('./pages/checkout-page').then((m) => m.CheckoutPage),
         title: 'Checkout — Vegefoods',
-        data: { title: 'Checkout', plannedIn: 'TASK-128' },
+        data: { title: 'Checkout' },
       },
       /*
        * 'orders' DOES NOT SWALLOW '/orders/123'. A childless route left with
@@ -147,19 +174,19 @@ export const routes: Routes = [
         path: 'orders',
         loadComponent: () => import('./pages/orders-page').then((m) => m.OrdersPage),
         title: 'My orders — Vegefoods',
-        data: { title: 'My orders', plannedIn: 'TASK-130' },
+        data: { title: 'My orders' },
       },
       {
         path: 'orders/:id',
         loadComponent: () => import('./pages/order-detail-page').then((m) => m.OrderDetailPage),
         title: 'Order — Vegefoods',
-        data: { title: 'Order detail', plannedIn: 'TASK-130' },
+        data: { title: 'Order detail' },
       },
       {
         path: 'account',
         loadComponent: () => import('./pages/account-page').then((m) => m.AccountPage),
         title: 'My account — Vegefoods',
-        data: { title: 'My account', plannedIn: 'TASK-131' },
+        data: { title: 'My account' },
       },
     ],
   },
@@ -175,13 +202,13 @@ export const routes: Routes = [
     path: 'login',
     loadComponent: () => import('./pages/login-page').then((m) => m.LoginPage),
     title: 'Sign in — Vegefoods',
-    data: { title: 'Sign in', plannedIn: 'TASK-123' },
+    data: { title: 'Sign in' },
   },
   {
     path: 'register',
     loadComponent: () => import('./pages/register-page').then((m) => m.RegisterPage),
     title: 'Create an account — Vegefoods',
-    data: { title: 'Create an account', plannedIn: 'TASK-123' },
+    data: { title: 'Create an account' },
   },
 
   {
