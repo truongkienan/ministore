@@ -639,6 +639,11 @@ phases arrive (TASK-016).
   `PAYMENT_DB_URL`, `PAYMENT_DB_USER` and `PAYMENT_PORT` are not, and the first two have no
   defaults in payment-service's yml — so a fresh clone following the example file has
   payment-service fail to start. Unfixed; a gap from TASK-101/102.
+- **`HierarchyCacheTest.theSecondCallDoesNotTouchTheDatabase` IS FLAKY (v11.49, TASK-208).**
+  It failed CI and then passed on the IDENTICAL commit. TTL (30 days), cache reset and the
+  absence of a `CacheErrorHandler` are all ruled out; the cause is unknown. **Treat a red CI
+  on this test as unexplained, not as noise** — re-running until green is what a flaky test
+  trains you to do, and under autonomous operation that converts a real failure into a merge.
 - **A LIVE DEFECT IN THE ORDER STATE MACHINE, found by TASK-156 and unfixed (v11.48).**
   `OrderTransition` lets a DELIVERED order reach CANCELLED and REFUNDED via PAID, and the
   graph has a CYCLE — both contradicting decisions recorded in that same file. TASK-103
@@ -667,7 +672,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.48. Read the recent entries before starting a task — several record
+- Change Log is at v11.49. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
