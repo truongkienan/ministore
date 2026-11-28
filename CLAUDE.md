@@ -12,10 +12,20 @@ because two contradictory agreements in one file is worse than either.
 
 These rules are absolute. Where a rule and a good idea conflict, the rule wins.
 
-1. **Run the whole loop autonomously.** Pick up the next task in task-list order, build it,
-   verify it, record it, commit, push, open the pull request, wait for CI, merge it, sync
-   `main`, and start the next one. Do not ask me to confirm any step of that. Do not stop
-   between tasks to ask whether to continue.
+1. **Run the whole loop autonomously, and DO NOT STOP BETWEEN TASKS.** Pick up the next task
+   in task-list order, build it, verify it, record it, commit, push, open the pull request,
+   wait for CI, merge it, sync `main`, and **immediately start the next one**.
+
+   Not stopping means not stopping — not merely not *asking*. Do not end your turn on a task
+   boundary, do not summarise and wait, do not offer to continue. A report at a boundary is
+   still a stop: report at the END of a run, covering everything you did, not between each
+   task. Treat "shall I go on" as already answered, permanently, yes.
+
+   **Only two things end a run**: one of rule 5's four blockers, or genuinely running out of
+   unblocked tasks. If you hit a hard limit of your own — context, a turn that cannot continue
+   — say THAT is why you are stopping, name the task you were mid-way through and what remains,
+   and do not dress it up as a natural pause. A rule nobody can follow is worse than none, so
+   the honest version is: keep going until something actually stops you, and then say what.
 
 2. **Write directly to the repository.** Create, edit and delete files as the work requires.
    No snippets for me to paste, no "shall I apply this?".
