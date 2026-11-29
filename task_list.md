@@ -1778,7 +1778,40 @@ and puts everything in CI.
     `HttpOnly; Secure; SameSite=Strict` cookie; `/refresh` reads it from the cookie and **not** from
     the body; the client stores no refresh token in `localStorage`; a signed-in session still survives
     a page reload.
-  - Status: Not started. **RAISED AND SCOPED 2026-11-29 (Change Log v11.64) under rule 5's fourth
+  - Status: **BACKEND HALF DONE, CLIENT HALF NOT — on branch `task-209-refresh-cookie`, NOT merged
+    and deliberately not raised as a pull request (2026-11-29).**
+
+    **DO NOT MERGE THIS BRANCH ALONE.** The server now sets and reads the cookie and no longer
+    echoes the refresh token in the body; the client still posts the token in a body and reads
+    `refreshToken` from the login response. **CI WOULD GO GREEN ANYWAY** — it runs Maven only, and
+    neither Angular suite is in it — so merging the backend half would break the storefront's
+    sessions silently. That is the whole reason this is recorded here rather than shipped.
+
+    **DONE on the branch:** `RefreshCookie` (HttpOnly, Secure, SameSite=Strict, Path
+    `/api/v1/auth/customers`, 30-day max-age matching the token's own lifetime);
+    `AuthenticatedResponse` with the refresh token deliberately absent; `/login` sets the cookie,
+    `/refresh` reads it and takes NO body, `/logout` reads it and clears it. 8 new tests, all green
+    first run.
+
+    **customer-auth-service HAD NO WEB-LAYER TEST AT ALL, which is the finding worth keeping.**
+    `CustomerAuthBehaviourTest`'s ten tests all call the SERVICE directly, so the controller's HTTP
+    contract was unverified — changing `/login`'s body shape and removing `/refresh`'s body broke
+    NOTHING in that suite. A change that stops the client app working outright passed on the first
+    run. `RefreshCookieTest` is the service's first test through HTTP.
+
+    **STILL TO DO, in `frontend/client`:**
+    1. `core/session.store.ts` — delete the `localStorage` persistence of the refresh token
+       (`REFRESH_KEY`, the read at ~line 88 and its writer). The access token stays in memory.
+    2. `core/auth.service.ts` — `withCredentials: true` on login, refresh and logout; stop sending
+       the token in the refresh/logout bodies and stop reading `refreshToken` from the response.
+    3. `core/session-restore.ts` — restore now means "call `/refresh` and see"; there is no token to
+       read locally first. It must still NOT redirect on failure (v11.31): on a storefront, no
+       session is the normal state.
+    4. The specs that assert the old shape, which is most of `auth.service.spec.ts`.
+    5. Nothing at the gateway — `setAllowCredentials(true)` is already set.
+
+    The original scoping, kept because its three verified facts are what make this buildable:
+    **RAISED AND SCOPED 2026-11-29 (Change Log v11.64) under rule 5's fourth
     case** — two recorded decisions disagreed and the right answer changes what gets built, so the
     resolution is written down rather than left as a standing deviation.
 
