@@ -71,7 +71,20 @@ public class AuditWriter {
             // is no token at all — a saga transition, say — because an audit row
             // with a blank actor is harder to read than one that says so.
             CurrentUser.claim("username").orElse("SYSTEM"),
-            "order.status.change",
+            /*
+             * UPPER_SNAKE — TASK-210. This was 'order.status.change', the only
+             * lowercase dotted action in the system against ten UPPER_SNAKE ones
+             * in internal-identity-service, which OWNS audit_logs. The
+             * dashboard's audit filter is an EXACT match, so the inconsistency
+             * made these rows unfindable rather than merely untidy: a staff
+             * member who learned the convention anywhere else searched
+             * ORDER_STATUS_CHANGE and got nothing.
+             *
+             * V5 renames the rows already written and adds a CHECK constraint,
+             * so a future action in the old style now fails at the INSERT rather
+             * than disappearing from the filter.
+             */
+            "ORDER_STATUS_CHANGE",
             OutboxAggregate.ORDER.name(),
             orderId.toString(),
             // Maps, not serialised strings — see the payload's own note on

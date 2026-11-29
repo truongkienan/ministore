@@ -686,14 +686,14 @@ phases arrive (TASK-016).
 - **`AuditLogPage` uses `items`/`totalItems`, NOT `content`/`totalElements`** — it
   predates `common`'s `PageResponse`. A client reading the usual keys gets an empty table
   and no error at all, so `audit.service.ts` declares its own interface (v11.24).
-- **Audit action names are inconsistent: `order.status.change` is lowercase dotted where
-  all ten internal-identity actions are UPPER_SNAKE (v11.24).** The Action filter is an
-  exact match, so searching `ORDER_STATUS_CHANGE` finds nothing. **NOW SCHEDULED AS TASK-210
-  (v11.65)**, which records that UPPER_SNAKE wins on weight of evidence, that the data
-  migration belongs in internal-identity-service because `audit_logs` lives there, that
-  renaming only the producer SPLITS the history rather than fixing it, and that the migration
-  must be idempotent because order-service keeps emitting the old spelling until its own
-  deployment lands.
+- **AUDIT ACTIONS ARE UPPER_SNAKE AND THE DATABASE ENFORCES IT (v11.67, TASK-210).**
+  `ck_audit_logs_action_upper_snake` rejects anything with a dot, because the dashboard's
+  audit filter is an EXACT match — so a second convention made rows **unfindable** rather than
+  untidy. Chosen over a shared enum: an enum binds callers that use it, the database catches
+  every writer, and `audit_logs` is append-only evidence. **It found a second lowercase spelling
+  on its first run** (`internal.login`, a test fixture — nothing in `src/main` wrote it), which
+  is why the migration adds the constraint AFTER the rename: a value the analysis missed fails
+  at startup instead of normalising partially.
 - **order-service is now routed at the gateway, and was not before TASK-144 (v11.23).**
   `ORDER_URI` had been in `.env` since Phase 9 with no route using it, so
   `/api/v1/internal/orders` fell into the broad `internal-api` predicate and answered 404
@@ -891,7 +891,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.66. Read the recent entries before starting a task — several record
+- Change Log is at v11.67. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
