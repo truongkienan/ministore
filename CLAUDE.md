@@ -204,6 +204,30 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **THE PLAN IS BLOCKED IN ITS ENTIRETY ON TWO THINGS ONLY YOU CAN SUPPLY (v11.61), and that
+  was established mechanically rather than read off this section.** Every not-done task's
+  Dependencies line was checked against the set of completed tasks. **Exactly two tasks are
+  reachable, and both are rule 5's first case:**
+  - **TASK-053 Stages B and C** need the **published Vietnam administrative CSVs**. A
+    development fixture stands in at `infra/postgres/dev-seed/01-address-hierarchy-dev.sql`
+    and its four ward codes are INVENTED (v9.6).
+  - **TASK-104** needs the **PayPal sandbox credentials** of Q-007 — rule 5's own standing
+    example, since no authority lets a credential be invented. 52 of the remaining tasks chain
+    behind it.
+
+  Two further items are DECISIONS, not blockers, and should not be reopened casually:
+  **Q-008** gates TASK-173 (datastores in-cluster), and **TASK-203's stages 2 and 3** were
+  deferred twice — v11.5 establishes that Spring's retry-topic machinery would SUPERSEDE the
+  working stages 1 and 4 for a benefit confined to multi-minute outages on a single broker.
+
+  **Re-run the walk rather than trusting this paragraph**: v11.37 named the wrong frontier and
+  v11.38 had to correct it, which is why v11.61 recorded a method and not just a conclusion.
+- **THE BACKLOG IS CLOSED: TASK-196–208 ARE ALL DONE (v11.54–v11.60).** TASK-204 (dashboard
+  home), TASK-205 (customer directory + the endpoint it needed), TASK-206 (client home + the
+  nine invisible pages it found), TASK-207 (the DELIVERED-to-CANCELLED hole) and TASK-208 (the
+  flaky cache test, caused by a reset that never cleared). **Phase 13's two orphaned pages and
+  the client's missing front door are all built.**
+
 - **Phases 0–4 and 6–9 are complete.** Phase 10 (Payment, TASK-101–109) is in progress:
   TASK-101, TASK-102 and TASK-103 (Cash on Delivery) are done. **TASK-103 WAS THE LAST
   UNBLOCKED TASK IN THIS PHASE** — 104 through 108 chain behind Q-007's PayPal
@@ -843,7 +867,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.60. Read the recent entries before starting a task — several record
+- Change Log is at v11.61. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
