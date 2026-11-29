@@ -179,14 +179,39 @@ class RefreshCookieTest extends AbstractIntegrationTest {
     @Test
     void refreshWithoutTheCookieIsUnauthorisedRatherThanABadRequest() throws Exception {
         mvc.perform(post(AUTH + "/refresh"))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     }
 
-    /** A blank cookie is the same case, and reaches the same branch. */
+    /**
+     * A BLANK COOKIE TAKES THE SAME BRANCH, AND THE CODE IS WHAT PROVES IT.
+     *
+     * A break probe caught this: removing `isBlank()` from the guard left only
+     * the null check, and the test still passed on status alone — because an
+     * empty token reaches `TokenRefreshService`, is not found, and throws
+     * `InvalidRefreshTokenException`, which is ALSO a 401. Identical status,
+     * different cause.
+     *
+     * So the code is asserted. `AUTHENTICATION_REQUIRED` means "you presented
+     * nothing"; `INVALID_REFRESH_TOKEN` means "what you presented is not
+     * valid", and conflating them costs a pointless hash and database lookup on
+     * every blank cookie — plus the honesty of the answer. The sixth redundant
+     * guard this project has probed; unlike the other five, this one is worth
+     * keeping, so the test was sharpened rather than the guard removed.
+     */
     @Test
-    void refreshWithABlankCookieIsAlsoUnauthorised() throws Exception {
+    void refreshWithABlankCookieIsRefusedForPresentingNothing() throws Exception {
         mvc.perform(post(AUTH + "/refresh").cookie(new MockCookie(COOKIE, "")))
-            .andExpect(status().isUnauthorized());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    }
+
+    /** And a cookie carrying a real-looking but unknown token is the OTHER code. */
+    @Test
+    void refreshWithAnUnknownTokenIsRefusedAsInvalid() throws Exception {
+        mvc.perform(post(AUTH + "/refresh").cookie(new MockCookie(COOKIE, "not-a-real-token")))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
     }
 
     // ===================================================================
