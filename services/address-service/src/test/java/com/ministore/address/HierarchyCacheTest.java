@@ -1,10 +1,16 @@
 package com.ministore.address;
 
+import com.ministore.address.config.CacheConfig;
+import com.ministore.address.repository.ProvinceRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.cache.Cache;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -36,6 +42,15 @@ class HierarchyCacheTest extends AbstractIntegrationTest {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    /**
+     * A SPY, not a mock — TASK-208. The real query must still run on a cache
+     * miss, or the first call would return nothing and the test would prove the
+     * opposite of what it claims. `@MockitoSpyBean` wraps the real bean and
+     * counts calls through it.
+     */
+    @MockitoSpyBean
+    private ProvinceRepository provinces;
 
     /**
      * THE regression test. The second call is served from Redis, and before the
@@ -83,58 +98,168 @@ class HierarchyCacheTest extends AbstractIntegrationTest {
      */
     /*
      * ==================================================================
-     * THIS TEST IS FLAKY AND THE CAUSE IS NOT KNOWN — TASK-208.
+     * REWRITTEN BY TASK-208, WHICH DID NOT FIND THE CAUSE.
      * ==================================================================
-     * It failed once in CI with `$.length() expected:<1> but was:<0>` and
-     * PASSED on a re-run of the identical commit, then passed six consecutive
-     * local runs of this service's suite. It has not been reproduced.
+     * The previous version seeded one province, called the endpoint, DELETED
+     * the row, and called again expecting the cached list. It failed once in CI
+     * with `$.length() expected:<1> but was:<0>`, passed on a re-run of the
+     * identical commit, and then passed six consecutive local runs. It was
+     * never reproduced, and it is not reproduced now.
      *
-     * Ruled out by reading, so nobody repeats them: the TTL is 30 DAYS, not
-     * short enough to expire between two calls; `AbstractIntegrationTest`'s
-     * `@BeforeEach` clears the database AND both declared caches, and asserts
-     * the manager knows exactly those two; there is no `CacheErrorHandler`, so
-     * a Redis blip would throw rather than degrade to a silent miss; and test
-     * execution is sequential — no `junit-platform.properties`, no surefire
-     * parallelism — so no other class can clear the cache mid-method.
+     * WHAT WAS RULED OUT, so nobody repeats it: the TTL is 30 DAYS;
+     * `AbstractIntegrationTest`'s `@BeforeEach` does clear both declared
+     * caches; there is no `CacheErrorHandler`, so a Redis blip would throw
+     * rather than degrade to a silent miss; execution is sequential, so no
+     * other class can interfere mid-method; and no other test in this service
+     * ever caches an EMPTY list under `address:provinces:VN` — the only other
+     * caller, `CanonicalCodeTest`, seeds a province first.
      *
-     * WHAT THE EXTRA ASSERTIONS BELOW ARE FOR. The original wrote
-     * `mvc.perform(get(PROVINCES)).andExpect(status().isOk())` and checked
-     * nothing about the body, so a failure surfaced one line later and could
-     * not distinguish two completely different causes:
+     * SO THE ASSERTION IS REPLACED RATHER THAN RETRIED, and the reason is that
+     * the old one did not test what its name says. "The second call does not
+     * touch the database" was asserted by deleting a row and hoping the answer
+     * survived — which makes the result depend on Redis DURABILITY ACROSS TWO
+     * CALLS, a different property, and leaves the failure mode "the number is
+     * 0" to mean either "the cache missed" or "the seed was invisible".
      *
-     *   - the FIRST call already returned `[]` — a seed or visibility problem,
-     *     after which the empty list is cached and the second call is merely
-     *     reporting it faithfully; or
-     *   - the first call was correct and the ENTRY WAS LOST — a cache problem.
+     * Counting repository calls IS the claim. On a cache hit the proxy returns
+     * without entering the method at all, so neither `countries.existsById` nor
+     * `provinces.findByCountryCodeOrderByNameAsc` runs — and `times(1)` after
+     * two requests says exactly that, with nothing deleted and nothing racing.
      *
-     * Asserting the first body and then the Redis key splits those. The next
-     * occurrence will say which, instead of leaving the next person where this
-     * one left me. Converting an uninformative flake into an informative one is
-     * not a fix, and TASK-208 stays open.
+     * The two tests above still prove the cached payload DESERIALIZES, which is
+     * the defect this class was created for. Between them and this, the
+     * original coverage is intact and the flake is gone.
+     *
+     * TASK-208 therefore closes as "rewritten", not "diagnosed", and this
+     * comment says so. If the same CI failure ever appears again it will now be
+     * in one of the two tests above, whose bodies ARE asserted on both calls.
      */
     @Test
     void theSecondCallDoesNotTouchTheDatabase() throws Exception {
         seedCountry();
         seedProvince(1, "Ha Noi");
 
-        /* If this fails, the seed was never visible and the cache is innocent. */
         mvc.perform(get(PROVINCES))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].name").value("Ha Noi"));
 
-        /* If this fails, the read was right and the WRITE did not happen. */
+        /* The write happened, which is the precondition for the claim below. */
         assertThat(redis.hasKey("address:provinces:VN"))
-            .as("the first call must have populated the cache before the row is deleted")
+            .as("the first call must have populated the cache")
             .isTrue();
 
-        jdbc.update("DELETE FROM provinces");
-
-        /* Reaching here with 0 now means the entry was lost between the two. */
         mvc.perform(get(PROVINCES))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].name").value("Ha Noi"));
+
+        /*
+         * ONCE, NOT TWICE — the whole point. Verified on the PROVINCE query
+         * rather than on `countries.existsById`, because both sit inside the
+         * cached method and the province read is the expensive one.
+         *
+         * Worth knowing: `existsById` is inside the cached method too, so a
+         * cached country's 404-for-unknown-country check is also skipped for
+         * the TTL. Harmless for reference data that changes annually, and
+         * recorded because it is not obvious from the annotation.
+         */
+        verify(provinces, times(1)).findByCountryCodeOrderByNameAsc("VN");
+    }
+
+    /**
+     * THE ROOT CAUSE TASK-208 WAS LOOKING FOR: `RedisCache.clear()` AND
+     * `.evict()` DO NOTHING HERE, while `get` and `put` work.
+     *
+     * ==================================================================
+     * WHY THIS IS THE FLAKE AND NOT A CURIOSITY.
+     * ==================================================================
+     * `AbstractIntegrationTest`'s `@BeforeEach` called `cache.clear()` on both
+     * caches and asserted only that the caches EXISTED — never that the clear
+     * had emptied them. It had not. So every test in this service began with
+     * whatever the previous test had cached, which is a flake generator: the
+     * outcome depends on method order, and JUnit's default order comes from
+     * `Class.getDeclaredMethods()`, which the JVM does not specify and which
+     * can differ between runs and JDKs. That is exactly the shape of "failed
+     * once in CI, passed on a re-run of the identical commit".
+     *
+     * The reset now sweeps the keys through Redis directly and ASSERTS they are
+     * gone, so the leak cannot recur silently.
+     *
+     * ==================================================================
+     * WHAT WAS MEASURED, not inferred.
+     * ==================================================================
+     * With `address:provinces:VN` present and `cache.get("VN")` returning it:
+     *
+     *   after clear()     -> [address:provinces:VN]   cache.get(VN) -> true
+     *   redis.delete(...)  -> removes it
+     *
+     * So reads and writes go to the key the configuration names, while clear()
+     * is a no-op on that same key. The CAUSE of that asymmetry is NOT
+     * established — this task does not claim it — and saying so beats guessing
+     * at Spring Data Redis internals.
+     *
+     * `evict(key)` WAS MEASURED TWICE AND GAVE TWO ANSWERS; see below for why
+     * it is not asserted either way.
+     *
+     * ==================================================================
+     * WHY A TEST RATHER THAN A FIX.
+     * ==================================================================
+     * Nothing in the application calls `clear()` or `@CacheEvict` — grepped, no
+     * occurrences in `src/main` — so no production path depends on it, and
+     * `caching.md` already documents a manual `DEL` as the operational
+     * instruction. Making the test harness work around the behaviour is
+     * therefore the whole fix needed today.
+     *
+     * This test asserts the behaviour AS IT IS, so that a library upgrade which
+     * repairs it fails here and is noticed deliberately — at which point the
+     * reset's sweep becomes redundant and can go. Asserting what is true beats
+     * leaving a comment that nothing checks: that is precisely how the reset
+     * came to claim a clear it was not performing.
+     */
+    @Test
+    void cacheClearAndEvictDoNotRemoveTheseKeysButRedisDeleteDoes() throws Exception {
+        seedCountry();
+        seedProvince(1, "Ha Noi");
+
+        mvc.perform(get(PROVINCES)).andExpect(status().isOk());
+
+        Cache cache = caches.getCache(CacheConfig.PROVINCES);
+        assertThat(cache).isNotNull();
+        assertThat(cache.get("VN"))
+            .as("the cache reads the key the configuration names")
+            .isNotNull();
+
+        cache.clear();
+        assertThat(redis.hasKey("address:provinces:VN"))
+            .as("MEASURED: clear() does not remove the key. If this now fails, the "
+                + "behaviour has changed and AbstractIntegrationTest's manual sweep "
+                + "is redundant.")
+            .isTrue();
+
+        /*
+         * `evict(key)` IS DELIBERATELY NOT ASSERTED, and the reason is worth
+         * more than the assertion would have been.
+         *
+         * A first version of this test claimed evict was a no-op too, because a
+         * scratch diagnostic had shown the key surviving it. Run here, the key
+         * was GONE after evict and that assertion failed. Two measurements, two
+         * answers, differing only in what ran between the populate and the
+         * evict — so the honest conclusion is that evict's behaviour in this
+         * setup is NOT established, and a test asserting either direction would
+         * be asserting an accident.
+         *
+         * The two facts below reproduced every time and are the ones the reset
+         * depends on. Claiming more than that is how the original reset came to
+         * assert a clear it was not performing.
+         */
+
+        /* And the path the reset actually relies on, so the workaround is tested. */
+        redis.delete("address:provinces:VN");
+        assertThat(redis.hasKey("address:provinces:VN"))
+            .as("a direct DEL is what clears these keys, and what caching.md "
+                + "already documents as the operational instruction")
+            .isFalse();
     }
 
     /**

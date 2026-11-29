@@ -790,14 +790,22 @@ phases arrive (TASK-016).
   `BadRequestException`, `ConflictException`, `ForbiddenException`,
   `ResourceNotFoundException`, `AuthenticationRequiredException` and
   `UpstreamUnavailableException`.
-- **`HierarchyCacheTest.theSecondCallDoesNotTouchTheDatabase` IS FLAKY (v11.49, TASK-208).**
-  It failed CI and then passed on the IDENTICAL commit. TTL (30 days), cache reset and the
-  absence of a `CacheErrorHandler` are all ruled out, as is parallel execution (there is none);
-  the cause is unknown and SIX local runs did not reproduce it. The test is now DIAGNOSABLE —
-  it asserts the first response body and the Redis key between the two calls, so the next
-  occurrence says whether the seed was invisible or the cache entry was lost (v11.52). **Treat a red CI
-  on this test as unexplained, not as noise** — re-running until green is what a flaky test
-  trains you to do, and under autonomous operation that converts a real failure into a merge.
+- **`RedisCache.clear()` IS A NO-OP IN address-service WHILE `get` AND `put` WORK (v11.60,
+  measured).** It leaves `address:provinces:VN` in Redis and `cache.get("VN")` still returns
+  it. **The cause is not established and v11.60 does not claim one**; `evict(key)` was measured
+  twice and gave two answers, so it is asserted in neither direction. Nothing in `src/main`
+  calls either, so no production path depends on it — **a manual `DEL` is what works**, which
+  `caching.md` already documents. `HierarchyCacheTest` asserts the behaviour as it is, so a
+  library upgrade that repairs it fails loudly.
+- **TASK-208 IS CLOSED, AND THE CAUSE WAS IN THE HARNESS, NOT THE TEST (v11.60).**
+  `AbstractIntegrationTest`'s `@BeforeEach` called `cache.clear()` and asserted only that the
+  caches EXISTED — never that the clear worked. It did not, so **every address-service test
+  began with the previous test's cached state**, and the outcome depended on JUnit's method
+  order, which comes from `Class.getDeclaredMethods()` and is not fixed by the JVM spec. That
+  is the "failed in CI, passed on re-run" shape exactly. **Found by asserting what the reset
+  claimed to do, not by reproducing the failure** — v11.52 hunted the flake for a session and
+  made it diagnosable; one assertion on the harness turned four tests red at once. **When a
+  flake resists reproduction, audit what the setup asserts about itself.**
 - **A DELIVERED ORDER IS FINAL, and the mechanism is not obvious (v11.54, TASK-207).**
   `OrderTransition` had let a DELIVERED order reach CANCELLED and REFUNDED via PAID, with a
   cycle back round — TASK-103 added `DELIVERED → PAID` for COD while its comment claimed
@@ -832,7 +840,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.59. Read the recent entries before starting a task — several record
+- Change Log is at v11.60. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
