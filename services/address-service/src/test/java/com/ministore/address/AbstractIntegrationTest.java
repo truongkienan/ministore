@@ -11,6 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import com.ministore.address.config.CacheConfig;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -75,6 +76,10 @@ public abstract class AbstractIntegrationTest {
     @Autowired
     protected JdbcTemplate jdbc;
 
+    /** For the reset's own verification — TASK-208. */
+    @Autowired
+    protected StringRedisTemplate redis;
+
     @Autowired
     protected CacheManager caches;
 
@@ -115,6 +120,43 @@ public abstract class AbstractIntegrationTest {
                     + "know it, so this reset would clear nothing", name)
                 .isNotNull();
             cache.clear();
+        }
+
+        /*
+         * AND THAT THE CLEAR ACTUALLY EMPTIED THEM — TASK-208.
+         *
+         * The loop above asserts each cache EXISTS and then calls clear(); it
+         * never checked the result. A `RedisCache.clear()` deletes by SCANning
+         * for its key prefix, so an incomplete or failed sweep would leave a
+         * stale entry behind and the symptom would be a FLAKE in whichever test
+         * ran next — precisely the class of failure TASK-208 chased and could
+         * not reproduce. Asserting emptiness here converts that into a loud
+         * failure in the reset, naming the cache, before any test body runs.
+         *
+         * Read through Redis rather than through the Cache abstraction: the
+         * question is whether the keys are gone, and `cache.get` on a missing
+         * key and on a cache that is not working look the same.
+         */
+        /*
+         * AND THEN SWEEP THE KEYS DIRECTLY, because clear() does not remove
+         * them — TASK-208 found that by asserting it. See
+         * HierarchyCacheTest.cacheClearDoesNotRemoveTheseKeys for the measured
+         * behaviour. clear() is still called above rather than dropped: it is
+         * the abstraction's own reset, and if a library upgrade ever makes it
+         * work, this sweep becomes redundant rather than wrong.
+         */
+        for (String prefix : List.of(CacheConfig.PROVINCES, CacheConfig.WARDS)) {
+            java.util.Set<String> survivors = redis.keys(prefix + ":*");
+            if (survivors != null && !survivors.isEmpty()) {
+                redis.delete(survivors);
+            }
+        }
+
+        for (String prefix : List.of(CacheConfig.PROVINCES, CacheConfig.WARDS)) {
+            org.assertj.core.api.Assertions.assertThat(redis.keys(prefix + ":*"))
+                .as("cache '%s' still holds keys after clear(), so this test would "
+                    + "start with another test's state", prefix)
+                .isEmpty();
         }
 
         org.assertj.core.api.Assertions.assertThat(caches.getCacheNames())
