@@ -142,10 +142,47 @@ class HierarchyCacheTest extends AbstractIntegrationTest {
             .andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].name").value("Ha Noi"));
 
-        /* The write happened, which is the precondition for the claim below. */
-        assertThat(redis.hasKey("address:provinces:VN"))
-            .as("the first call must have populated the cache")
-            .isTrue();
+        /*
+         * THE PRECONDITION, AND IT CARRIES ITS OWN DIAGNOSIS - TASK-208.
+         *
+         * This is the line that failed in CI on 2026-11-29, on a branch that
+         * does not touch this service, with the assertion above it PASSING. So
+         * the read was right and the key was absent immediately afterwards.
+         * Eleven local runs have not reproduced it, which makes CI the only
+         * instrument available - and an uninformative failure wastes each
+         * occurrence, which is what v11.52 was for one level up.
+         *
+         * THREE FACTS SPLIT THE REMAINING CANDIDATES, and the message carries
+         * all three because the next occurrence may be weeks away:
+         *
+         *   - `cache.get("VN")` NON-NULL while `hasKey` is false means the
+         *     write landed somewhere this template cannot see: a different
+         *     Redis database, or a key name other than the one `caching.md`
+         *     documents. Not a lost write at all.
+         *   - BOTH null, with keys present under some other pattern, means the
+         *     prefix computation differs at runtime from the documented shape.
+         *   - BOTH null and NO keys at all means the write genuinely did not
+         *     happen - and then the suspect is `RedisCache.put` being deferred
+         *     under this connection factory, the way `clear()` turned out to be
+         *     environment-dependent (v11.66).
+         *
+         * `keys("*")` rather than the cache's own prefix, deliberately: the
+         * whole question is whether the key is where it is expected to be, and
+         * asking only where it is expected cannot answer that.
+         */
+        if (!Boolean.TRUE.equals(redis.hasKey("address:provinces:VN"))) {
+            org.springframework.cache.Cache provincesCache =
+                caches.getCache(com.ministore.address.config.CacheConfig.PROVINCES);
+
+            throw new AssertionError(
+                "the first call must have populated the cache, and it did not."
+                    + "\n  cache.get(\"VN\") = "
+                    + (provincesCache == null ? "NO SUCH CACHE"
+                        : String.valueOf(provincesCache.get("VN")))
+                    + "\n  every key in Redis = " + redis.keys("*")
+                    + "\n  See TASK-208: non-null above means the write landed under a"
+                    + " different key or database; all empty means it never happened.");
+        }
 
         mvc.perform(get(PROVINCES))
             .andExpect(status().isOk())
