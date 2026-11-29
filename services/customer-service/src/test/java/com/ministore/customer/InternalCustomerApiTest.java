@@ -409,6 +409,47 @@ class InternalCustomerApiTest extends AbstractIntegrationTest {
             .andExpect(status().isUnauthorized());
     }
 
+    /**
+     * AND THE CHALLENGE NAMES NO INTERNAL URL — the leak v11.31 recorded and
+     * left unfixed, closed here.
+     *
+     * Spring Security 7 implements RFC 9728, so its entry point puts
+     * `resource_metadata="http://localhost:8096/.well-known/oauth-protected-resource"`
+     * into every `WWW-Authenticate` header. Spring Cloud Gateway rewrites Host
+     * to the downstream service when it proxies, so a browser calling the
+     * gateway on 8090 learned that customer-service answers on 8096 — from any
+     * expired token.
+     *
+     * ASSERTED THROUGH THE REAL CHAIN, not just in `BearerChallengeTest`, and
+     * that is the point: the unit test proves the entry point is clean, and this
+     * proves THIS chain actually uses it. A chain that forgets the one-line
+     * `.authenticationEntryPoint(...)` still leaks, and nothing else would say
+     * so — `oauth2ResourceServer` takes no entry point from the context.
+     *
+     * Both paths are checked because they produce DIFFERENT headers: a missing
+     * token gets a bare challenge, a malformed one gets the error detail too,
+     * and the parameter was appended to both.
+     */
+    @Test
+    void theChallengeNamesNoInternalHostOrPort() throws Exception {
+        for (var request : java.util.List.of(
+                get(INTERNAL),
+                get(INTERNAL).header("Authorization", "Bearer not-a-real-token"))) {
+
+            String challenge = mvc.perform(request)
+                .andExpect(status().isUnauthorized())
+                .andReturn()
+                .getResponse()
+                .getHeader("WWW-Authenticate");
+
+            org.assertj.core.api.Assertions.assertThat(challenge)
+                .as("the 401 challenge must not disclose which service answered, or where")
+                .doesNotContain("resource_metadata")
+                .doesNotContain(".well-known")
+                .doesNotContain("8096");
+        }
+    }
+
     // ------------------------------------------------------------- helpers
 
     private static String bearer(String token) {

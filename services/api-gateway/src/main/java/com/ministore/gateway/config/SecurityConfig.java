@@ -1,5 +1,6 @@
 package com.ministore.gateway.config;
 
+import com.ministore.common.security.BearerChallenge;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -34,7 +35,17 @@ public class SecurityConfig {
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
-            .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.decoder(internalJwtDecoder)));
+            /*
+             * THE CHALLENGE NAMES NO INTERNAL URL — see BearerChallenge.
+             * Spring Security 7 puts a `resource_metadata` parameter carrying
+             * THIS service's host and port into every WWW-Authenticate header,
+             * and the gateway rewrites Host to the downstream service — so a
+             * browser learned the internal topology from any 401. Per chain,
+             * because oauth2ResourceServer takes no entry point from the context.
+             */
+            .oauth2ResourceServer(oauth2 -> oauth2
+                .authenticationEntryPoint(BearerChallenge.withoutResourceMetadata())
+                .jwt(jwt -> jwt.decoder(internalJwtDecoder)));
         return http.build();
     }
 
