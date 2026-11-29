@@ -560,6 +560,16 @@ phases arrive (TASK-016).
   testimonial carousel (**no review-listing endpoint exists**, so the template's five invented
   quotes would be fabricated reviews), the partner strip and the newsletter form. **`flaticon`
   is restored, trimmed to its four used glyphs.** The note below records the gap as it stood:
+- **THE CLIENT'S ABOUT AND CONTACT PAGES EXIST (v11.69, TASK-211), and no navigation link
+  reaches a placeholder any more.** v11.26 recorded them as unowned; five links already
+  pointed at them, so finishing them completed TASK-121's own links rather than inventing
+  scope. **Four of the template's six sections are deliberately absent**, the sharpest being
+  the counter strip's FABRICATED BUSINESS STATISTICS — "10,000 Happy Customers", "100
+  Branches" — which are factual claims, not lorem ipsum. The contact FORM is gone too: a
+  Send Message button with no service behind it loses the message, where an email address
+  does not. **Contact details live in `core/store-contact.ts`** and are the template's
+  visibly-fake placeholders on purpose — a plausible invented number would be worse than an
+  obvious one, and a second different one worse still.
 - **THE CLIENT HAD NO HOME PAGE AND NO TASK BUILT ONE (v11.41).** `/` serves TASK-121's
   placeholder, its `plannedIn: 'TASK-124'` names the task that built the SHOP page, and
   nothing in Phase 12 owns a landing page. A third instance of the TASK-204/205 shape, and
@@ -900,7 +910,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.68. Read the recent entries before starting a task — several record
+- Change Log is at v11.69. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
