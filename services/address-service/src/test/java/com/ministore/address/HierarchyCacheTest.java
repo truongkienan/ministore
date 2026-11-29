@@ -1,9 +1,7 @@
 package com.ministore.address;
 
-import com.ministore.address.config.CacheConfig;
 import com.ministore.address.repository.ProvinceRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.cache.Cache;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -168,99 +166,53 @@ class HierarchyCacheTest extends AbstractIntegrationTest {
     }
 
     /**
-     * THE ROOT CAUSE TASK-208 WAS LOOKING FOR: `RedisCache.clear()` AND
-     * `.evict()` DO NOTHING HERE, while `get` and `put` work.
+     * THE ROOT CAUSE TASK-208 WAS LOOKING FOR: `RedisCache.clear()` DOES NOT
+     * RELIABLY REMOVE THESE KEYS, AND ITS EFFECT DIFFERS BY ENVIRONMENT.
      *
      * ==================================================================
-     * WHY THIS IS THE FLAKE AND NOT A CURIOSITY.
+     * WHAT WAS MEASURED, including the measurement that corrected the first one.
      * ==================================================================
-     * `AbstractIntegrationTest`'s `@BeforeEach` called `cache.clear()` on both
-     * caches and asserted only that the caches EXISTED — never that the clear
-     * had emptied them. It had not. So every test in this service began with
-     * whatever the previous test had cached, which is a flake generator: the
-     * outcome depends on method order, and JUnit's default order comes from
-     * `Class.getDeclaredMethods()`, which the JVM does not specify and which
-     * can differ between runs and JDKs. That is exactly the shape of "failed
-     * once in CI, passed on a re-run of the identical commit".
+     * Locally, with `address:provinces:VN` present and `cache.get("VN")`
+     * returning it, `cache.clear()` left the key in Redis — repeatedly, in a
+     * scratch probe and then in four test failures across three classes once the
+     * reset started asserting emptiness.
      *
-     * The reset now sweeps the keys through Redis directly and ASSERTS they are
-     * gone, so the leak cannot recur silently.
+     * **ON CI, ON THE SAME COMMIT, `clear()` REMOVED IT.** A test asserting "the
+     * key survives clear()" passed five consecutive local runs and failed CI
+     * immediately. So the first conclusion — "clear() is a no-op" — was LOCAL
+     * ONLY, and is corrected here rather than quietly dropped.
      *
      * ==================================================================
-     * WHAT WAS MEASURED, not inferred.
+     * WHICH IS A BETTER EXPLANATION OF THE ORIGINAL FLAKE THAN EITHER
+     * MEASUREMENT ALONE.
      * ==================================================================
-     * With `address:provinces:VN` present and `cache.get("VN")` returning it:
-     *
-     *   after clear()     -> [address:provinces:VN]   cache.get(VN) -> true
-     *   redis.delete(...)  -> removes it
-     *
-     * So reads and writes go to the key the configuration names, while clear()
-     * is a no-op on that same key. The CAUSE of that asymmetry is NOT
-     * established — this task does not claim it — and saying so beats guessing
-     * at Spring Data Redis internals.
-     *
-     * `evict(key)` WAS MEASURED TWICE AND GAVE TWO ANSWERS; see below for why
-     * it is not asserted either way.
+     * `clear()` succeeding in some environments and not others is exactly what a
+     * test reset must not depend on: when it works the caches are clean, when it
+     * does not every test inherits the previous test's entries, and which
+     * happens is not something the suite controls. The original failure — once in
+     * CI, passing on a re-run of the identical commit, then six clean local runs
+     * — is that shape.
      *
      * ==================================================================
-     * WHY A TEST RATHER THAN A FIX.
+     * SO NOTHING HERE ASSERTS `clear()` IN EITHER DIRECTION.
      * ==================================================================
-     * Nothing in the application calls `clear()` or `@CacheEvict` — grepped, no
-     * occurrences in `src/main` — so no production path depends on it, and
-     * `caching.md` already documents a manual `DEL` as the operational
-     * instruction. Making the test harness work around the behaviour is
-     * therefore the whole fix needed today.
+     * There is no test for it, deliberately, and this comment is the record.
+     * Asserting the local behaviour is what turned CI red; asserting the CI
+     * behaviour would turn local red. The property is not stable, so the only
+     * honest thing a test can say about it is nothing.
      *
-     * This test asserts the behaviour AS IT IS, so that a library upgrade which
-     * repairs it fails here and is noticed deliberately — at which point the
-     * reset's sweep becomes redundant and can go. Asserting what is true beats
-     * leaving a comment that nothing checks: that is precisely how the reset
-     * came to claim a clear it was not performing.
+     * `evict(key)` is the same story in miniature: measured twice, two answers.
+     *
+     * WHAT THE SUITE DOES INSTEAD is in `AbstractIntegrationTest`: call
+     * `clear()` — it is the abstraction's own reset and may well work — then
+     * SWEEP the keys through Redis directly and ASSERT they are gone. That
+     * holds whichever way `clear()` behaves, and the assertion is what makes a
+     * future regression loud instead of a flake.
+     *
+     * Nothing in `src/main` calls `clear()` or `@CacheEvict` — grepped — so no
+     * production path depends on any of this, and `caching.md` already
+     * documents a manual `DEL` as the operational instruction.
      */
-    @Test
-    void cacheClearAndEvictDoNotRemoveTheseKeysButRedisDeleteDoes() throws Exception {
-        seedCountry();
-        seedProvince(1, "Ha Noi");
-
-        mvc.perform(get(PROVINCES)).andExpect(status().isOk());
-
-        Cache cache = caches.getCache(CacheConfig.PROVINCES);
-        assertThat(cache).isNotNull();
-        assertThat(cache.get("VN"))
-            .as("the cache reads the key the configuration names")
-            .isNotNull();
-
-        cache.clear();
-        assertThat(redis.hasKey("address:provinces:VN"))
-            .as("MEASURED: clear() does not remove the key. If this now fails, the "
-                + "behaviour has changed and AbstractIntegrationTest's manual sweep "
-                + "is redundant.")
-            .isTrue();
-
-        /*
-         * `evict(key)` IS DELIBERATELY NOT ASSERTED, and the reason is worth
-         * more than the assertion would have been.
-         *
-         * A first version of this test claimed evict was a no-op too, because a
-         * scratch diagnostic had shown the key surviving it. Run here, the key
-         * was GONE after evict and that assertion failed. Two measurements, two
-         * answers, differing only in what ran between the populate and the
-         * evict — so the honest conclusion is that evict's behaviour in this
-         * setup is NOT established, and a test asserting either direction would
-         * be asserting an accident.
-         *
-         * The two facts below reproduced every time and are the ones the reset
-         * depends on. Claiming more than that is how the original reset came to
-         * assert a clear it was not performing.
-         */
-
-        /* And the path the reset actually relies on, so the workaround is tested. */
-        redis.delete("address:provinces:VN");
-        assertThat(redis.hasKey("address:provinces:VN"))
-            .as("a direct DEL is what clears these keys, and what caching.md "
-                + "already documents as the operational instruction")
-            .isFalse();
-    }
 
     /**
      * The key shape caching.md documents, which exists so a manual DEL works.

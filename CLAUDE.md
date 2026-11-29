@@ -790,19 +790,22 @@ phases arrive (TASK-016).
   `BadRequestException`, `ConflictException`, `ForbiddenException`,
   `ResourceNotFoundException`, `AuthenticationRequiredException` and
   `UpstreamUnavailableException`.
-- **`RedisCache.clear()` IS A NO-OP IN address-service WHILE `get` AND `put` WORK (v11.60,
-  measured).** It leaves `address:provinces:VN` in Redis and `cache.get("VN")` still returns
-  it. **The cause is not established and v11.60 does not claim one**; `evict(key)` was measured
-  twice and gave two answers, so it is asserted in neither direction. Nothing in `src/main`
-  calls either, so no production path depends on it — **a manual `DEL` is what works**, which
-  `caching.md` already documents. `HierarchyCacheTest` asserts the behaviour as it is, so a
-  library upgrade that repairs it fails loudly.
+- **`RedisCache.clear()`'s EFFECT IS ENVIRONMENT-DEPENDENT IN address-service, AND THAT IS
+  THE ROOT CAUSE OF TASK-208's FLAKE (v11.60).** Locally it leaves `address:provinces:VN` in
+  Redis while `cache.get("VN")` still returns it; **on CI, on the same commit, it removes it.**
+  A test asserting the local behaviour passed five consecutive local runs and failed CI
+  immediately. **So assert it in NEITHER direction** — and never let a test reset depend on
+  it. `evict(key)` is the same in miniature: measured twice, two answers. Nothing in `src/main`
+  calls either, so no production path is affected; a manual `DEL` is what works, as
+  `caching.md` documents. **FIVE CLEAN LOCAL RUNS IS NOT EVIDENCE ABOUT ANOTHER ENVIRONMENT** —
+  I published the local-only claim and CI caught it in minutes.
 - **TASK-208 IS CLOSED, AND THE CAUSE WAS IN THE HARNESS, NOT THE TEST (v11.60).**
   `AbstractIntegrationTest`'s `@BeforeEach` called `cache.clear()` and asserted only that the
-  caches EXISTED — never that the clear worked. It did not, so **every address-service test
-  began with the previous test's cached state**, and the outcome depended on JUnit's method
-  order, which comes from `Class.getDeclaredMethods()` and is not fixed by the JVM spec. That
-  is the "failed in CI, passed on re-run" shape exactly. **Found by asserting what the reset
+  caches EXISTED — never that the clear worked. **The reset now sweeps the keys through Redis
+  itself and ASSERTS they are gone**, which holds whichever way `clear()` behaves. Without
+  that, a test's starting state depended on whether the clear happened to work and on JUnit's
+  method order, which comes from `Class.getDeclaredMethods()` and is not fixed by the JVM spec
+  — the "failed in CI, passed on re-run" shape exactly. **Found by asserting what the reset
   claimed to do, not by reproducing the failure** — v11.52 hunted the flake for a session and
   made it diagnosable; one assertion on the harness turned four tests red at once. **When a
   flake resists reproduction, audit what the setup asserts about itself.**
