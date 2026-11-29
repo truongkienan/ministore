@@ -318,8 +318,14 @@ phases arrive (TASK-016).
   refresh token is in **`localStorage`** under `ministore.client.session`. **localStorage
   and not the dashboard's `sessionStorage` on purpose** — the customer refresh token
   lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
-  dies with the tab. Cost: an injected script gets 30 days. The proper fix is a backend
-  change and is unscheduled.
+  dies with the tab. Cost: an injected script gets 30 days. **THE PROPER FIX IS NOW
+  TASK-209 (v11.64), AND ALL THREE OBJECTIONS TO THE COOKIE FAIL ON INSPECTION:**
+  `SameSite=Strict` IS sent, because same-site is registrable domain plus scheme and **ports
+  do not participate** — so `localhost:4200` to `localhost:8090` is cross-ORIGIN and
+  SAME-SITE, and production is same-origin anyway via TASK-179; `Secure` IS accepted on
+  `http://localhost`, which browsers treat as trustworthy; and the gateway already sets
+  `setAllowCredentials(true)`. So it resolves towards the document, which was right.
+  **Leaving the token in the response body as a fallback would defeat the whole point.**
 - **`POST /orders` NEEDS AN `Idempotency-Key` HEADER, AND 200 MEANS SUCCESS (v11.37,
   probed).** No task description mentions the header; omitting it is a 400 whose message
   does not name it. **201 creates, 200 replays the original order** with an identical
@@ -880,7 +886,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.63. Read the recent entries before starting a task — several record
+- Change Log is at v11.64. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
