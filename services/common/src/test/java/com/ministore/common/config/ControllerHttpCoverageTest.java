@@ -77,7 +77,8 @@ class ControllerHttpCoverageTest {
      * type (v11.21) and has nothing asserting that over HTTP.
      */
     private static final Set<String> KNOWN_GAPS = Set.of(
-        "internal-identity-service/InternalAuthController",
+        // InternalAuthController removed 2026-11-29 — InternalAuthApiTest covers
+        // it. This is what shrinking the list looks like.
         "internal-identity-service/InternalUserController",
         "internal-identity-service/PermissionController",
         "internal-identity-service/ServiceTokenController",
@@ -219,9 +220,10 @@ class ControllerHttpCoverageTest {
     @Test
     void theListOfKnownGapsIsNotGrowing() {
         assertThat(KNOWN_GAPS)
-            .as("five controllers had no HTTP test on 2026-11-29. This list may only "
-                + "get shorter: if you are adding to it, write the test instead")
-            .hasSizeLessThanOrEqualTo(5);
+            .as("five controllers had no HTTP test on 2026-11-29 and one has been "
+                + "covered since. This list may only get shorter: if you are adding "
+                + "to it, write the test instead")
+            .hasSizeLessThanOrEqualTo(4);
     }
 
     /**
