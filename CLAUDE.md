@@ -874,13 +874,22 @@ phases arrive (TASK-016).
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
-- **A backlog exists beyond TASK-195: TASK-196–205.** TASK-196–202 are done; TASK-204
-  and TASK-205 are new in v11.18 and described above. Still open:
-  **stages 2 and 3 of TASK-203** (the `.retry.5m` / `.retry.30m` ladder), deferred with
-  reasons in Change Log v10.9 and **re-affirmed in v11.5, which corrects them** — the
-  stated blocker was wrong, and the real cost is that Spring's retry-topic machinery would
-  supersede the stage 1+4 error handler. The documented topic names are also unreachable;
-  see the note beside the ladder table in `docs/kafka-events.md`.
+- **THE BACKLOG RUNS TO TASK-210 AND EVERY TASK IN IT IS DONE (v11.68).** This paragraph
+  said "TASK-196–205… TASK-204 and TASK-205 are new" long after both shipped, which is the
+  drift `ChangeLogVersionTest` exists to catch and the reason it is corrected here rather
+  than left to be read as open work. TASK-196–202 done; **TASK-203** see below; TASK-204
+  (dashboard home), 205 (customer directory + its endpoint), 206 (client home + nine
+  invisible pages), 207 (the DELIVERED hole), 208 (the flaky cache test), **209 (the refresh
+  token moved into an HttpOnly cookie)** and **210 (audit action names, enforced by a CHECK
+  constraint)** all done.
+- **TASK-203's STAGES 2 AND 3 ARE A DECISION, NOT OPEN WORK, and should not be reopened
+  casually.** The `.retry.5m` / `.retry.30m` ladder was deferred in v10.9 and **re-affirmed
+  in v11.5, which corrects the original reason** — the stated blocker was wrong, and the real
+  cost is that Spring's retry-topic machinery would SUPERSEDE the working stage 1+4 error
+  handler, discarding the partition −1 resolution, the `.dlt` suffix, the non-retryable
+  classification and the parking log, for a benefit confined to multi-minute outages on a
+  single broker. The documented topic names are also unreachable; see the note beside the
+  ladder table in `docs/kafka-events.md`.
 - The two smaller items that were open here are **both resolved, and both by an assertion
   rather than a change**: the duplicate `NewTopic` declarations are CORRECT and removing
   them would have broken startup (v11.6 — `auto.create.topics.enable=false` and
@@ -891,7 +900,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.67. Read the recent entries before starting a task — several record
+- Change Log is at v11.68. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
