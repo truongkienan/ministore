@@ -123,7 +123,7 @@ describe('the interceptor chain', () => {
      */
     it('refreshes on a 401 and retries with the NEW token', () => {
       session.setAccessToken('stale-access', 900);
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       let body: unknown;
       http.get(PROTECTED).subscribe((value) => (body = value));
@@ -145,7 +145,7 @@ describe('the interceptor chain', () => {
     /** The expected result's second half: "a hard auth failure lands on the login page". */
     it('sends the shopper to /login when the refresh is refused', async () => {
       session.setAccessToken('stale-access', 900);
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
       const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
       http.get(PROTECTED).subscribe({ error: () => undefined });
@@ -160,7 +160,7 @@ describe('the interceptor chain', () => {
         expect.objectContaining({ queryParams: expect.objectContaining({ expired: 'true' }) }),
       );
       expect(session.accessToken()).toBeNull();
-      expect(session.readRefreshToken()).toBeNull();
+      expect(session.hasSession()).toBe(false);
     });
 
     /**
@@ -170,7 +170,7 @@ describe('the interceptor chain', () => {
      */
     it('refreshes once for three requests failing together', () => {
       session.setAccessToken('stale-access', 900);
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       http.get(`${PROTECTED}?a=1`).subscribe();
       http.get(`${PROTECTED}?b=2`).subscribe();
@@ -196,7 +196,7 @@ describe('the interceptor chain', () => {
      * INVALID_CREDENTIALS, which is why it must be left alone.
      */
     it('does not refresh when the login call itself 401s', () => {
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       http.post(CUSTOMER_AUTH.login, { email: 'a@b.c', password: 'wrong' }).subscribe({
         error: () => undefined,
@@ -211,7 +211,7 @@ describe('the interceptor chain', () => {
     });
 
     it('does not refresh when the refresh call itself 401s', () => {
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       http.post(CUSTOMER_AUTH.refresh, { refreshToken: 'refresh-0' }).subscribe({
         error: () => undefined,
@@ -229,7 +229,7 @@ describe('the interceptor chain', () => {
      */
     it('leaves a 403 alone', () => {
       session.setAccessToken('access-1', 900);
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       http.get(PROTECTED).subscribe({ error: () => undefined });
 
@@ -275,7 +275,7 @@ describe('the interceptor chain', () => {
     it('says nothing when a 401 was refreshed away', () => {
       const notifier = TestBed.inject(ErrorNotifier);
       session.setAccessToken('stale-access', 900);
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       http.get(PROTECTED).subscribe();
 
@@ -291,7 +291,7 @@ describe('the interceptor chain', () => {
       const notifier = TestBed.inject(ErrorNotifier);
       vi.spyOn(router, 'navigate').mockResolvedValue(true);
       session.setAccessToken('stale-access', 900);
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       http.get(PROTECTED).subscribe({ error: () => undefined });
 
@@ -345,7 +345,7 @@ describe('the chain as app.config registers it', () => {
     const http = TestBed.inject(HttpClient);
 
     session.setAccessToken('stale-access', 900);
-    session.writeRefreshToken('refresh-0');
+    session.rememberSession();
 
     http.get(PROTECTED).subscribe();
 
@@ -370,7 +370,7 @@ describe('the chain as app.config registers it', () => {
     const notifier = TestBed.inject(ErrorNotifier);
 
     session.setAccessToken('stale-access', 900);
-    session.writeRefreshToken('refresh-0');
+    session.rememberSession();
 
     http.get(PROTECTED).subscribe();
 

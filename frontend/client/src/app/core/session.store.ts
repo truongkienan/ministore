@@ -1,7 +1,7 @@
 import { Injectable, computed, signal } from '@angular/core';
 
 /* =============================================================================
-   THE SPLIT IS THE POINT OF THIS FILE — TASK-122.
+   THE SPLIT IS THE POINT OF THIS FILE — TASK-122, COMPLETED BY TASK-209.
    =============================================================================
 
    docs/authentication.md line 124 specifies the client's storage: "The access
@@ -9,37 +9,44 @@ import { Injectable, computed, signal } from '@angular/core';
    any injected script. The refresh token is an `HttpOnly; Secure;
    SameSite=Strict` cookie, unreadable by JavaScript entirely."
 
-   THE FIRST HALF IS HONOURED HERE. THE SECOND CANNOT BE, and that is a backend
-   fact rather than a shortcut taken here: CustomerAuthController returns the
-   refresh token in the JSON body of /login, and POST /refresh reads it from
-   the REQUEST BODY. Nothing in customer-auth-service issues a cookie — no
-   ResponseCookie, no Set-Cookie, no HttpOnly anywhere in the service. Moving
-   to a cookie means changing that service plus CORS credentials handling,
-   which is backend work inside a frontend phase. The dashboard's
-   session.store.ts records hitting exactly this wall for the internal domain.
+   BOTH HALVES ARE NOW HONOURED. The first always was. The second could not be
+   until TASK-209 made customer-auth-service issue the cookie: before that,
+   `/login` returned the refresh token in its JSON body and `/refresh` read it
+   from the request body, so this app had nowhere to keep it but `localStorage`
+   — for its full thirty-day life. v11.31 recorded that deviation and its cost
+   plainly rather than presenting it as compliance.
 
-   SO WHY localStorage AND NOT THE DASHBOARD'S sessionStorage, which would have
-   been the consistent choice. The customer refresh token lives THIRTY DAYS
-   where the internal one lives twelve hours, and the documented reason is
-   "shoppers should not re-enter a password weekly". sessionStorage dies with
-   the tab, so copying the dashboard would have quietly reduced a deliberate
-   30-day design to one tab session — a product regression hidden inside a
-   technical choice, and invisible in every test that runs inside one session.
+   SO THERE IS NO REFRESH TOKEN IN THIS FILE AT ALL ANY MORE, and that is the
+   whole change: not a safer place to put it, no place. The browser holds it in
+   a cookie this code cannot read, and `AuthService` sends it by setting
+   `withCredentials` rather than by attaching anything.
 
-   WHAT THIS COSTS, STATED PLAINLY RATHER THAN PRESENTED AS COMPLIANCE: an
-   injected script on this origin can read the refresh token and hold 30 days
-   of access. The access token is unreachable, which is what the document
-   explicitly asked for and why it asked. This is a recorded deviation from
-   docs/authentication.md, not an implementation of it.
+   WHAT REMAINS IN localStorage IS A BOOLEAN, AND IT IS NOT A CREDENTIAL.
+   `restore()` has to decide whether to attempt a refresh at startup, and it can
+   no longer look at a token to find out. Attempting it unconditionally would
+   mean every anonymous visitor to the storefront posts /refresh and collects a
+   401 before the first page renders — most visitors are anonymous, so that is a
+   wasted round trip on the common path. The hint records only "a session
+   existed in this browser": knowing it buys an attacker nothing, and the worst
+   a tampered value can do is cause one pointless request or skip one, after
+   which the shopper signs in as normal.
 
    THE KEY IS THE ONE THE DASHBOARD RESERVED. TASK-138 chose
    `ministore.client.session` for this app and asserted the dashboard never
-   writes it, so the pair was picked once by someone looking at both. In
-   development the two apps sit on different ports and therefore different
-   origins, so any key would pass; it matters in production, where NGINX serves
-   both from one hostname and therefore one store.
+   writes it. It is reused rather than renamed so that reservation still holds,
+   and because in production NGINX serves both apps from one hostname and
+   therefore one store.
    ============================================================================= */
-const REFRESH_KEY = 'ministore.client.session';
+
+/**
+ * NOT A TOKEN. A boolean hint that a session existed — see the header.
+ *
+ * The key is unchanged from when it held the token, so a shopper upgrading
+ * finds their old JSON there. `hasSession()` reads it with `=== true`, so the
+ * stale `{"refreshToken":"..."}` object is simply falsy and the next sign-in
+ * overwrites it. The old token's value is never read again by anything.
+ */
+const SESSION_HINT_KEY = 'ministore.client.session';
 
 export interface AccessToken {
   readonly value: string;
@@ -78,35 +85,55 @@ export class SessionStore {
   }
 
   /**
-   * Stored as JSON rather than as a bare string so it can gain fields without
-   * a migration, and parsed defensively: a value that is present but malformed
-   * is treated as signed out rather than thrown, because the alternative is an
-   * application that cannot start until the shopper clears their own browser
-   * storage.
+   * Whether a session existed in this browser — NOT whether one is valid.
+   *
+   * Only `restore()` should consult this, and only to decide whether a refresh
+   * attempt is worth making. The authoritative answer comes from the server:
+   * the cookie may have expired and the token may have been revoked, and this
+   * flag cannot know either.
+   *
+   * `=== 'true'` rather than a truthiness check, which also handles the upgrade
+   * path for free: a shopper arriving with the old `{"refreshToken":"..."}`
+   * JSON under this key reads as no session, signs in once, and the value is
+   * overwritten. The old token is never read by anything again.
    */
-  readRefreshToken(): string | null {
-    const raw = localStorage.getItem(REFRESH_KEY);
-    if (raw === null) {
-      return null;
-    }
-
+  hasSession(): boolean {
     try {
-      const parsed = JSON.parse(raw) as { refreshToken?: unknown };
-      return typeof parsed.refreshToken === 'string' && parsed.refreshToken.length > 0
-        ? parsed.refreshToken
-        : null;
+      return localStorage.getItem(SESSION_HINT_KEY) === 'true';
     } catch {
-      return null;
+      /*
+       * Safari's private mode THROWS on localStorage rather than returning
+       * null. "No session" is the safe direction: the shopper loses a startup
+       * shortcut, where a thrown error inside an awaited app initializer would
+       * stop the application booting at all.
+       */
+      return false;
     }
   }
 
-  writeRefreshToken(refreshToken: string): void {
-    localStorage.setItem(REFRESH_KEY, JSON.stringify({ refreshToken }));
+  /** Records that a session now exists. Called after a successful sign-in. */
+  rememberSession(): void {
+    try {
+      localStorage.setItem(SESSION_HINT_KEY, 'true');
+    } catch {
+      // Private mode again. The session works for this tab; only the startup
+      // shortcut is lost.
+    }
   }
 
-  /** Signs out locally: drops the in-memory token and the stored one. */
+  /** Signs out locally: drops the in-memory token and the session hint. */
   clear(): void {
     this.token.set(null);
-    localStorage.removeItem(REFRESH_KEY);
+
+    /*
+     * THE HINT GOES, NOT A TOKEN — there is none here to remove. The cookie
+     * itself is cleared by the server on /logout, which is the only thing that
+     * can: it is HttpOnly, so this code cannot touch it.
+     */
+    try {
+      localStorage.removeItem(SESSION_HINT_KEY);
+    } catch {
+      // Private mode. Nothing was stored, so nothing needs removing.
+    }
   }
 }

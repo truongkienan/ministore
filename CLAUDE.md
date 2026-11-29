@@ -310,22 +310,23 @@ phases arrive (TASK-016).
   because `innerHTML` never contains the string `routerLink` — Angular compiles it away,
   so a text search passes whatever the template says. The footer's year was an inline
   `document.write` that Angular cannot run — and that would have blanked the page if it had.
-- **docs/authentication.md's CLIENT STORAGE STRATEGY IS NOT IMPLEMENTABLE, and the
-  client deviates from it deliberately (v11.31).** Line 124 requires an `HttpOnly`
-  refresh cookie; `CustomerAuthController` returns the refresh token in the JSON body
-  and reads it from the request body on `/refresh`, and customer-auth-service issues no
-  cookie at all. So the access token is in memory as the document requires, and the
-  refresh token is in **`localStorage`** under `ministore.client.session`. **localStorage
-  and not the dashboard's `sessionStorage` on purpose** — the customer refresh token
-  lives 30 days so shoppers are not asked for a password weekly, and `sessionStorage`
-  dies with the tab. Cost: an injected script gets 30 days. **THE PROPER FIX IS NOW
-  TASK-209 (v11.64), AND ALL THREE OBJECTIONS TO THE COOKIE FAIL ON INSPECTION:**
-  `SameSite=Strict` IS sent, because same-site is registrable domain plus scheme and **ports
-  do not participate** — so `localhost:4200` to `localhost:8090` is cross-ORIGIN and
-  SAME-SITE, and production is same-origin anyway via TASK-179; `Secure` IS accepted on
-  `http://localhost`, which browsers treat as trustworthy; and the gateway already sets
-  `setAllowCredentials(true)`. So it resolves towards the document, which was right.
-  **Leaving the token in the response body as a fallback would defeat the whole point.**
+- **THE CUSTOMER REFRESH TOKEN IS AN HttpOnly COOKIE AND IS NOT IN THE CLIENT AT ALL
+  (v11.66, TASK-209).** `docs/authentication.md` line 124 specified it from Phase 4 and the
+  code did the opposite until now; the access token is still in memory, as it always was.
+  `/login` sets the cookie, `/refresh` reads it and **re-issues it because the server
+  rotates** — miss that and the first refresh works while the second fails, which reads as a
+  15-minute session. **`withCredentials` IS REQUIRED ON LOGIN, NOT JUST REFRESH**: a
+  cross-origin `Set-Cookie` is DISCARDED unless the request carried credentials, so without it
+  login appears to succeed and the session dies fifteen minutes later with nothing logged.
+  **What is left in `localStorage` is the string `true`** — a hint that a session existed, so
+  an anonymous visitor does not post `/refresh` before the first paint. `hasSession()` compares
+  `=== 'true'`, which is also what makes an upgrading shopper's leftover token JSON read as no
+  session.
+- **customer-auth-service HAD NO WEB-LAYER TEST UNTIL v11.66.** Its ten tests all called the
+  SERVICE directly, so the controller's HTTP contract was unverified — removing `/refresh`'s
+  request body and changing `/login`'s response shape broke **nothing** in that suite. **When a
+  service's tests all go through the service layer, its HTTP contract is unguarded**, however
+  green the suite looks.
 - **`POST /orders` NEEDS AN `Idempotency-Key` HEADER, AND 200 MEANS SUCCESS (v11.37,
   probed).** No task description mentions the header; omitting it is a 400 whose message
   does not name it. **201 creates, 200 replays the original order** with an identical
@@ -890,7 +891,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.65. Read the recent entries before starting a task — several record
+- Change Log is at v11.66. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

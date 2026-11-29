@@ -43,23 +43,57 @@ describe('SessionStore', () => {
   });
 
   /**
-   * localStorage, NOT sessionStorage, and under the key TASK-138 reserved.
-   * The customer refresh token lives thirty days precisely so a shopper is not
-   * asked for a password weekly; sessionStorage dies with the tab and would
-   * reduce that to one session.
+   * THE STORE HOLDS NO REFRESH TOKEN AT ALL ANY MORE — TASK-209, and this test
+   * is the inversion of the one it replaces.
+   *
+   * It used to assert that `localStorage` CONTAINED the token, under the key
+   * TASK-138 reserved, with a comment explaining why thirty days ruled out
+   * `sessionStorage`. All of that reasoning was about where to keep a
+   * credential the client should never have had: the token is now an HttpOnly
+   * cookie, so the question is settled rather than answered.
+   *
+   * What remains under the key is the literal string `true` — a hint that a
+   * session existed, which `restore()` uses to avoid posting /refresh for every
+   * anonymous visitor. Asserted as an EXACT value, so a future change that puts
+   * anything token-shaped back under this key fails here.
    */
-  it('persists the refresh token under the reserved client key', () => {
-    store.writeRefreshToken('a-refresh-token');
+  it('stores a session hint and no credential', () => {
+    store.setAccessToken('an-access-token', 900);
+    store.rememberSession();
 
-    expect(store.readRefreshToken()).toBe('a-refresh-token');
-    expect(localStorage.getItem('ministore.client.session')).toContain('a-refresh-token');
+    expect(store.hasSession()).toBe(true);
+
+    const stored = localStorage.getItem('ministore.client.session');
+    expect(stored).toBe('true');
+    expect(stored).not.toContain('an-access-token');
+
+    // The access token is in memory only, which never changed.
     expect(sessionStorage.length).toBe(0);
+  });
+
+  /**
+   * AN UPGRADING SHOPPER ARRIVES WITH THE OLD JSON UNDER THIS KEY, and must not
+   * be treated as signed in on the strength of a token nothing can use any
+   * more — the server reads the cookie now, and there is no cookie.
+   *
+   * `hasSession()` compares with `=== 'true'`, so the stale object reads as no
+   * session: one sign-in, and the value is overwritten. A truthiness check
+   * would have returned true here and sent them into a refresh that cannot
+   * succeed.
+   */
+  it('treats a leftover refresh-token object as no session', () => {
+    localStorage.setItem(
+      'ministore.client.session',
+      JSON.stringify({ refreshToken: 'a-token-from-before-task-209' }),
+    );
+
+    expect(store.hasSession()).toBe(false);
   });
 
   /** The dashboard's key must never be touched from here. */
   it('never writes the dashboard’s key', () => {
     store.setAccessToken('t', 900);
-    store.writeRefreshToken('r');
+    store.rememberSession();
 
     expect(localStorage.getItem('ministore.dashboard.session')).toBeNull();
     expect(sessionStorage.getItem('ministore.dashboard.session')).toBeNull();
@@ -95,30 +129,30 @@ describe('SessionStore', () => {
     it('survives a value that is not JSON', () => {
       localStorage.setItem('ministore.client.session', 'not json at all');
 
-      expect(store.readRefreshToken()).toBeNull();
+      expect(store.hasSession()).toBe(false);
     });
 
     it('survives JSON of the wrong shape', () => {
       localStorage.setItem('ministore.client.session', JSON.stringify({ nope: 1 }));
 
-      expect(store.readRefreshToken()).toBeNull();
+      expect(store.hasSession()).toBe(false);
     });
 
     it('rejects an empty token rather than returning it', () => {
       localStorage.setItem('ministore.client.session', JSON.stringify({ refreshToken: '' }));
 
-      expect(store.readRefreshToken()).toBeNull();
+      expect(store.hasSession()).toBe(false);
     });
   });
 
   it('clears both halves on sign-out', () => {
     store.setAccessToken('t', 900);
-    store.writeRefreshToken('r');
+    store.rememberSession();
 
     store.clear();
 
     expect(store.accessToken()).toBeNull();
-    expect(store.readRefreshToken()).toBeNull();
+    expect(store.hasSession()).toBe(false);
     expect(localStorage.getItem('ministore.client.session')).toBeNull();
   });
 });

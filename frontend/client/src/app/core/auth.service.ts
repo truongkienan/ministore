@@ -72,7 +72,28 @@ export class AuthService {
   }
 
   login(email: string, password: string): Observable<boolean> {
-    return this.http.post<CustomerTokenResponse>(CUSTOMER_AUTH.login, { email, password }).pipe(
+    /*
+     * withCredentials IS REQUIRED ON LOGIN, NOT JUST ON REFRESH — TASK-209, and
+     * this is the one that is easy to miss.
+     *
+     * A cross-origin response's `Set-Cookie` is DISCARDED by the browser unless
+     * the request that produced it was made with credentials. Without this the
+     * server sets the cookie, the browser throws it away, login appears to
+     * succeed — the access token arrives and the shopper sees their account —
+     * and then the first refresh fifteen minutes later finds no cookie and signs
+     * them out. Nothing errors at the point of the mistake.
+     *
+     * It matters in development, where the client is on 4200 and the gateway on
+     * 8090. In production TASK-179 proxies the API paths same-origin, where it
+     * is harmless but still correct.
+     */
+    return this.http
+      .post<CustomerTokenResponse>(
+        CUSTOMER_AUTH.login,
+        { email, password },
+        { withCredentials: true },
+      )
+      .pipe(
       tap((response) => this.accept(response)),
       map(() => true),
     );
@@ -105,13 +126,18 @@ export class AuthService {
       return inFlight;
     }
 
-    const refreshToken = this.session.readRefreshToken();
-    if (refreshToken === null) {
-      return of(false);
-    }
-
+    /*
+     * NO TOKEN IS READ AND NONE IS SENT — TASK-209. The refresh token is an
+     * HttpOnly cookie this code cannot see; `withCredentials` is what attaches
+     * it, and an empty body is what the endpoint now expects.
+     *
+     * The old `if (refreshToken === null) return of(false)` guard is gone
+     * because there is nothing local left to inspect. `restore()` keeps the
+     * equivalent shortcut using the session hint, so an anonymous visitor
+     * still makes no refresh call at startup.
+     */
     const request = this.http
-      .post<CustomerTokenResponse>(CUSTOMER_AUTH.refresh, { refreshToken })
+      .post<CustomerTokenResponse>(CUSTOMER_AUTH.refresh, {}, { withCredentials: true })
       .pipe(
         map((response) => {
           this.accept(response);
@@ -160,7 +186,17 @@ export class AuthService {
    * locked out".
    */
   restore(): Observable<boolean> {
-    if (this.session.readRefreshToken() === null) {
+    /*
+     * THE HINT, NOT A TOKEN — TASK-209. There is no longer anything readable to
+     * check, so this asks "did a session ever exist in this browser" rather
+     * than "is there a token". It is a shortcut and not a decision: a true
+     * hint still has to be confirmed by the server, and a false one costs the
+     * shopper nothing but a sign-in they were going to do anyway.
+     *
+     * Without it every anonymous visitor would post /refresh and collect a 401
+     * before the first paint, which on a storefront is the common path.
+     */
+    if (!this.session.hasSession()) {
       return of(false);
     }
 
@@ -176,20 +212,36 @@ export class AuthService {
    * direction. The server-side token then expires on its own schedule.
    */
   logout(): Observable<void> {
-    const refreshToken = this.session.readRefreshToken();
+    const hadSession = this.session.hasSession();
     this.session.clear();
 
-    if (refreshToken === null) {
+    /*
+     * THE CALL IS STILL MADE WHEN A SESSION EXISTED, because only the server
+     * can do the two things that matter: revoke the token, and clear the
+     * HttpOnly cookie. Skipping it would leave a valid thirty-day credential
+     * in the database and in the browser, with the shopper believing they had
+     * signed out.
+     *
+     * No body and no token — `withCredentials` sends the cookie.
+     */
+    if (!hadSession) {
       return of(undefined);
     }
 
     return this.http
-      .post<void>(CUSTOMER_AUTH.logout, { refreshToken })
+      .post<void>(CUSTOMER_AUTH.logout, {}, { withCredentials: true })
       .pipe(catchError(() => of(undefined)));
   }
 
   private accept(response: CustomerTokenResponse): void {
     this.session.setAccessToken(response.accessToken, response.expiresIn);
-    this.session.writeRefreshToken(response.refreshToken);
+
+    /*
+     * The refresh token is not in `response` any more — the server sets it as a
+     * cookie and `AuthenticatedResponse` deliberately omits the field, so that
+     * an injected script cannot read it out of a response body either. All that
+     * is recorded here is that a session exists.
+     */
+    this.session.rememberSession();
   }
 }

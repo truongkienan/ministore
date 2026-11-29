@@ -1778,7 +1778,71 @@ and puts everything in CI.
     `HttpOnly; Secure; SameSite=Strict` cookie; `/refresh` reads it from the cookie and **not** from
     the body; the client stores no refresh token in `localStorage`; a signed-in session still survives
     a page reload.
-  - Status: Not started. **RAISED AND SCOPED 2026-11-29 (Change Log v11.64) under rule 5's fourth
+  - Status: **DONE (2026-11-29) — see Change Log v11.66.** Both halves. `docs/authentication.md`
+    line 124 is now implemented rather than deviated from, and `session.store.ts`'s long comment
+    explaining the deviation is replaced by one explaining the design.
+
+    **THE REFRESH TOKEN IS NOT IN THE CLIENT AT ALL ANY MORE** — not in a safer place, no place.
+    `/login` sets an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/v1/auth/customers`;
+    `/refresh` reads it, takes NO body and RE-ISSUES it because the server rotates; `/logout` revokes
+    AND clears. `AuthenticatedResponse` omits the field, so an injected script cannot read it out of
+    a response body either.
+
+    **withCredentials ON LOGIN IS THE ONE THAT IS EASY TO MISS.** A cross-origin response's
+    `Set-Cookie` is DISCARDED unless the request that produced it carried credentials — so without it
+    the server sets the cookie, the browser throws it away, login appears to succeed, and the first
+    refresh fifteen minutes later signs the shopper out. Nothing errors at the point of the mistake.
+    Asserted in both suites.
+
+    **A BOOLEAN HINT REPLACES THE TOKEN IN localStorage, AND IT IS NOT A CREDENTIAL.** `restore()`
+    has to decide whether to attempt a refresh and can no longer read a token to find out; attempting
+    it unconditionally would make every anonymous visitor post `/refresh` and collect a 401 before
+    the first paint, which on a storefront is the common path. The hint records only "a session
+    existed in this browser". `hasSession()` compares `=== 'true'`, which also handles the upgrade
+    path: a shopper arriving with the old `{"refreshToken":"..."}` JSON under that key reads as no
+    session, signs in once, and the value is overwritten — a truthiness check would have sent them
+    into a refresh that cannot succeed.
+
+    **customer-auth-service HAD NO WEB-LAYER TEST AT ALL, which is the finding worth keeping.**
+    `CustomerAuthBehaviourTest`'s ten tests all call the SERVICE directly, so the controller's HTTP
+    contract was unverified — changing `/login`'s body shape and removing `/refresh`'s body broke
+    NOTHING in that suite. A change that stops the client app working outright passed on the first
+    run. `RefreshCookieTest` is the service's first test through HTTP.
+
+    **12 BREAK PROBES, 12 CAUGHT after one sharpening.** The blank-cookie guard went uncaught at
+    first: an empty token reaches `TokenRefreshService`, is not found, and throws a 401 anyway, so
+    status alone could not tell the two apart. The CODE can —
+    `AUTHENTICATION_REQUIRED` for "you presented nothing" against `INVALID_REFRESH_TOKEN` for "what
+    you presented is not valid" — so the test was sharpened rather than the guard removed. The sixth
+    redundant guard this project has probed and the first worth keeping.
+
+    **VERIFIED**: 19 tests in customer-auth-service, 516 client specs.
+
+    **DONE on the branch:** `RefreshCookie` (HttpOnly, Secure, SameSite=Strict, Path
+    `/api/v1/auth/customers`, 30-day max-age matching the token's own lifetime);
+    `AuthenticatedResponse` with the refresh token deliberately absent; `/login` sets the cookie,
+    `/refresh` reads it and takes NO body, `/logout` reads it and clears it. 8 new tests, all green
+    first run.
+
+    **customer-auth-service HAD NO WEB-LAYER TEST AT ALL, which is the finding worth keeping.**
+    `CustomerAuthBehaviourTest`'s ten tests all call the SERVICE directly, so the controller's HTTP
+    contract was unverified — changing `/login`'s body shape and removing `/refresh`'s body broke
+    NOTHING in that suite. A change that stops the client app working outright passed on the first
+    run. `RefreshCookieTest` is the service's first test through HTTP.
+
+    **STILL TO DO, in `frontend/client`:**
+    1. `core/session.store.ts` — delete the `localStorage` persistence of the refresh token
+       (`REFRESH_KEY`, the read at ~line 88 and its writer). The access token stays in memory.
+    2. `core/auth.service.ts` — `withCredentials: true` on login, refresh and logout; stop sending
+       the token in the refresh/logout bodies and stop reading `refreshToken` from the response.
+    3. `core/session-restore.ts` — restore now means "call `/refresh` and see"; there is no token to
+       read locally first. It must still NOT redirect on failure (v11.31): on a storefront, no
+       session is the normal state.
+    4. The specs that assert the old shape, which is most of `auth.service.spec.ts`.
+    5. Nothing at the gateway — `setAllowCredentials(true)` is already set.
+
+    The original scoping, kept because its three verified facts are what make this buildable:
+    **RAISED AND SCOPED 2026-11-29 (Change Log v11.64) under rule 5's fourth
     case** — two recorded decisions disagreed and the right answer changes what gets built, so the
     resolution is written down rather than left as a standing deviation.
 
@@ -2106,3 +2170,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-11-29 | v11.63 | **THE 401 THAT LEAKED AN INTERNAL SERVICE URL IS FIXED** - recorded as an unfixed backend finding by v11.31 and left for seventeen Change Log entries. Spring Security 7 implements RFC 9728, so `BearerTokenAuthenticationEntryPoint` appends `resource_metadata="http://localhost:8096/.well-known/oauth-protected-resource"` to every `WWW-Authenticate` header. The URL is built from the REQUEST, and Spring Cloud Gateway rewrites Host to the downstream service when it proxies - so a browser calling the gateway on 8090 learned that customer-service answers on 8096, from any expired token. Not a credential, and the severity is modest: it discloses internal topology to any unauthenticated caller willing to make one bad request. **AND THE PARAMETER POINTS AT NOTHING, which is what settles it**: no service in this project serves `/.well-known/oauth-protected-resource` - grepped across every `src/main` - so the hint costs information disclosure and buys a broken link. Reversal trigger recorded: if a metadata endpoint is ever published, drop the class and let Spring emit the parameter, at which point the gateway must rewrite it to its own public host. **THE SUPPORTED SWITCH DOES NOT WORK, AND THE FIRST VERSION USED IT.** `setResourceMetadataParameterResolver(request -> null)` looks exactly like the intended hook; it **STRINGIFIES the null**, producing `resource_metadata="null"` - worse than the leak, since it still advertises the extension and now names a resource called "null". Caught because the test was written first and failed on that exact string; the class comment records it so nobody retries the clean-looking approach. So the delegate writes its header and `BearerChallenge` removes one parameter from it, with `[^"]*` rather than `.*` so a greedy match cannot swallow `error_description` with it. **THE ERROR DETAIL IS KEPT ON PURPOSE** - `error` and `error_description` describe the token the CALLER sent, not this system's insides, and that is the difference between a client developer diagnosing their own bug and filing a ticket; a fix that emptied the header would have passed the leak tests and made every integration harder to debug. **NINE CHAINS ACROSS SEVEN SERVICES**, one line each, because `oauth2ResourceServer` takes no `AuthenticationEntryPoint` from the context - a `@Bean` would have sat there autowired by nothing, which is the shape of defect this log is full of. **GUARDED FROM BOTH SIDES**: `BearerChallengeTest` in `common` proves the entry point is clean AND that Spring's unmodified one still leaks - so a library upgrade which drops RFC 9728 makes the class redundant loudly rather than silently - while `InternalCustomerApiTest` asserts through the REAL chain that this chain actually uses it. A break probe removing the one line from the internal chain is CAUGHT. | TASK-080, TASK-205 |
 | 2026-11-29 | v11.64 | **TASK-209 RAISED under rule 5's fourth case**: `docs/authentication.md` line 124 and the implementation disagree about where the customer refresh token lives, and the disagreement changes what gets built - so it is resolved in the plan rather than left as a standing deviation. The document specifies an `HttpOnly; Secure; SameSite=Strict` cookie "unreadable by JavaScript entirely"; `CustomerAuthController` returns the token in the JSON body and reads it from the request body on `/refresh`, so the client keeps it in `localStorage` for its full 30-day life and an injected script gets 30 days. **IT RESOLVES TOWARDS THE DOCUMENT, because all three objections to the cookie fail on inspection** - v11.31 called the fix "a backend change and unscheduled", which was true and was not the same as establishing it was possible. (1) **`SameSite=Strict` WOULD BE SENT**: same-site is registrable domain plus scheme and **ports do not participate**, so `localhost:4200` to `localhost:8090` is cross-ORIGIN and SAME-SITE; production is same-ORIGIN anyway, since TASK-179 proxies the API paths and the production `apiBaseUrl` is empty (v11.25). (2) **`Secure` WORKS ON PLAIN HTTP LOCALHOST** - browsers treat it as a trustworthy origin - so the attribute need not be dropped in development, which would have been the version that silently ships insecure. (3) **CORS ALREADY ALLOWS CREDENTIALS**: the gateway sets `setAllowCredentials(true)` with both app origins listed, so only `withCredentials` on the client's refresh call is missing. The task records exactly what changes in each of the three places, that **leaving the body field as a fallback would defeat the whole point**, that the cookie's `Path` should be narrow and recorded, and that v11.31's "a failed session restore must NOT redirect" still holds - on a storefront no session is the normal state. **`docs/authentication.md` needs no change; it was right.** | TASK-209, TASK-080, TASK-122 |
 | 2026-11-29 | v11.65 | **TASK-210 RAISED**: audit action names do not share a convention, and the dashboard's filter is an EXACT match - so the defect is invisible rather than loud. internal-identity-service writes `UPPER_SNAKE` (`ACCOUNT_CREATED`, `ACCOUNT_UPDATED`, `ACCOUNT_STATUS_CHANGED`, `ACCOUNT_ROLES_REPLACED` and more) while order-service's `AuditWriter` writes the single lowercase dotted `"order.status.change"`, so a staff member who learns the convention from any other row and searches `ORDER_STATUS_CHANGE` gets nothing with no hint that the row exists under another spelling. v11.24 found it and recorded it as a backlog candidate; this schedules it with the analysis. **UPPER_SNAKE WINS ON WEIGHT OF EVIDENCE**: ten against one, and the ten are in the service that OWNS `audit_logs` - `V1__create_rbac_schema.sql` creates the table there. **THE WORK IS THREE PARTS AND ONLY THE FIRST IS OBVIOUS**: the producer line; **a DATA MIGRATION for rows already written**, in internal-identity-service because that is where the table lives - without it the old rows stay unfindable under either spelling, since renaming only the producer SPLITS the history rather than fixing it; and **a guard, or this recurs** - the actions are string literals in two services with nothing asserting a shape, which is how one drifted, so a shared enum on the audit contract is the durable answer. **THE ORDERING IS THE ONLY RISKY PART**: the migration runs when internal-identity-service starts and order-service keeps emitting the old spelling until its own deployment lands, so rows arriving in between are missed by a migration that has already run - make it idempotent and re-runnable, for which `V4__add_audit_source_event_id.sql` sets a precedent. **AND ONE THING TO CHECK BEFORE RENAMING, deliberately not assumed**: whether anything besides the filter matches on `order.status.change` - v11.24 only looked at the filter, and a consumer or report that matches it would break silently, which is the same shape as the defect being fixed. | TASK-210, TASK-145, TASK-096 |
+| 2026-11-29 | v11.66 | TASK-209 done, both halves - **`docs/authentication.md` line 124 is implemented rather than deviated from**, and `session.store.ts`'s long comment explaining the deviation is replaced by one explaining the design. **THE REFRESH TOKEN IS NOT IN THE CLIENT AT ALL ANY MORE** - not in a safer place, no place. `/login` sets an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/v1/auth/customers`; `/refresh` reads it, takes NO body, and RE-ISSUES it because the server rotates - without that the first refresh works and the second fails, which reads as a 15-minute session rather than a bug; `/logout` revokes AND clears, since each half is useless alone. `AuthenticatedResponse` omits the field, so an injected script cannot read it out of a response body either - a fallback would have been the vulnerability with extra steps. **`withCredentials` ON LOGIN IS THE ONE THAT IS EASY TO MISS**: a cross-origin response's `Set-Cookie` is DISCARDED unless the request that produced it carried credentials, so without it the server sets the cookie, the browser throws it away, login appears to succeed, and the first refresh fifteen minutes later signs the shopper out - nothing errors at the point of the mistake. **A BOOLEAN HINT REPLACES THE TOKEN IN localStorage AND IS NOT A CREDENTIAL**: `restore()` can no longer read a token to decide whether to try, and attempting unconditionally would make every anonymous visitor post `/refresh` and collect a 401 before the first paint. `hasSession()` compares `=== 'true'`, which handles the upgrade path for free - a shopper arriving with the old `{"refreshToken":"..."}` JSON reads as NO session, where a truthiness check would have sent them into a refresh that cannot succeed. **customer-auth-service HAD NO WEB-LAYER TEST AT ALL, which is the finding worth keeping**: `CustomerAuthBehaviourTest`'s ten tests all call the SERVICE directly, so the controller's HTTP contract was unverified - changing `/login`'s body shape and removing `/refresh`'s body broke NOTHING in that suite, and a change that stops the client app working outright passed on the first run. `RefreshCookieTest` is the service's first test through HTTP. **12 BREAK PROBES, 12 CAUGHT after one sharpening**: the blank-cookie guard went uncaught at first, because an empty token reaches `TokenRefreshService`, is not found, and throws a 401 anyway - identical status, different cause. The CODE discriminates (`AUTHENTICATION_REQUIRED` against `INVALID_REFRESH_TOKEN`), so the test was sharpened rather than the guard removed: the sixth redundant guard this project has probed and the first worth keeping. 19 service tests, 516 client specs. | TASK-209, TASK-122, TASK-080 |

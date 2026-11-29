@@ -108,12 +108,18 @@ describe('TopBar', () => {
     it('revokes the token and returns to the home page', () => {
       const { fixture, dom } = render();
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       dom.querySelector<HTMLButtonElement>('button')!.click();
 
       const request = http.expectOne(CUSTOMER_AUTH.logout);
-      expect(request.request.body).toEqual({ refreshToken: 'refresh-0' });
+      /*
+       * AN EMPTY BODY, AND THE COOKIE DOES THE WORK — TASK-209. The token used
+       * to travel in this body; it is now HttpOnly, so the browser attaches it
+       * and `withCredentials` is what asks the browser to.
+       */
+      expect(request.request.body).toEqual({});
+      expect(request.request.withCredentials).toBe(true);
       request.flush(null);
       fixture.detectChanges();
 
@@ -136,7 +142,7 @@ describe('TopBar', () => {
     it('signs out locally even when the revocation fails', () => {
       const { fixture, dom } = render();
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
-      session.writeRefreshToken('refresh-0');
+      session.rememberSession();
 
       dom.querySelector<HTMLButtonElement>('button')!.click();
       http.expectOne(CUSTOMER_AUTH.logout).error(new ProgressEvent('network error'));
