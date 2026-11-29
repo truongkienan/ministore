@@ -3,6 +3,7 @@ package com.ministore.internalidentity;
 import com.ministore.internalidentity.event.AuditEventListener;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Instant;
@@ -10,6 +11,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Recording an administrative action performed in another service —
@@ -47,7 +49,7 @@ class AuditEventConsumerTest extends AbstractIntegrationTest {
         assertThat(count()).isEqualTo(1);
         assertThat(jdbc.queryForObject(
             "SELECT action FROM audit_logs WHERE source_event_id = ?",
-            String.class, eventId)).isEqualTo("order.status.change");
+            String.class, eventId)).isEqualTo("ORDER_STATUS_CHANGE");
         assertThat(jdbc.queryForObject(
             "SELECT actor_username FROM audit_logs WHERE source_event_id = ?",
             String.class, eventId)).isEqualTo("an.truong");
@@ -137,13 +139,25 @@ class AuditEventConsumerTest extends AbstractIntegrationTest {
      */
     @Test
     void locallyWrittenRowsWithNoSourceEventAreUnconstrained() {
+        /*
+         * `LOGIN_SUCCEEDED` RATHER THAN THE `internal.login` THIS USED TO SAY —
+         * TASK-210, and V5's CHECK constraint is what found it.
+         *
+         * The action is incidental to what this test asserts (a NULL
+         * source_event_id must not block a second row), but it was a SECOND
+         * lowercase dotted spelling in the codebase — the task's analysis had
+         * found only order-service's. Nothing in `src/main` writes it, so
+         * production was never affected and the constraint is safe; the fixture
+         * simply predated the convention. The real actions this service writes
+         * are all UPPER_SNAKE, and `LOGIN_SUCCEEDED` is one of them.
+         */
         jdbc.update("""
             INSERT INTO audit_logs (id, action, resource_type, created_at)
-            VALUES (gen_random_uuid(), 'internal.login', 'USER', now())
+            VALUES (gen_random_uuid(), 'LOGIN_SUCCEEDED', 'USER', now())
             """);
         jdbc.update("""
             INSERT INTO audit_logs (id, action, resource_type, created_at)
-            VALUES (gen_random_uuid(), 'internal.login', 'USER', now())
+            VALUES (gen_random_uuid(), 'LOGIN_SUCCEEDED', 'USER', now())
             """);
 
         assertThat(count()).isEqualTo(2);
@@ -232,7 +246,7 @@ class AuditEventConsumerTest extends AbstractIntegrationTest {
              "correlationId":"c-1",
              "payload":{
                "actorId":"%s","actorUsername":"an.truong",
-               "action":"order.status.change","resourceType":"ORDER",
+               "action":"ORDER_STATUS_CHANGE","resourceType":"ORDER",
                "resourceId":"%s",
                "beforeState":{"orderNumber":"MS-20260921-0001","status":"CONFIRMED"},
                "afterState":{"orderNumber":"MS-20260921-0001","status":"CANCELLED",
@@ -241,5 +255,35 @@ class AuditEventConsumerTest extends AbstractIntegrationTest {
                "ipAddress":"203.0.113.7","userAgent":"Mozilla/5.0",
                "occurredAt":"%s"}}
             """.formatted(eventId, occurredAt, orderId, actorId, orderId, occurredAt);
+    }
+
+    /**
+     * THE CONSTRAINT V5 ADDED, asserted — TASK-210.
+     *
+     * The dashboard's audit filter is an EXACT match, so a second naming
+     * convention makes rows UNFINDABLE rather than merely untidy. A CHECK is
+     * stronger than a shared enum would have been: the enum binds callers that
+     * use it, and the database catches every writer — a new service, a direct
+     * INSERT, a repair script.
+     *
+     * Asserted in both directions, because a constraint that rejects everything
+     * would pass the negative case alone.
+     */
+    @Test
+    void theActionMustBeUpperSnakeCase() {
+        assertThatThrownBy(() -> jdbc.update("""
+            INSERT INTO audit_logs (id, action, resource_type, created_at)
+            VALUES (gen_random_uuid(), 'order.status.change', 'ORDER', now())
+            """))
+            .as("a dotted action must be refused by the database, not merely "
+                + "disappear from the dashboard's filter")
+            .isInstanceOf(DataIntegrityViolationException.class);
+
+        jdbc.update("""
+            INSERT INTO audit_logs (id, action, resource_type, created_at)
+            VALUES (gen_random_uuid(), 'ORDER_STATUS_CHANGE', 'ORDER', now())
+            """);
+
+        assertThat(count()).isEqualTo(1);
     }
 }

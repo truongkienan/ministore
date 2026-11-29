@@ -29,7 +29,11 @@ class SchemaSmokeTest extends AbstractIntegrationTest {
         // V4 added by TASK-096 Stage B: audit_logs.source_event_id, the
         // idempotency key that lets a consumed audit event be recorded
         // exactly once under at-least-once delivery.
-        assertThat(versions).containsExactly("1", "2", "3", "4");
+        //
+        // V5 added by TASK-210: audit_logs.action normalised to UPPER_SNAKE and
+        // a CHECK constraint keeping it that way. The dashboard's audit filter
+        // is an exact match, so a second convention made rows unfindable.
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5");
     }
 
     @Test

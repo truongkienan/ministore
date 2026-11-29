@@ -307,7 +307,7 @@ quantity of money; anywhere the two could drift apart, they are kept together.
 {
   "actorId": "0f3a91c6-...",
   "actorUsername": "an.truong",
-  "action": "order.status.change",
+  "action": "ORDER_STATUS_CHANGE",
   "resourceType": "ORDER",
   "resourceId": "9f1c2e7a-...",
   "beforeState": { "orderNumber": "MS-20260921-0001", "status": "CONFIRMED" },
