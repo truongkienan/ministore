@@ -553,8 +553,8 @@ phases arrive (TASK-016).
   but **the global setting is unchanged, so any future `ng` command can write one again**
   (v11.27) — **and one did, into the CLIENT, during TASK-133.** `"analytics": false` in
   `frontend/client/angular.json` now prevents it, proved by building and testing afterwards;
-  that is a permanent fix where TASK-146's was a removal. **The dashboard has the same
-  one-line fix sitting uncommitted** (v11.41). Scaffolds also want `--ai-config none --defaults` to avoid the CLI's
+  that is a permanent fix where TASK-146's was a removal. **The dashboard has the same one-line
+  fix, and v11.41's note that it was "sitting uncommitted" is STALE — it is on `main` (v11.62).** Scaffolds also want `--ai-config none --defaults` to avoid the CLI's
   interactive prompts.
 - **TASK-147 IS BLOCKED, so Phase 14 cannot start.** Its dependency TASK-107 ("Publish
   payment events") chains behind TASK-104, which Q-007 gates. Checked in v11.26.
@@ -797,10 +797,13 @@ phases arrive (TASK-016).
   falls back to `Http403ForbiddenEntryPoint`. So a skeleton's refusal is 403 with a
   zero-byte body, and it FLIPS to v11.31's 401 the moment a resource server is wired —
   which makes the test asserting it the signal that the mechanism arrived.
-- **`infra/.env.example` HAS NO PAYMENT BLOCK (v11.42).** `PAYMENT_DB_PASSWORD` is there;
-  `PAYMENT_DB_URL`, `PAYMENT_DB_USER` and `PAYMENT_PORT` are not, and the first two have no
-  defaults in payment-service's yml — so a fresh clone following the example file has
-  payment-service fail to start. Unfixed; a gap from TASK-101/102.
+- **`infra/.env.example` IS NOW GUARDED, AND THE PAYMENT GAP IS CLOSED (v11.62).** It had
+  `PAYMENT_DB_PASSWORD` and not `PAYMENT_DB_URL` or `PAYMENT_DB_USER`, which have no defaults —
+  so a fresh clone following the example file had payment-service fail to start. Fixed, and
+  **`EnvExampleCoverageTest` in `common` now fails for any `${VAR}` without a `:default` that
+  the example file does not assign.** Required means UNDEFAULTED: `${PAYMENT_PORT:8099}` is
+  harmless when absent and `${PAYMENT_DB_URL}` is fatal. Commented lines do not count as
+  documentation, and `src/test` ymls are excluded because they shadow the main one.
 - **`resetMutableTables` MEANS MUTABLE (v11.51).** internal-identity-service's `@BeforeEach`
   clears users, tokens, assignments and clients but NOT `roles`, `permissions` or
   `role_permissions` — those are seeded reference data the rest of the suite depends on.
@@ -867,7 +870,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.61. Read the recent entries before starting a task — several record
+- Change Log is at v11.62. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
