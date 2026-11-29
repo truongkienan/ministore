@@ -452,8 +452,18 @@ phases arrive (TASK-016).
   `INVALID_REFRESH_TOKEN`. So the refresh path must act on the first and never the
   second, and `ErrorResponse` is `@JsonInclude(NON_NULL)` — **`fieldErrors` is ABSENT,
   not empty**, so `body.fieldErrors.length` throws on every ordinary error. That 401
-  also **leaks an internal service URL** to the browser —
-  `resource_metadata="http://localhost:8096/..."` — a backend finding, unfixed.
+  **used to leak an internal service URL** to the browser —
+  `resource_metadata="http://localhost:8096/..."` — **fixed in v11.63.**
+- **THE 401 CHALLENGE IS SANITISED IN EVERY SERVICE, AND IT TAKES ONE LINE PER CHAIN
+  (v11.63).** Spring Security 7's RFC 9728 support appends
+  `resource_metadata="http://<this service>/.well-known/oauth-protected-resource"` to every
+  `WWW-Authenticate` header, and the gateway rewrites Host to the downstream service — so the
+  browser learned the internal topology. `BearerChallenge.withoutResourceMetadata()` in
+  `common` is passed to `.authenticationEntryPoint(...)` on all **nine** resource-server
+  chains; `oauth2ResourceServer` takes no entry point from the context, so a new chain that
+  forgets it leaks again. **`setResourceMetadataParameterResolver(request -> null)` DOES NOT
+  WORK — it stringifies the null into `resource_metadata="null"`**, which is worse. The error
+  detail is deliberately kept: it describes the caller's token, not this system.
 - **The client's interceptor order is the design (v11.31):
   `[errorInterceptor, refreshInterceptor, authInterceptor]`.** `authInterceptor` is
   innermost, so a retry re-enters the chain and picks up the refreshed token — the
@@ -870,7 +880,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.62. Read the recent entries before starting a task — several record
+- Change Log is at v11.63. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
