@@ -212,16 +212,24 @@ export const routes: Routes = [
   },
 
   {
+    /*
+     * TASK-211 replaced the placeholder. v11.26 recorded these two as having no
+     * owning task; what made it a defect rather than missing scope is that FIVE
+     * navigation links already point at them — site-nav's main menu and
+     * site-footer's Menu and Help columns — all converted to real routerLinks by
+     * TASK-121. The app was leading visitors to "not built yet".
+     */
     path: 'about',
-    loadComponent: placeholder,
+    loadComponent: () => import('./pages/about-page').then((m) => m.AboutPage),
     title: 'About — Vegefoods',
-    data: { title: 'About us', plannedIn: 'No Phase 12 task — a recorded gap' },
+    data: { title: 'About us' },
   },
   {
+    // TASK-211. See the note on /about above.
     path: 'contact',
-    loadComponent: placeholder,
+    loadComponent: () => import('./pages/contact-page').then((m) => m.ContactPage),
     title: 'Contact — Vegefoods',
-    data: { title: 'Contact us', plannedIn: 'No Phase 12 task — a recorded gap' },
+    data: { title: 'Contact us' },
   },
 
   /* MUST BE LAST. Angular matches in declaration order. */

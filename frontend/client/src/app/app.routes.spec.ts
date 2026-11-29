@@ -212,16 +212,30 @@ describe('route data reaching the page', () => {
    * that route is inside the guarded group, so an unauthenticated harness is
    * redirected to /login and the assertion saw "Sign in".
    *
-   * /about is the stable choice: public, and a placeholder whose `plannedIn`
-   * records that NO Phase 12 task owns it, so nothing is going to replace it
-   * and move this test a fourth time.
+   * AND IT MOVED A FOURTH TIME, which this comment confidently ruled out.
+   * It said "/about is the stable choice: public, and a placeholder whose
+   * plannedIn records that NO Phase 12 task owns it, so nothing is going to
+   * replace it" — and TASK-211 replaced it, because five navigation links
+   * pointed at that placeholder and finishing TASK-121's own links was not
+   * new scope.
+   *
+   * THE WILDCARD IS THE ACTUALLY STABLE CHOICE, and the difference is the
+   * reason rather than the luck. Every previous target was a placeholder
+   * because no task had got to it yet — a temporary state, which is exactly
+   * what kept moving. `**` renders the placeholder because being the 404 IS
+   * its permanent job; there is no task that could replace it, because a
+   * storefront needs a page for a wrong URL.
+   *
+   * The assertion is the same property: `withComponentInputBinding()` is
+   * load-bearing (v11.30), and without it `data` never reaches the page's
+   * `input.required()` and it fails at runtime.
    */
   it('feeds route data into the placeholder inputs', async () => {
-    const harness = await RouterTestingHarness.create('/about');
+    const harness = await RouterTestingHarness.create('/no-such-page');
     const dom = harness.routeNativeElement as HTMLElement;
 
-    expect(dom.querySelector('h1.bread')?.textContent?.trim()).toBe('About us');
-    expect(dom.textContent).toContain('No Phase 12 task');
+    expect(dom.querySelector('h1.bread')?.textContent?.trim()).toBe('Page not found');
+    expect(dom.textContent).toContain('this is the 404');
   });
 
   /**
