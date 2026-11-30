@@ -225,6 +225,15 @@ phases arrive (TASK-016).
   `PayPalProperties.isSettleable` is asked BEFORE the call. **A VND-priced catalogue cannot
   take PayPal**, leaving Cash on Delivery as its only option — coherent, not a defect. Nothing
   in the repository needed repricing: the one VND product exists only in a local database.
+- **A SERVICE'S TEST YML SHADOWS ITS MAIN ONE, AND THAT HAS NOW COST THREE CI ROUND TRIPS IN
+  TWO TASKS (v11.75, v11.77).** Every property the application needs must appear in BOTH. A key
+  present only in `src/main` binds as **null** and the bean that reads it fails, taking every
+  `@SpringBootTest` in the module down with an `ApplicationContext` error that names neither the
+  yaml nor the property. **`YamlLoadableTest` catches a malformed yml, not a missing key**, and
+  **`PayPalConfigTest`'s `ApplicationContextRunner` cannot catch it either** — a slice registers
+  its own properties, so it sees a missing BEAN and never a missing PROPERTY. **TASK-213 is
+  raised for the gap.** Where the value is a path to something generated at runtime, use
+  `@DynamicPropertySource`: `.gitignore` excludes `*.pem`, so a committed test key is absent in CI.
 - **THE INJECTABLE `RestClient.Builder` BEAN NEEDS spring-boot-starter-restclient, AND ONLY
   order-service HAS IT (v11.76).** `PayPalTokenClient` was a `@Component` taking one, and
   payment-service would not start — it has data-jpa, postgresql, flyway and kafka and no web
@@ -979,7 +988,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.76. Read the recent entries before starting a task — several record
+- Change Log is at v11.77. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
