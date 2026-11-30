@@ -40,6 +40,21 @@
       <version>${project.version}</version>
     </dependency>
 
+    <!--
+      TASK-105. payment-service was purely event-driven until now; the PayPal
+      create/capture endpoints are its first HTTP surface. This also makes the
+      injectable RestClient.Builder available, but PayPalConfig keeps using the
+      static RestClient.builder() - see v11.76 and the comment there.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-jpa</artifactId>
@@ -100,6 +115,21 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- TASK-105. BOTH are needed and omitting either compiles, then fails at
+         runtime: @AutoConfigureMockMvc lives in webmvc-test, and MockMvc only
+         sees the security filter chain with security-test. Boot 4 renamed them
+         from the spring-boot-starter-* spellings most examples still show. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-security-test</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

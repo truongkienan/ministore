@@ -108,6 +108,17 @@ spring:
               predicates:
                 - Path=/api/v1/orders/**
 
+            # TASK-105. payment-service's first HTTP surface: it was purely
+            # event-driven through Phases 10's COD work, so PAYMENT_URI has sat
+            # in .env since TASK-101 with nothing routing to it. That is the
+            # FOURTH time an unrouted service has turned up here (order, cart,
+            # address before it), which is why RouteCoverageTest now asserts
+            # every configured URI is referenced by some route.
+            - id: payment-customer
+              uri: ${PAYMENT_URI:http://localhost:8099}
+              predicates:
+                - Path=/api/v1/payments/**
+
             # TASK-125, and the THIRD time this has been found: CART_URI has
             # been in .env since Phase 9 with no route using it, so
             # /api/v1/cart/** and /api/v1/wishlist/** answered 404 at the
