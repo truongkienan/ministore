@@ -99,6 +99,78 @@ public class PaymentTransaction {
             TransactionStatus.SUCCESS, amount, null, null);
     }
 
+    /**
+     * The PayPal order was created and the payer can now be sent to approve it
+     * — TASK-105.
+     *
+     * Recorded as an AUTHORIZE even though nothing is authorised yet, because
+     * `TransactionType` has no CREATE and inventing one would change a column
+     * five other things read. AUTHORIZE is the closest true thing: this is the
+     * step that precedes money moving, and its `provider_reference` is the
+     * PayPal order id every later call needs.
+     *
+     * **The amount is recorded, not zero.** A reader asking "what did we ask
+     * PayPal for" must not have to parse the stored JSON to find out.
+     */
+    public static PaymentTransaction payPalOrderCreated(UUID paymentId, BigDecimal amount,
+                                                        String payPalOrderId, String response) {
+        return new PaymentTransaction(paymentId, TransactionType.AUTHORIZE,
+            TransactionStatus.SUCCESS, amount, payPalOrderId, response);
+    }
+
+    /**
+     * A capture PayPal accepted and settled — `COMPLETED`.
+     *
+     * The reference is the CAPTURE id, not the order id: a refund is issued
+     * against the capture, so storing the order id here would leave TASK-107's
+     * refund path with nothing to call.
+     */
+    public static PaymentTransaction payPalCaptured(UUID paymentId, BigDecimal amount,
+                                                    String captureId, String response) {
+        return new PaymentTransaction(paymentId, TransactionType.CAPTURE,
+            TransactionStatus.SUCCESS, amount, captureId, response);
+    }
+
+    /**
+     * A capture PayPal accepted but has NOT settled — `PENDING`, which in
+     * practice means `status_details.reason: ECHECK`.
+     *
+     * **Recorded as PENDING rather than SUCCESS, and that distinction is the
+     * whole point.** A bank-funded PayPal payment is an eCheck: PayPal returns
+     * 201 and a capture id, and the money can still be denied days later. A row
+     * marked SUCCESS here would make `capturedAmount` and the order's PAID
+     * status a lie that nothing would ever correct.
+     *
+     * TASK-106's webhook is what resolves it, which is why that task's
+     * description calls the webhook authoritative rather than the response to
+     * this call.
+     */
+    public static PaymentTransaction payPalCapturePending(UUID paymentId, BigDecimal amount,
+                                                          String captureId, String response) {
+        return new PaymentTransaction(paymentId, TransactionType.CAPTURE,
+            TransactionStatus.PENDING, amount, captureId, response);
+    }
+
+    /**
+     * PayPal refused a call.
+     *
+     * `providerReference` is null because a refusal has no id to refer back to,
+     * and the error code and message carry what there is to know.
+     */
+    public static PaymentTransaction payPalFailure(UUID paymentId, TransactionType type,
+                                                   BigDecimal amount, String errorCode,
+                                                   String errorMessage) {
+        PaymentTransaction failed = new PaymentTransaction(paymentId, type,
+            TransactionStatus.FAILED, amount, null, null);
+        failed.errorCode = errorCode;
+        failed.errorMessage = errorMessage == null || errorMessage.length() <= 500
+            ? errorMessage
+            // error_message is varchar(500); truncating beats a constraint
+            // violation that would lose the whole audit row.
+            : errorMessage.substring(0, 500);
+        return failed;
+    }
+
     @PrePersist
     void onCreate() {
         this.createdAt = Instant.now();

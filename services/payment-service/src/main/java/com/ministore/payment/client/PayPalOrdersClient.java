@@ -89,8 +89,40 @@ public class PayPalOrdersClient {
         String orderId,
         String status,
         Optional<String> approvalLink,
+        Optional<Capture> capture,
         String rawResponse
     ) {
+    }
+
+    /**
+     * The capture inside a capture response, which is NOT the order around it.
+     *
+     * ---------------------------------------------------------------------
+     * THE ORDER AND THE CAPTURE HAVE DIFFERENT IDS AND DIFFERENT STATUSES,
+     * AND CONFUSING THEM IS A PAID-BUT-NOT-PAID BUG.
+     * ---------------------------------------------------------------------
+     * Measured on 2026-11-30: order `2M128002RX1225353` produced capture
+     * `8KV69491X0711710X`. Two different values, and only the second one can
+     * be refunded — a refund is issued against a capture, so storing the order
+     * id as `provider_reference` leaves the refund path with nothing to call.
+     *
+     * **The statuses diverge too, and that is the dangerous half.** On capture
+     * the ORDER becomes `COMPLETED` whether or not the money settled; it is the
+     * CAPTURE that carries `PENDING` when the payer funded from a bank account.
+     * So a `settled` check reading the order status would mark an eCheck as
+     * paid — precisely the failure this client's caller is written to avoid,
+     * reintroduced one level up.
+     *
+     * @param statusDetails PayPal's reason when the capture has not settled,
+     *                      `ECHECK` being the one that occurs in practice.
+     *                      Absent when it settled immediately.
+     */
+    public record Capture(String captureId, String status, Optional<String> statusDetails) {
+
+        /** True only when the money has actually arrived. */
+        public boolean isSettled() {
+            return "COMPLETED".equalsIgnoreCase(status);
+        }
     }
 
     /**
@@ -236,7 +268,46 @@ public class PayPalOrdersClient {
             String.valueOf(body.get("id")),
             String.valueOf(body.get("status")),
             approvalLink(body),
+            capture(body),
             String.valueOf(body));
+    }
+
+    /**
+     * The first capture, dug out of `purchase_units[].payments.captures[]`.
+     *
+     * Absent on a create response, which has no payments at all. The FIRST
+     * capture rather than all of them because this project does not model
+     * partial capture — `Payment.completeCapture` sets the full amount, and
+     * `ck_payments_captured_within_amount` would reject anything else.
+     */
+    @SuppressWarnings("unchecked")
+    private static Optional<Capture> capture(Map<?, ?> body) {
+        if (!(body.get("purchase_units") instanceof List<?> units)) {
+            return Optional.empty();
+        }
+
+        for (Object unit : units) {
+            if (!(unit instanceof Map<?, ?> u)
+                || !(u.get("payments") instanceof Map<?, ?> payments)
+                || !(payments.get("captures") instanceof List<?> captures)) {
+                continue;
+            }
+
+            for (Object entry : captures) {
+                if (!(entry instanceof Map<?, ?> c) || c.get("id") == null) {
+                    continue;
+                }
+                Optional<String> reason = c.get("status_details") instanceof Map<?, ?> details
+                    ? Optional.ofNullable(details.get("reason")).map(String::valueOf)
+                    : Optional.empty();
+
+                return Optional.of(new Capture(
+                    String.valueOf(c.get("id")),
+                    String.valueOf(c.get("status")),
+                    reason));
+            }
+        }
+        return Optional.empty();
     }
 
     /**
