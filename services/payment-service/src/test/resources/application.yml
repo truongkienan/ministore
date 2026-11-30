@@ -63,23 +63,28 @@ ministore:
     # Change Log v11.2 records exactly that going unnoticed in another service.
     relay:
       enabled: false
-
-logging:
-  level:
-    org.testcontainers: WARN
-    com.github.dockerjava: WARN
-
-# TASK-104. The test yml SHADOWS src/main's rather than merging with it, so
-# anything the application needs must appear here too - a trap that has cost
-# this project two debugging rounds already.
-#
-# FAKE VALUES, and that is the point: the only test that needs real ones skips
-# itself when PAYPAL_CLIENT_ID is absent from the environment. These exist so
-# the context STARTS, which is what every other payment-service test needs.
-ministore:
+  # TASK-104. The test yml SHADOWS src/main's rather than merging with it, so
+  # anything the application needs must appear here too - a trap that has cost
+  # this project two debugging rounds already.
+  # AND IT MUST GO UNDER THE EXISTING `ministore:`, NOT IN A SECOND ONE. Two
+  # top-level keys of the same name is a DUPLICATE KEY, which Spring Boot's
+  # OriginTrackedYamlLoader rejects outright - "found duplicate key ministore" -
+  # taking down every @SpringBootTest in the module. Most YAML tooling accepts it
+  # silently with last-one-wins, Python's `yaml.safe_load` included, so a parse
+  # check is NOT enough to prove this file is loadable. `YamlDuplicateKeyTest` in
+  # `common` is what guards it now.
+  #
+  # FAKE VALUES, and that is the point: the only test that needs real ones skips
+  # itself when PAYPAL_CLIENT_ID is absent from the environment. These exist so
+  # the context STARTS, which is what every other payment-service test needs.
   paypal:
     client-id: test-client-id
     client-secret: test-client-secret
     base-url: https://api-m.sandbox.paypal.com
     webhook-id: ""
     supported-currencies: USD,EUR
+
+logging:
+  level:
+    org.testcontainers: WARN
+    com.github.dockerjava: WARN

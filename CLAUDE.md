@@ -225,6 +225,18 @@ phases arrive (TASK-016).
   `PayPalProperties.isSettleable` is asked BEFORE the call. **A VND-priced catalogue cannot
   take PayPal**, leaving Cash on Delivery as its only option — coherent, not a defect. Nothing
   in the repository needed repricing: the one VND product exists only in a local database.
+- **A DUPLICATE TOP-LEVEL YAML KEY IS FATAL TO SPRING BOOT AND LEGAL EVERYWHERE ELSE
+  (v11.75).** Appending a second `ministore:` block to payment-service's test yml gave
+  **"found duplicate key ministore"**, the context failed to load, and because Spring's context
+  cache REMEMBERS the failure **all 23 `@SpringBootTest` tests in the module went red** with
+  messages naming no yaml. **A parse check does not prove a yaml is loadable** — Python's
+  `yaml.safe_load` accepts duplicates with last-one-wins, and I ran exactly that check and
+  cleared the file. **Docker being stopped hid it too**: Testcontainers fails in a static
+  initializer BEFORE Spring reads configuration, so the local run blamed Docker.
+  `YamlLoadableTest` in `common` now loads every `application*.yml` under `services/` through
+  `YamlPropertySourceLoader`, **including `src/test`** — where `EnvExampleCoverageTest`
+  deliberately excludes it, because that test is about runtime placeholders and this one is
+  about loadability, which every yaml owes.
 - **A CACHE CAN ONLY BE MEASURED BY COUNTING REQUESTS (v11.74).** My PayPal token cache test
   compared two tokens and **PayPal returns the SAME token for repeated client-credentials calls
   within the validity window**, so deleting the cache outright still passed. Rewritten against
@@ -951,7 +963,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.74. Read the recent entries before starting a task — several record
+- Change Log is at v11.75. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
