@@ -6,7 +6,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
@@ -69,11 +68,29 @@ import java.util.concurrent.locks.ReentrantLock;
  * the probe earned here was the question "why can this be removed with no
  * effect?", which is how the race was found.
  *
+ * ---------------------------------------------------------------------------
+ * NOT A @Component, AND THE REASON IS A DEPENDENCY THIS SERVICE DOES NOT HAVE.
+ * ---------------------------------------------------------------------------
+ * It was one, and CI rejected it: "Parameter 0 of constructor in
+ * PayPalTokenClient required a bean of type RestClient$Builder that could not
+ * be found." **The injectable `RestClient.Builder` BEAN needs
+ * spring-boot-starter-restclient**, and payment-service has data-jpa,
+ * postgresql, flyway and kafka but no web or restclient starter at all.
+ *
+ * `ServiceTokenClient` in `common` had already recorded this and taken the same
+ * way out: the STATIC `RestClient.builder()` needs no starter, so `PayPalConfig`
+ * calls it and passes the result here. order-service is the one place that does
+ * inject the bean, and its `RestClientConfig` says why — it wants Boot's shared
+ * customizers for an interceptor. There is no interceptor here, so there is
+ * nothing to gain from the bean and a dependency to avoid.
+ *
+ * The constructor still takes a Builder rather than a built RestClient, because
+ * the tests supply one carrying a stub request factory to count requests.
+ *
  * Basic auth with the client id and secret is what the OAuth2 client-credentials
  * grant specifies, and it is why the secret must never reach a log: this class
  * is the only place it is read.
  */
-@Component
 public class PayPalTokenClient {
 
     private static final Logger log = LoggerFactory.getLogger(PayPalTokenClient.class);

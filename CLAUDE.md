@@ -225,6 +225,22 @@ phases arrive (TASK-016).
   `PayPalProperties.isSettleable` is asked BEFORE the call. **A VND-priced catalogue cannot
   take PayPal**, leaving Cash on Delivery as its only option — coherent, not a defect. Nothing
   in the repository needed repricing: the one VND product exists only in a local database.
+- **THE INJECTABLE `RestClient.Builder` BEAN NEEDS spring-boot-starter-restclient, AND ONLY
+  order-service HAS IT (v11.76).** `PayPalTokenClient` was a `@Component` taking one, and
+  payment-service would not start — it has data-jpa, postgresql, flyway and kafka and no web
+  starter at all. **The STATIC `RestClient.builder()` needs no starter**, which is what
+  `ServiceTokenClient` in `common` already did and said so in its class comment; order-service
+  pays for the bean because it wants Boot's shared customizers for an interceptor. No
+  interceptor, no reason. I wrote the class without reading either comment.
+- **WITH DOCKER STOPPED, NO `@SpringBootTest` IN THIS PROJECT CAN RUN, AND A CONTEXT-LOAD DEFECT
+  IS INVISIBLE (v11.76).** Testcontainers fails in a STATIC INITIALIZER before Spring reads a
+  bean definition, so the local run blames Docker and says nothing about the real fault — two CI
+  round trips went that way. **`ApplicationContextRunner` closes the gap**: a real context from
+  one named configuration, no database, no broker, no Docker, failing in milliseconds.
+  `PayPalConfigTest` is the example, and it asserts an **absence** a full `@SpringBootTest`
+  cannot — it is given no `RestClientAutoConfiguration`, so reaching for the injectable builder
+  fails there rather than in CI. **When the only instrument that can see a defect is down, build
+  one that does not need it.**
 - **A DUPLICATE TOP-LEVEL YAML KEY IS FATAL TO SPRING BOOT AND LEGAL EVERYWHERE ELSE
   (v11.75).** Appending a second `ministore:` block to payment-service's test yml gave
   **"found duplicate key ministore"**, the context failed to load, and because Spring's context
@@ -963,7 +979,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.75. Read the recent entries before starting a task — several record
+- Change Log is at v11.76. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
