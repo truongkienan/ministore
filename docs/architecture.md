@@ -86,6 +86,46 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   Reversal trigger: that becoming a common complaint, or a market requiring true multi-currency
   checkout.
 
+- **A currency is payable only if the PayPal account settles it, and the set is MEASURED
+  configuration rather than an assumption** (TASK-104). `ministore.paypal.supported-currencies`
+  defaults to `USD,EUR`, which is what the sandbox account registered under Q-007 actually
+  accepted when asked:
+
+  | Currency | Amount | PayPal's answer |
+  |---|---|---|
+  | USD | 125.50 | 201 `CREATED` |
+  | EUR | 125.50 | 201 `CREATED` |
+  | VND | 125 | 422 `CURRENCY_NOT_SUPPORTED` |
+  | VND | 125.50 | 422 `DECIMALS_NOT_SUPPORTED` |
+
+  **This closes the half of Q-007 that was not the credentials** — `docs/README.md` line 89 had
+  flagged "which currencies will that PayPal account actually settle" as open since TASK-196
+  answered the rest.
+
+  **VND IS NOT PAYABLE, AND THE ERROR THAT ARRIVES FIRST IS THE WRONG ONE.** The decision above
+  lets the dashboard price a variant in VND, and the dev catalogue's one product is
+  `125.5000` VND — so the natural first PayPal payment in this project is one PayPal refuses.
+  It refuses with `DECIMALS_NOT_SUPPORTED`, because the decimal rule is validated before the
+  currency rule, and that message is true of VND in general (no minor unit) while being the
+  wrong diagnosis here. Acting on it means rounding to `125` and only then meeting
+  `CURRENCY_NOT_SUPPORTED` underneath. `PayPalProperties.isSettleable` is therefore asked
+  BEFORE the call, so the refusal can name the real problem.
+
+  Configuration rather than a constant because the set belongs to whichever account the
+  credentials identify: a live account, or a different sandbox, settles a different set, and
+  nothing in the code should assume this one. An absent or unknown currency is NOT settleable —
+  defaulting the other way would hand the question back to PayPal and reproduce the misleading
+  error.
+
+  Accepted cost: **a VND-priced catalogue cannot take PayPal at all**, so either the catalogue
+  prices in USD or EUR, or PayPal is unavailable for those products and Cash on Delivery
+  (TASK-103) is the only option — which is a coherent position for a Vietnamese storefront and
+  is not a defect. Nothing in the repository prices anything today: the one VND product exists
+  only in a developer's local database as a probe artifact, so no seed data needed changing.
+  Reversal trigger: PayPal adding VND settlement, or the account being replaced by one that
+  settles it — in which case the override is one environment variable and this table is what
+  tells you to re-measure rather than trust it.
+
 - **Monorepo: one repository holds every service, both Angular apps, and the documentation**
   (TASK-019). Fourteen repositories would mean fourteen clones and a coordinated pair of pull
   requests for every cross-service change — and in early development nearly every change is
