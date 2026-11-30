@@ -1,5 +1,6 @@
 package com.ministore.payment.config;
 
+import com.ministore.payment.client.PayPalOrdersClient;
 import com.ministore.payment.client.PayPalTokenClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -54,5 +55,19 @@ public class PayPalConfig {
     @Bean
     public PayPalTokenClient payPalTokenClient(PayPalProperties paypal) {
         return new PayPalTokenClient(RestClient.builder(), paypal);
+    }
+
+    /**
+     * The Orders v2 client — TASK-105.
+     *
+     * Same static builder for the same reason, and a separate `RestClient` from
+     * the token client's rather than a shared one: they carry different
+     * authentication (basic against bearer) and sharing one would invite a
+     * caller to send the wrong credential to the wrong endpoint.
+     */
+    @Bean
+    public PayPalOrdersClient payPalOrdersClient(PayPalTokenClient tokens,
+                                                PayPalProperties paypal) {
+        return new PayPalOrdersClient(RestClient.builder(), tokens, paypal);
     }
 }
