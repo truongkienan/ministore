@@ -81,12 +81,15 @@ Two questions remain. Neither blocks Phase 0, and each is recorded against the t
 | Question | Blocks | Needed by |
 |---|---|---|
 | **Q-002** — Eureka and Spring Cloud Config, or Docker Compose DNS plus Kubernetes DNS and ConfigMaps? | TASK-033 | Phase 3 |
-| **Q-007** — PayPal sandbox credentials | TASK-104 | Phase 10 |
+| ~~**Q-007** — PayPal sandbox credentials~~ | ~~TASK-104~~ | **RESOLVED, TASK-104** |
 | **Q-008** — datastores in-cluster or managed | TASK-173 | Phase 17 |
 
-Q-007's currency half is answered by TASK-196: currency is a per-product attribute set on the
-dashboard, not a single store-wide setting. What remains of Q-007 is the sandbox credentials,
-plus confirming which currencies PayPal will actually settle for this account.
+**Q-007 IS RESOLVED IN BOTH ITS HALVES.** The currency half was answered by TASK-196: currency
+is a per-product attribute set on the dashboard, not a single store-wide setting. The two parts
+that remained are now done too — the sandbox credentials are in `infra/.env` (git-ignored, and
+a live token call succeeds), and **which currencies this account settles was MEASURED rather
+than assumed: USD and EUR yes, VND no.** See the `supported-currencies` decision in
+`architecture.md`, including why VND's first error message is the wrong one.
 
 Smaller items are recorded in each document's own "Open, not decided here" section — key
 rotation cadence, email verification enforcement, the reservation timeout value, partial

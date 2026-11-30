@@ -68,3 +68,18 @@ logging:
   level:
     org.testcontainers: WARN
     com.github.dockerjava: WARN
+
+# TASK-104. The test yml SHADOWS src/main's rather than merging with it, so
+# anything the application needs must appear here too - a trap that has cost
+# this project two debugging rounds already.
+#
+# FAKE VALUES, and that is the point: the only test that needs real ones skips
+# itself when PAYPAL_CLIENT_ID is absent from the environment. These exist so
+# the context STARTS, which is what every other payment-service test needs.
+ministore:
+  paypal:
+    client-id: test-client-id
+    client-secret: test-client-secret
+    base-url: https://api-m.sandbox.paypal.com
+    webhook-id: ""
+    supported-currencies: USD,EUR

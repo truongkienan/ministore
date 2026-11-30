@@ -204,16 +204,39 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **THE PLAN IS BLOCKED IN ITS ENTIRETY ON TWO THINGS ONLY YOU CAN SUPPLY (v11.61), and that
-  was established mechanically rather than read off this section.** Every not-done task's
-  Dependencies line was checked against the set of completed tasks. **Exactly two tasks are
-  reachable, and both are rule 5's first case:**
-  - **TASK-053 Stages B and C** need the **published Vietnam administrative CSVs**. A
-    development fixture stands in at `infra/postgres/dev-seed/01-address-hierarchy-dev.sql`
-    and its four ward codes are INVENTED (v9.6).
-  - **TASK-104** needs the **PayPal sandbox credentials** of Q-007 — rule 5's own standing
-    example, since no authority lets a credential be invented. 52 of the remaining tasks chain
-    behind it.
+- **Q-007 IS RESOLVED AND THE PLAN IS NO LONGER BLOCKED IN ITS ENTIRETY (v11.74).** TASK-104
+  is done: the PayPal sandbox application exists, its credentials are in git-ignored
+  `infra/.env`, and a live token call succeeds. **This is the first blocker of rule 5's first
+  kind ever cleared here, and roughly 51 tasks chained behind it** — Phase 10's TASK-105–109,
+  Phase 11's TASK-113–116, Phase 12's TASK-129 and TASK-132, Phase 14's TASK-147, and the
+  chains behind those. **TASK-105 is the frontier.**
+
+  **ONE blocker of that kind remains:** **TASK-053 Stages B and C** need the **published
+  Vietnam administrative CSVs**. A development fixture stands in at
+  `infra/postgres/dev-seed/01-address-hierarchy-dev.sql` and its four ward codes are INVENTED
+  (v9.6).
+
+- **WHICH CURRENCIES PAYPAL SETTLES WAS MEASURED, AND THE FIRST ERROR IS THE WRONG ONE
+  (v11.74).** USD 125.50 → 201, EUR 125.50 → 201, **VND 125 → 422 `CURRENCY_NOT_SUPPORTED`**,
+  VND 125.50 → 422 `DECIMALS_NOT_SUPPORTED`. The catalogue stores `125.5000`, so a VND cart
+  reports the DECIMALS error first — PayPal validates that rule before the currency rule — and
+  acting on it means rounding to `125` and only then learning VND does not settle at all. So
+  `ministore.paypal.supported-currencies` holds the measured set and
+  `PayPalProperties.isSettleable` is asked BEFORE the call. **A VND-priced catalogue cannot
+  take PayPal**, leaving Cash on Delivery as its only option — coherent, not a defect. Nothing
+  in the repository needed repricing: the one VND product exists only in a local database.
+- **A CACHE CAN ONLY BE MEASURED BY COUNTING REQUESTS (v11.74).** My PayPal token cache test
+  compared two tokens and **PayPal returns the SAME token for repeated client-credentials calls
+  within the validity window**, so deleting the cache outright still passed. Rewritten against
+  a request-counting stub, which also moved it into CI.
+- **AN "UNCAUGHT" PROBE VERDICT CAN BE CORRECT AND STILL BE WORTH CHASING (v11.74).** Deleting
+  `PayPalTokenClient`'s lock-free fast path stayed uncaught — rightly, since the re-check inside
+  the lock still serves the cached token. But asking why it could be deleted with no effect
+  exposed a **data race**: `token` and `expiresAt` were two non-volatile fields written under
+  the lock and read without it, so a reader could see a **stale token with a fresh expiry** —
+  exactly the intermittent 401 on a payment the one-minute skew exists to prevent. Fixed with a
+  single immutable `volatile` record. **No test catches a data race**, and that is recorded in
+  the class rather than papered over.
 
   Two further items are DECISIONS, not blockers, and should not be reopened casually:
   **Q-008** gates TASK-173 (datastores in-cluster), and **TASK-203's stages 2 and 3** were
@@ -928,7 +951,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.73. Read the recent entries before starting a task — several record
+- Change Log is at v11.74. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
