@@ -317,6 +317,16 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-148 IS DONE; AN OUTBOX TABLE WITH NO RELAY IS COMPLETELY SILENT (v11.94).** The
+  write commits as intended, rows pile up with `publishedAt` null, health stays green, and no
+  consumer hears anything — the first symptom is an order that never progresses.
+  `OutboxPairingTest` in `common` is the fourth guard of the `RouteCoverageTest` family,
+  because **no test inside a service can see that another service is missing half its
+  outbox.** All five producers were already correctly paired.
+- **payment-service AND customer-auth-service HAVE NO `OutboxRelayTest` (v11.94).** Catalog,
+  inventory and order do, and all five drive the same `AbstractOutboxRelay` — so the mechanism
+  is covered, but "covered by someone else's test" is the incidental-coverage shape TASK-109
+  and TASK-116 both found. Recorded rather than assumed away.
 - **TASK-147 IS DONE; THE ENVELOPE WAS ALREADY UNIVERSAL AND NOTHING ENFORCED IT (v11.93).**
   `AbstractOutboxRelay` is the only `kafka.send` in the project and wraps every row in
   `EventEnvelope.of(event)`. **A direct `kafkaTemplate.send` would publish a bare payload and
@@ -1283,7 +1293,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.93. Read the recent entries before starting a task — several record
+- Change Log is at v11.94. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
