@@ -317,6 +317,21 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-129 IS DONE; THE CLIENT CAN PAY WITH PAYPAL (v11.91).** TASK-128 predicted the shape
+  exactly — it rendered the control disabled so this task would be "deleting an attribute
+  rather than building a control", and the checkout change is one constant flipping.
+- **THE ORDER IS CREATED BEFORE THE SHOPPER LEAVES FOR PAYPAL (v11.91).** Creating it on the
+  way back loses every abandoned payment, and a shopper who paid then lost connection would be
+  charged for an order nothing recorded. **An unpaid order is recoverable; a payment with no
+  order is not.** The return page takes the order id from `sessionStorage`, **never from
+  PayPal's `?token=`** — a crafted link would otherwise have a signed-in shopper capture
+  someone else's order.
+- **A `settled: false` CAPTURE IS NOT A SUCCESS, AND THE UI IS WHERE THAT GETS LOST (v11.91).**
+  A bank-funded eCheck returns 200 with the money unmoved; the return page shows "payment
+  received, clearing". Treating it as paid is the defect TASK-105–108 exist to prevent.
+- **A REDIRECT IS NOT A PAGE (v11.91).** `app.routes.spec.ts` walked every entry and demanded
+  a loader and a title of all of them, so TASK-129's cancel redirect failed three assertions —
+  the same shape as TASK-121's grouping route. Exclude non-pages; do not loosen the standard.
 - **PHASE 11 IS COMPLETE (v11.90).** TASK-110–116 all done: the eleventh service, MongoDB,
   the event consumer, the email channel, the customer APIs and the phase suite. **84
   notification-service tests.**
@@ -1246,7 +1261,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.90. Read the recent entries before starting a task — several record
+- Change Log is at v11.91. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

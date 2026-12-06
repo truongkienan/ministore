@@ -19,9 +19,26 @@ import { PlaceholderPage } from './pages/placeholder-page';
  * loosen the standard for pages.
  */
 const group = routes.find((route) => route.children !== undefined);
+
+/**
+ * A REDIRECT IS NOT A PAGE EITHER, and excluding it follows the same rule as
+ * the grouping route above rather than loosening anything.
+ *
+ * TASK-129 added `checkout/paypal/cancel`, which redirects to `checkout`. It
+ * has no loader, no title and no data, because it renders nothing — a shopper
+ * who backs out at PayPal has an unpaid order and belongs on the page where
+ * they can finish it, not on one explaining what happened.
+ *
+ * Three of these assertions failed when it arrived, exactly as four failed
+ * for the grouping route in TASK-121, and for the same reason: they walked
+ * every entry and demanded a page's properties of all of them.
+ */
+const isPage = (route: Route): boolean =>
+  route.children === undefined && route.redirectTo === undefined;
+
 const pages: Route[] = [
-  ...routes.filter((route) => route.children === undefined),
-  ...(group?.children ?? []),
+  ...routes.filter(isPage),
+  ...(group?.children ?? []).filter(isPage),
 ];
 
 describe('app routes', () => {
@@ -37,8 +54,18 @@ describe('app routes', () => {
   it('finds the routes it depends on, rather than passing vacuously', () => {
     expect(routes.length).toBeGreaterThan(5);
     expect(group, 'the guarded group was not found').toBeDefined();
-    expect(group?.children?.length).toBe(5);
-    expect(pages.length).toBe(14);
+    /*
+     * SEVEN SINCE TASK-129: the five signed-in pages plus PayPal's return
+     * page and its cancel redirect, both of which must be inside the guard —
+     * a capture is a request on the shopper's behalf.
+     */
+    expect(group?.children?.length).toBe(7);
+    /*
+     * FIFTEEN PAGES FROM SIXTEEN ENTRIES. TASK-129 added two routes and only
+     * one is a page: the cancel route redirects and renders nothing, so
+     * `isPage` excludes it above.
+     */
+    expect(pages.length).toBe(15);
   });
 
   /**
@@ -154,9 +181,21 @@ describe('app routes', () => {
  */
 describe('the protected set', () => {
   it('guards exactly the signed-in routes', () => {
+    /*
+     * TASK-129's TWO PAYPAL ROUTES ARE INSIDE THE GUARD, DELIBERATELY.
+     *
+     * The return page captures a payment, which is a request made on the
+     * shopper's behalf — it must not be reachable by someone who is not
+     * signed in. The server would refuse the capture anyway, since the
+     * endpoint authorizes by ownership, but a signed-out visitor landing
+     * there would see "we could not confirm your payment" rather than a
+     * login prompt, which is the wrong thing to tell them.
+     */
     expect((group?.children ?? []).map((child) => child.path).sort()).toEqual([
       'account',
       'checkout',
+      'checkout/paypal/cancel',
+      'checkout/paypal/return',
       'orders',
       'orders/:id',
       'wishlist',

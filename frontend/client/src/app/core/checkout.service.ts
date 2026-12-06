@@ -19,8 +19,16 @@ import { CartService } from './cart.service';
  * So the control is rendered and disabled rather than omitted: the shopper sees
  * the intended choice, cannot create an unpayable order, and TASK-129 enables
  * it by deleting an attribute rather than building a control.
+ *
+ * ---------------------------------------------------------------------------
+ * TRUE SINCE TASK-129, AND THE WHOLE CHAIN BEHIND IT IS NOW BUILT.
+ * ---------------------------------------------------------------------------
+ * Q-007 was answered in TASK-104, TASK-105 added create and capture, TASK-106
+ * the verified webhook and TASK-107 the outbox events — so a PayPal order no
+ * longer waits for a `PaymentSucceeded` nothing can emit. Flipping this is
+ * what the comment above promised: a constant, not a control.
  */
-export const PAYPAL_AVAILABLE = false;
+export const PAYPAL_AVAILABLE = true;
 
 /**
  * Checkout — TASK-128.

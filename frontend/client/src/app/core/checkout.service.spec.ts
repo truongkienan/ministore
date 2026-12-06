@@ -252,7 +252,16 @@ describe('CheckoutService', () => {
    * PaymentSucceeded nothing can emit. TASK-129 flips this.
    */
   it('reports PayPal as unavailable', () => {
-    expect(PAYPAL_AVAILABLE).toBe(false);
+    /*
+     * TASK-129 FLIPPED THIS, and the flip is the task.
+     *
+     * Q-007 was answered in TASK-104; TASK-105 to TASK-107 built create,
+     * capture, the verified webhook and the outbox events. A PayPal order no
+     * longer waits for a `PaymentSucceeded` nothing can emit, so the control
+     * is enabled — which TASK-128 predicted would be "deleting an attribute
+     * rather than building a control".
+     */
+    expect(PAYPAL_AVAILABLE).toBe(true);
   });
 
   /** The gateway, never order-service's 8098 directly. */

@@ -12,6 +12,8 @@ import {
   newIdempotencyKey,
 } from '../core/checkout.service';
 import { CheckoutQuote, OrderResponse, PaymentMethod } from '../core/checkout.types';
+import { PaymentService } from '../core/payment.service';
+import { PayPalReturnPage } from './paypal-return-page';
 import { formatPrice } from '../core/money';
 import { codeFor, messageFor } from '../core/api-error';
 import { ScrollReveal } from '../shared/scroll-reveal';
@@ -76,6 +78,7 @@ export class CheckoutPage {
   private readonly checkout = inject(CheckoutService);
   private readonly cart = inject(CartService);
   private readonly router = inject(Router);
+  private readonly payments = inject(PaymentService);
   private readonly fb = inject(FormBuilder);
 
   protected readonly paypalAvailable = PAYPAL_AVAILABLE;
@@ -330,6 +333,10 @@ export class CheckoutPage {
       })
       .subscribe({
         next: (order) => {
+          if (this.method() === 'PAYPAL') {
+            this.sendToPayPal(order.id);
+            return;
+          }
           this.placing.set(false);
           this.placed.set(order);
         },
@@ -338,6 +345,49 @@ export class CheckoutPage {
           this.report(error);
         },
       });
+  }
+
+  /**
+   * Hand the shopper over to PayPal — TASK-129.
+   *
+   * THE ORDER ALREADY EXISTS by this point, and that ordering is deliberate.
+   * Creating it on the way BACK would lose every abandoned payment, and a
+   * shopper who paid and then lost their connection would have been charged
+   * for an order that was never recorded. An unpaid order is recoverable; a
+   * payment with no order is not.
+   *
+   * The id is parked in `sessionStorage` because the return page cannot trust
+   * PayPal's `?token=` parameter: a crafted link would otherwise make a
+   * signed-in shopper capture somebody else's order. The server checks
+   * ownership regardless, so the worst case is a refusal — but not sending
+   * the wrong id is better than being refused.
+   *
+   * `placing` is deliberately NOT cleared: the browser is about to leave, and
+   * re-enabling the button would invite a second order in the moment before
+   * it does.
+   */
+  private sendToPayPal(orderId: string): void {
+    sessionStorage.setItem(PayPalReturnPage.ORDER_KEY, orderId);
+
+    this.payments.createApproval(orderId).subscribe({
+      next: (approval) => {
+        /*
+         * A FULL PAGE NAVIGATION, not router.navigate: the destination is
+         * PayPal's own domain, so Angular's router cannot reach it.
+         */
+        window.location.href = approval.approvalUrl;
+      },
+      error: (error: unknown) => {
+        /*
+         * The order exists and is unpaid. Saying so matters more than the
+         * cause: the shopper has not been charged, and the order page lets
+         * them try again.
+         */
+        this.placing.set(false);
+        sessionStorage.removeItem(PayPalReturnPage.ORDER_KEY);
+        this.report(error);
+      },
+    });
   }
 
   protected money(amount: string, currency: string): string {

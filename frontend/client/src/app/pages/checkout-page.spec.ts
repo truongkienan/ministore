@@ -236,14 +236,23 @@ describe('CheckoutPage', () => {
      * TASK-104 — so a PayPal order would wait for a PaymentSucceeded nothing
      * can emit. TASK-129 enables it by deleting the attribute.
      */
-    it('shows PayPal disabled rather than omitting it', async () => {
+    it('shows PayPal enabled, which TASK-129 turned on', async () => {
+      /*
+       * IT USED TO ASSERT `disabled`, and the flip is the point.
+       *
+       * TASK-128 rendered the control disabled because order-service would
+       * have accepted a PAYPAL order that payment-service could not pay --
+       * it would have sat PENDING waiting for a `PaymentSucceeded` nothing
+       * could emit. Q-007 was answered in TASK-104 and TASK-105 to TASK-107
+       * built the rest, so the shopper can now choose it.
+       */
       const { dom } = await open();
 
       const paypal = dom().querySelector<HTMLInputElement>('input[value="PAYPAL"]')!;
       expect(paypal).toBeTruthy();
-      expect(paypal.disabled).toBe(true);
-      expect(dom().textContent).toContain('not available yet');
-    });
+      expect(paypal.disabled).toBe(false);
+      expect(dom().textContent).not.toContain('not available yet');
+    })
   });
 
   describe('the address cascade', () => {
