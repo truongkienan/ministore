@@ -317,6 +317,16 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-149 IS DONE; ALL NINE CONSUMERS WERE ALREADY IDEMPOTENT, BY FOUR MECHANISMS
+  (v11.95).** Unique index, idempotency key on a business id, saga step ledger, and operations
+  idempotent by nature. **There is no single pattern to grep for**, so the question is answered
+  per listener in `ConsumerIdempotencyTest` — the fifth guard of the `RouteCoverageTest` family,
+  catching a TENTH listener arriving with nobody having considered redelivery.
+- **A REGISTRY ONLY CHECKS THAT A LINE EXISTS, NEVER THAT IT IS TRUE (v11.95).** Three of my
+  nine entries were written from inference and **all three tests passed**. Reading the code
+  gave different answers — `alreadyRecorded` against `order_saga_steps`, not a state machine;
+  `ensureStockRows`, not an upsert. **A registry of guesses is worse than none**, because its
+  whole value is that the next person reads it as fact.
 - **TASK-148 IS DONE; AN OUTBOX TABLE WITH NO RELAY IS COMPLETELY SILENT (v11.94).** The
   write commits as intended, rows pile up with `publishedAt` null, health stays green, and no
   consumer hears anything — the first symptom is an order that never progresses.
@@ -1293,7 +1303,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.94. Read the recent entries before starting a task — several record
+- Change Log is at v11.95. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
