@@ -165,6 +165,28 @@ export const routes: Routes = [
         data: { title: 'Checkout' },
       },
       /*
+       * TASK-129. Where PayPal sends the payer back to. The URL is fixed by
+       * what `PaymentService` asks PayPal for, and the server validates it
+       * against STOREFRONT_BASE_URL, so this path and that string must agree.
+       *
+       * The cancel URL points at the checkout page: a shopper who backs out
+       * at PayPal has an unpaid order and should land somewhere they can
+       * finish it, not on a page explaining what went wrong.
+       */
+      {
+        path: 'checkout/paypal/return',
+        loadComponent: () =>
+          import('./pages/paypal-return-page').then((m) => m.PayPalReturnPage),
+        title: 'Confirming your payment — Vegefoods',
+        data: { title: 'Payment' },
+      },
+      {
+        path: 'checkout/paypal/cancel',
+        redirectTo: 'checkout',
+        pathMatch: 'full',
+      },
+
+      /*
        * 'orders' DOES NOT SWALLOW '/orders/123'. A childless route left with
        * unconsumed segments fails to match and the router backtracks to the
        * next candidate, so declaration order between these two is not

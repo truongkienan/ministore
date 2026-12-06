@@ -343,14 +343,19 @@
                   </div>
 
                   <!--
-                    RENDERED AND DISABLED, not omitted. order-service accepts
-                    PAYPAL, but payment-service can only do Cash on Delivery
-                    while Q-007 gates TASK-104 — so a PayPal order would wait
-                    for a PaymentSucceeded nothing can emit. TASK-129 enables
-                    this by deleting the disabled attribute.
+                    ENABLED SINCE TASK-129. It was rendered and disabled while
+                    Q-007 gated TASK-104: order-service would have accepted a
+                    PAYPAL order that payment-service could not pay, leaving it
+                    PENDING for a PaymentSucceeded nothing could emit. TASK-104
+                    to TASK-107 built the whole chain, so the choice is real.
+
+                    `[disabled]` stays bound rather than being deleted, because
+                    PAYPAL_AVAILABLE is still the one place that decides — a
+                    deployment whose PayPal account cannot settle the
+                    catalogue's currency turns it off there, not here.
                   -->
                   <div class="radio">
-                    <label class="text-muted">
+                    <label>
                       <input
                         type="radio"
                         name="method"
@@ -360,7 +365,6 @@
                         (change)="chooseMethod('PAYPAL')"
                       />
                       PayPal
-                      <small> — not available yet</small>
                     </label>
                   </div>
                 </div>

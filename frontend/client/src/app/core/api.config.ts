@@ -145,6 +145,20 @@ export const CHECKOUT = {
   orders: `${API_BASE_URL}/api/v1/orders`,
 } as const;
 
+/**
+ * payment-service, through the gateway — TASK-129.
+ *
+ * `/api/v1/payments/{orderId}/paypal` and its capture. Both are authenticated
+ * by the STOREFRONT issuer and authorized by ownership against the payment's
+ * customer id, so a shopper can only pay for their own order.
+ */
+export const PAYMENT = {
+  paypal: (orderId: string) =>
+    `${API_BASE_URL}/api/v1/payments/${encodeURIComponent(orderId)}/paypal`,
+  capture: (orderId: string) =>
+    `${API_BASE_URL}/api/v1/payments/${encodeURIComponent(orderId)}/paypal/capture`,
+} as const;
+
 export const WISHLIST = {
   get: `${API_BASE_URL}/api/v1/wishlist`,
   items: `${API_BASE_URL}/api/v1/wishlist/items`,
