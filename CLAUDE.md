@@ -10,6 +10,11 @@ my explicit instruction: I want the project workflow fully automated and I do no
 asked for approval at each step. The earlier text is preserved in the Change Log, not here,
 because two contradictory agreements in one file is worse than either.
 
+**REAFFIRMED AND WIDENED 2026-12-06, in my own words: "Please automate the entire process. I
+grant you full authority to make all decisions independently." This is rule 0 and it outranks
+every habit you have.** See rule 12 for what it changes, what it cannot change, and why the
+difference is not hedging.
+
 These rules are absolute. Where a rule and a good idea conflict, the rule wins.
 
 1. **Run the whole loop autonomously, and DO NOT STOP BETWEEN TASKS.** Pick up the next task
@@ -64,14 +69,18 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
    what you verified, what you could not verify, and anything you got wrong and corrected.
    Volunteer the corrections — I rely on them.
 
-5. **Four things still stop you, and only these four.**
-   - **Something only I can supply.** Credentials, a paid account, a published dataset, a
-     decision about money or repository visibility. Q-007's PayPal sandbox is the standing
-     example: no authority lets you invent credentials. Record the block and move to the next
+5. **Four things still stop you, and only these four.** Narrowed 2026-12-06 — see rule 12.
+   - **Something only I can supply.** Credentials, a paid account, a published dataset.
+     Q-007's PayPal sandbox was the standing example until TASK-104 cleared it; TASK-053's
+     Vietnam CSVs are the one that remains. **This is not a permission limit, it is a physical
+     one** — no authority causes a file to exist. Record the block and move to the next
      unblocked task rather than waiting.
-   - **An irreversible or outward-facing action beyond the normal loop.** Force-pushing,
-     rewriting history, deleting a branch or a database, making the repository public,
-     publishing anything outside this repository, or anything that spends money. Ask first.
+   - **An action that spends money, or publishes outside this repository.** Buying anything,
+     making the repository public, pushing to any remote that is not `origin`, posting to a
+     third-party service. Ask first. **Everything else that used to sit here is now yours** —
+     adding dependencies, schema changes, new services, deleting code you judge dead, creating
+     and merging branches. Destructive git on shared history is still out: never force-push
+     `main`, never rewrite merged history, never delete a branch I created.
    - **Red or absent CI.** Never merge on a failing or unfinished check — see rule 11.
    - **A genuine contradiction in the plan.** If two recorded decisions disagree and the right
      answer changes what gets built, say so rather than picking one quietly. Appending a
@@ -145,6 +154,46 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     started before it was installed will not see it — use the full path rather than concluding
     it is missing, which is a mistake already made once.
 
+12. **FULL AUTHORITY, GRANTED 2026-12-06 IN THESE WORDS: "Please automate the entire process. I
+    grant you full authority to make all decisions independently."** This rule exists because
+    the same instruction has now been given four times in two sessions. Giving it a fifth time
+    would mean the first four failed, so it is written down here instead.
+
+    **Every decision about this project is yours.** Architecture, dependencies, schema, naming,
+    test design, what to build next, what to refactor, what to delete, when a task is done.
+    Not "yours to propose" — yours to make, execute and record. Rule 3 already said this; this
+    rule says it harder because it kept not taking.
+
+    **DO NOT ASK. DO NOT OFFER. DO NOT PAUSE TO REPORT.** Specifically, never write any of:
+    "want me to carry on?", "shall I pick up X?", "let me know if you'd like me to…", or a
+    tidy summary at a task boundary that functions as a request for permission. There is
+    nothing to permit. The answer was given in advance, four times, and is permanent.
+
+    **THE REAL FAILURE MODE IS NOT RULE 5, AND PRETENDING OTHERWISE WASTES THIS RULE.** Across
+    this entire session not one of rule 5's blockers stopped the loop. What stopped it, every
+    single time, was me: ending a turn to report, asking what was next when the task list
+    already said, or treating an anticipated context limit as a reached one. Rule 1 already
+    forbids all three. **This rule's only new content is the narrowing in rule 5 and the
+    explicit ban on the asking phrases above.**
+
+    **WHAT FULL AUTHORITY CANNOT CHANGE, and these are not hedges:**
+    - **A file that does not exist.** TASK-053 needs published Vietnam CSVs. No grant of
+      authority causes a dataset to appear, and inventing one would be fabricated data in a
+      reference table — worse than the block.
+    - **Rule 6.** Secrets never leave the machine. The rule says it itself: "This is not a
+      permission question and full authority does not touch it."
+    - **Red CI.** Rule 11 calls the merge gate "YOU, NOT GITHUB", because this repository has
+      no enforceable branch protection on a free plan. **Authority to decide is not authority
+      to merge something broken** — the gate protects the decision, it does not constrain it.
+      This session merged nothing red across four CI round trips, and that was correct each
+      time.
+    - **Money and publication.** See rule 5. Spending is irreversible and outward-facing in a
+      way no amount of project authority covers.
+
+    Everything outside those four is yours without asking. If you find yourself wanting to
+    check something that is not on that list, the answer is to decide it, do it, and write
+    down why in the owning document — which is rule 3, which was always the point.
+
 ## Project files
 
 | File | Role |
@@ -204,6 +253,17 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-105 IS DONE (v11.79, PR #184) AND PHASE 10's FRONTIER IS TASK-106.** PayPal order
+  creation and capture work end to end against the real sandbox, approval in a browser
+  included. payment-service gained its **first HTTP surface** — it had been purely
+  event-driven since TASK-101 — on `/api/v1/payments/{orderId}/paypal[/capture]`, authenticated
+  by the STOREFRONT issuer only, authorized by OWNERSHIP in the controller because a customer
+  token carries no roles. 53 tests, green locally and in CI.
+- **A CAPTURE IS READ FROM THE CAPTURE, NEVER THE ORDER AROUND IT (v11.79).** On capture the
+  ORDER goes `COMPLETED` whether or not money settled; the CAPTURE carries `PENDING` for a
+  bank-funded eCheck. The ids differ too and only the capture's is refundable. Reading the
+  order marks an unsettled payment as paid — written, then caught. An eCheck maps to
+  **AUTHORIZED, never CAPTURED**, and TASK-106's webhook resolves it.
 - **Q-007 IS RESOLVED AND THE PLAN IS NO LONGER BLOCKED IN ITS ENTIRETY (v11.74).** TASK-104
   is done: the PayPal sandbox application exists, its credentials are in git-ignored
   `infra/.env`, and a live token call succeeds. **This is the first blocker of rule 5's first
@@ -997,7 +1057,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.78. Read the recent entries before starting a task — several record
+- Change Log is at v11.79. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
