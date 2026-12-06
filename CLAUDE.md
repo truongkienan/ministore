@@ -317,6 +317,17 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **PHASE 11 IS COMPLETE (v11.90).** TASK-110–116 all done: the eleventh service, MongoDB,
+  the event consumer, the email channel, the customer APIs and the phase suite. **84
+  notification-service tests.**
+- **AN AUDIT BEFORE WRITING TESTS FOUND A BRANCH NOTHING HAD EVER RUN (v11.90).**
+  `OrderCancelled` appeared ZERO times in any test while the renderer and `HANDLED` both
+  carried a branch for it; shipped and delivered were only COUNTED, never read. Same shape as
+  TASK-109. **Count what is asserted, not what executes.**
+- **PARAMETERISE ON THE WIRE NAME, NOT THE ENUM (v11.90).** A `@CsvSource` over event NAMES
+  catches a typo in the string-to-enum map; an `@EnumSource` cannot, because a misspelled key
+  makes the event **silently unhandled**, which is indistinguishable from one that never
+  arrived. Probed with `OrderCanceled` — caught.
 - **TASK-115 IS DONE, AND TASK-110's SKELETON PREDICTED ITS OWN FAILURE (v11.89).** That test
   asserted 403 and its comment named this moment: wiring a resource server flips every refusal
   to 401, "so this test failing is the signal that the mechanism arrived". It did. **A test
@@ -1235,7 +1246,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.89. Read the recent entries before starting a task — several record
+- Change Log is at v11.90. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

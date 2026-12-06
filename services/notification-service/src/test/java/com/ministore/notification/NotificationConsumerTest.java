@@ -199,6 +199,55 @@ class NotificationConsumerTest {
             .hasSize(4);
     }
 
+    /**
+     * EVERY TYPE THIS SERVICE HANDLES IS ACTUALLY CONSUMED — TASK-116.
+     *
+     * The loop above counts four order events; this asserts that each of the
+     * seven named in TASK-113 arrives, is matched, and produces a notification
+     * of the right type for the right customer.
+     *
+     * **`OrderCancelled` had never been consumed by any test before this.**
+     * It was in `HANDLED` and in the renderer and nothing exercised either —
+     * the same incidental-coverage gap TASK-109 found in payment-service,
+     * where a branch runs without anything asserting what it did.
+     *
+     * Parameterised on the event NAME rather than the enum, because the thing
+     * that can break is the string-to-enum mapping in `HANDLED`: a typo there
+     * makes the event silently unhandled, which looks exactly like an event
+     * that never arrived.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "OrderCreated,ORDER_CREATED,order-events",
+        "OrderConfirmed,ORDER_CONFIRMED,order-events",
+        "OrderCancelled,ORDER_CANCELLED,order-events",
+        "OrderShipped,ORDER_SHIPPED,order-events",
+        "OrderDelivered,ORDER_DELIVERED,order-events",
+        "PaymentSucceeded,PAYMENT_SUCCEEDED,payment-events",
+        "PaymentFailed,PAYMENT_FAILED,payment-events"
+    })
+    void everyHandledEventTypeProducesANotification(String eventName,
+                                                    NotificationType expected,
+                                                    String topic) {
+        UUID customer = UUID.randomUUID();
+        String message = event(UUID.randomUUID(), eventName, orderPayload(customer));
+
+        if ("order-events".equals(topic)) {
+            listener.onOrderEvent(message);
+        } else {
+            listener.onPaymentEvent(message);
+        }
+
+        assertThat(inApp())
+            .as("%s produced no in-app notification", eventName)
+            .singleElement()
+            .satisfies(saved -> {
+                assertThat(saved.getType()).isEqualTo(expected);
+                assertThat(saved.getCustomerId()).isEqualTo(customer);
+                assertThat(saved.getRenderedSubject()).isNotBlank();
+            });
+    }
+
     // =====================================================================
     //  Payment events
     // =====================================================================
