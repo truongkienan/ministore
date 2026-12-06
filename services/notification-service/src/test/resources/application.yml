@@ -37,6 +37,24 @@ spring:
     representation:
       uuid: standard
 
+  # A DELIBERATELY UNREACHABLE BROKER — TASK-113.
+  #
+  # Port 1, so a test that accidentally produces or consumes fails instantly
+  # instead of reaching the development broker running in Docker.
+  # `KafkaTestIsolationTest` in `common` REQUIRES this of any service whose
+  # main yml declares `spring.kafka`, and v11.2 records why it exists:
+  # customer-auth-service's tests published FIVE REAL EVENTS into the
+  # development broker, and cart-service joined a production consumer group,
+  # because nothing asserted where their tests pointed.
+  #
+  # A test that needs a real broker overrides this with @EmbeddedKafka or a
+  # container, which is the one place a broker should ever be reachable here.
+  kafka:
+    bootstrap-servers: localhost:1
+    consumer:
+      group-id: notification-service.test
+      auto-offset-reset: earliest
+
   # Carried over from the main config, because this file shadows it. Without
   # these the test would exercise different behaviour from production for an
   # unmapped path — which is precisely what the main config's pair prevents.
@@ -56,3 +74,16 @@ management:
   endpoint:
     health:
       show-details: always
+
+# TASK-113. The index creator is OFF by default in tests, because the Mongo
+# above is deliberately unreachable and creating an index is a query — it would
+# hang for the driver's thirty-second server-selection timeout and then fail
+# every context in this module.
+#
+# A test with a real container turns it back ON with @TestPropertySource, which
+# is how NotificationDocumentTest and NotificationConsumerTest get the unique
+# sourceEventId index that makes consumption idempotent. They assert against
+# the indexes THE APPLICATION creates rather than ones the test made itself.
+ministore:
+  notification:
+    create-indexes: false

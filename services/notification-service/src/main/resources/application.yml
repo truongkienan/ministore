@@ -56,20 +56,35 @@ spring:
       # any future non-Java reader agreeing with this service.
       uuid: standard
 
-  # NO datasource and NO kafka, and both absences are deliberate.
+  # NO datasource, deliberately: this service owns a MongoDB collection and
+  # nothing relational.
   #
-  # Kafka arrives with TASK-113, the first consumer. The block is not written
-  # ahead of it for a specific reason: KafkaTestIsolationTest in `common`
-  # requires any service whose main yml declares `spring.kafka` to pin its test
-  # broker, so an empty kafka block here would create a test obligation for a
-  # consumer that does not exist. v11.2 records why that rule exists —
-  # customer-auth-service's tests published five real events into the
-  # development broker.
+  # KAFKA ARRIVED WITH TASK-113, exactly as the note here predicted, and both
+  # of that note's warnings were acted on rather than rediscovered.
   #
-  # AND THE INDENTATION OF THAT BLOCK WILL MATTER WHEN IT COMES: it belongs
-  # under `spring:`, not `management:`. catalog-service had it nested wrong for
-  # three phases, where `management.kafka.*` bound to nothing at all and the
-  # producer silently used client defaults (v11.1).
+  # (1) THIS BLOCK IS UNDER `spring:`, NOT `management:`. catalog-service had
+  # it nested wrong for three phases, where `management.kafka.*` bound to
+  # nothing at all and the producer silently used client defaults (v11.1).
+  #
+  # (2) DECLARING IT CREATES A TEST OBLIGATION: KafkaTestIsolationTest in
+  # `common` requires any service whose main yml declares `spring.kafka` to pin
+  # its test broker, and the test yml now does. v11.2 records why — customer-
+  # auth-service's tests published five real events into the development
+  # broker, and cart-service joined a production consumer group.
+  #
+  # CONSUMER ONLY, no producer. This service reads order-events and
+  # payment-events and writes nothing back to Kafka; TASK-114's email channel
+  # is a side effect, not an event. A producer block would configure something
+  # that does not exist.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      # Overridden per @KafkaListener: this service has two groups, one per
+      # topic, so the offsets of one can be reset without moving the other.
+      group-id: notification-service.order-events
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
   # 404 rather than a static-resource lookup for an unmapped path, so a wrong
   # URL is an error this service reports instead of a blank 200. Every other
