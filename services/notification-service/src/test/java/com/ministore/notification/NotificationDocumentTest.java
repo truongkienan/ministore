@@ -31,6 +31,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * The notifications collection against a REAL MongoDB — TASK-112.
@@ -63,6 +65,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers
 @DisplayName("the notifications collection")
 class NotificationDocumentTest {
+    /**
+     * TASK-115 wired a resource server, so `customerJwtDecoder` must build
+     * before this context starts - even for a class that makes no HTTP
+     * request. Without the key every test in the module fails at bean
+     * creation, naming neither the yaml nor the property (v11.77).
+     */
+    @DynamicPropertySource
+    static void customerToken(DynamicPropertyRegistry registry) {
+        CustomerTokenFixture.register(registry);
+    }
+
 
     /**
      * Pinned to the same major version as `infra/docker-compose.yml`'s

@@ -1,6 +1,7 @@
 package com.ministore.notification.repository;
 
 import com.ministore.notification.domain.Notification;
+import com.ministore.notification.domain.NotificationChannel;
 import com.ministore.notification.domain.NotificationStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -81,6 +82,29 @@ public interface NotificationRepository extends MongoRepository<Notification, UU
      * answer, which is the same discipline `inventory_transactions` needs
      * against its unique constraint.
      */
+    /**
+     * One page of a customer's IN-APP notifications, newest first — TASK-115.
+     *
+     * CHANNEL-SCOPED, unlike the unfiltered method above it. TASK-114 made one
+     * event produce two documents, and the EMAIL one is a delivery record
+     * rather than a message in the shopper's list. Without the filter every
+     * notification would appear twice, the duplicate carrying a PENDING or
+     * FAILED status that means nothing to a customer.
+     *
+     * Served by the `(customerId, createdAt desc)` index; `channel` is a cheap
+     * filter on top of a small result set rather than a reason to widen it.
+     */
+    Page<Notification> findByCustomerIdAndChannelOrderByCreatedAtDesc(
+        UUID customerId, NotificationChannel channel, Pageable pageable);
+
+    /** The unread badge — TASK-115. Channel-scoped for the reason above. */
+    long countByCustomerIdAndChannelAndReadAtIsNull(
+        UUID customerId, NotificationChannel channel);
+
+    /** Everything still unread, for mark-all-as-read — TASK-115. */
+    List<Notification> findByCustomerIdAndChannelAndReadAtIsNull(
+        UUID customerId, NotificationChannel channel);
+
     Optional<Notification> findBySourceEventId(UUID sourceEventId);
 
     /**

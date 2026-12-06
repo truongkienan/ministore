@@ -12,6 +12,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * TASK-110's expected result, asserted: "service starts and reports healthy".
@@ -32,6 +34,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @DisplayName("the notification-service skeleton")
 class NotificationSkeletonTest {
+    /**
+     * TASK-115 wired a resource server, so `customerJwtDecoder` must build
+     * before this context starts - even for a class that makes no HTTP
+     * request. Without the key every test in the module fails at bean
+     * creation, naming neither the yaml nor the property (v11.77).
+     */
+    @DynamicPropertySource
+    static void customerToken(DynamicPropertyRegistry registry) {
+        CustomerTokenFixture.register(registry);
+    }
+
 
     @Autowired
     private MockMvc mockMvc;
@@ -82,47 +95,55 @@ class NotificationSkeletonTest {
     }
 
     @Test
-    @DisplayName("refuses every other path with 403, not 401 — no mechanism means no challenge")
+    @DisplayName("refuses every other path with 401 — TASK-115 wired the mechanism")
     void everythingElseIsRefused() throws Exception {
         /*
-         * 403 AND NOT 401, which is the opposite of what I first asserted here.
+         * 401 SINCE TASK-115, AND THIS TEST PREDICTED THE CHANGE.
          *
-         * The intuition is that `authenticated()` with no credentials is an
-         * AUTHENTICATION failure and therefore a 401. It is not, and the reason
-         * is that a 401 is a CHALLENGE: `ExceptionTranslationFilter` issues one
-         * through an AuthenticationEntryPoint, and an entry point is contributed
-         * by a mechanism — `oauth2ResourceServer`, `httpBasic`, `formLogin`.
-         * This chain configures none, so Spring Security falls back to
-         * `Http403ForbiddenEntryPoint` and answers 403: there is no scheme it
-         * could name in a `WWW-Authenticate` header, so it does not pretend
-         * there is one.
+         * It used to assert 403 and said why: a 401 is a CHALLENGE, issued by
+         * an `AuthenticationEntryPoint`, and an entry point is contributed by
+         * a MECHANISM - `oauth2ResourceServer`, `httpBasic`, `formLogin`. The
+         * skeleton configured none, so Spring Security fell back to
+         * `Http403ForbiddenEntryPoint` and answered 403: there was no scheme
+         * it could name in a `WWW-Authenticate` header, so it did not pretend
+         * there was one.
          *
-         * PINNING IT HERE IS USEFUL RATHER THAN PEDANTIC. When TASK-115 adds the
-         * customer resource server, these same requests START answering 401 with
-         * a `WWW-Authenticate` header and a zero-byte body (v11.31) — so this
-         * test failing is the signal that the mechanism arrived, and the fix
-         * then is to update these expectations deliberately rather than to
-         * discover the change later from a client that cannot tell "no token"
-         * from "wrong permission".
+         * Its own comment then named this moment: "when TASK-115 adds the
+         * customer resource server, these same requests START answering 401
+         * - so this test failing is the signal that the mechanism arrived,
+         * and the fix then is to update these expectations deliberately
+         * rather than to discover the change later."
+         *
+         * It arrived, the test failed, and this is that deliberate update.
+         * The 401 now carries a `WWW-Authenticate` header - with no
+         * `resource_metadata`, because `BearerChallenge` strips the internal
+         * URL Spring Security 7 would otherwise disclose (v11.63).
          */
-        mockMvc.perform(get("/api/v1/notifications")).andExpect(status().isForbidden());
-        mockMvc.perform(get("/")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/me/notifications")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/")).andExpect(status().isUnauthorized());
     }
 
     @Test
     @DisplayName("the refusal carries no body, so it leaks nothing about what exists")
     void refusalSaysNothing() throws Exception {
         /*
-         * A skeleton with one open endpoint should not let a prober map it. An
-         * empty body means `/api/v1/notifications` and `/nonsense` are
-         * indistinguishable — the same refusal-to-confirm property TASK-130
-         * relied on for a foreign order.
+         * A prober must not be able to map this service. An empty body means
+         * `/api/v1/me/notifications` and `/nonsense` are indistinguishable -
+         * the same refusal-to-confirm property TASK-130 relied on for a
+         * foreign order.
+         *
+         * STILL TRUE AT 401, which is worth re-checking rather than assuming:
+         * Spring Security 7 appends `resource_metadata` to the
+         * `WWW-Authenticate` header naming this service's own URL, and
+         * `BearerChallenge` is what removes it (v11.63). Without that, the
+         * refusal would leak the internal topology even with a zero-byte
+         * body.
          */
-        String declared = mockMvc.perform(get("/api/v1/notifications"))
-            .andExpect(status().isForbidden())
+        String declared = mockMvc.perform(get("/api/v1/me/notifications"))
+            .andExpect(status().isUnauthorized())
             .andReturn().getResponse().getContentAsString();
         String nonsense = mockMvc.perform(get("/nonsense"))
-            .andExpect(status().isForbidden())
+            .andExpect(status().isUnauthorized())
             .andReturn().getResponse().getContentAsString();
 
         assertThat(declared).isEmpty();

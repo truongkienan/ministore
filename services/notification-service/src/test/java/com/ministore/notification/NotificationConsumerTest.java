@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Events become notifications exactly once — TASK-113's expected result.
@@ -53,6 +55,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 @TestPropertySource(properties = "ministore.notification.create-indexes=true")
 @DisplayName("domain events become notifications exactly once")
 class NotificationConsumerTest {
+    /**
+     * TASK-115 wired a resource server, so `customerJwtDecoder` must build
+     * before this context starts - even for a class that makes no HTTP
+     * request. Without the key every test in the module fails at bean
+     * creation, naming neither the yaml nor the property (v11.77).
+     */
+    @DynamicPropertySource
+    static void customerToken(DynamicPropertyRegistry registry) {
+        CustomerTokenFixture.register(registry);
+    }
+
 
     @ServiceConnection
     static final MongoDBContainer MONGO = new MongoDBContainer("mongo:8");

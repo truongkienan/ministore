@@ -119,6 +119,16 @@ spring:
               predicates:
                 - Path=/api/v1/payments/**
 
+            # TASK-115. notification-service's first route. NOTIFICATION_URI
+            # was not even in .env.example before this, so unlike order, cart,
+            # address and payment this one was never silently unrouted -- there
+            # was nothing to route. RouteCoverageTest asserts the pairing from
+            # the moment the URI exists.
+            - id: notification-customer
+              uri: ${NOTIFICATION_URI:http://localhost:8100}
+              predicates:
+                - Path=/api/v1/me/notifications/**
+
             # TASK-125, and the THIRD time this has been found: CART_URI has
             # been in .env since Phase 9 with no route using it, so
             # /api/v1/cart/** and /api/v1/wishlist/** answered 404 at the

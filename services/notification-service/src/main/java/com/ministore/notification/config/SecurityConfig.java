@@ -1,55 +1,71 @@
 package com.ministore.notification.config;
 
+import com.ministore.common.security.BearerChallenge;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * DENY BY DEFAULT, with only actuator open — TASK-110.
+ * DENY BY DEFAULT, with only actuator open — TASK-110, now authenticating
+ * customers for TASK-115.
  *
- * Nothing else exists yet, so {@code anyRequest().authenticated()} is the whole
- * policy and every endpoint TASK-115 adds starts closed. That ordering is
- * deliberate and payment-service's skeleton made the same call: an endpoint
- * that is public by accident is worse than one that is unreachable, and a
- * skeleton whose default is permitAll hands that mistake to the next task.
+ * ---------------------------------------------------------------------------
+ * THE SKELETON'S QUESTION IS ANSWERED: THIS SERVICE SERVES CUSTOMERS.
+ * ---------------------------------------------------------------------------
+ * TASK-110 left this chain with no `JwtDecoder` at all, which v11.42 records
+ * the consequence of: a chain with no authentication mechanism answers **403**
+ * from `Http403ForbiddenEntryPoint` rather than 401, because a 401 is a
+ * CHALLENGE and only a mechanism can issue one. Wiring the resource server
+ * flips that, which is why `NotificationApiTest` asserts 401 — it is the
+ * signal that the mechanism actually arrived.
  *
- * It matters more here than it looks. TASK-115's notifications are
- * CUSTOMER-SCOPED and read "newest first per recipient", so an endpoint left
- * open would expose one customer's notification history — titles, bodies and
- * payloads — to anyone who could guess a URL. There is no public read on this
- * service, now or later.
+ * **The storefront issuer, and only that one.** A shopper reads their own
+ * notifications; nothing on the dashboard reads them. An internal chain would
+ * mean deciding that staff can read a customer's messages, which no task has
+ * asked for.
  *
- * NO JwtDecoder AND NO ISSUER CONFIGURATION YET, which is the same choice
- * payment-service's skeleton recorded. This service authenticates nobody today;
- * TASK-115 decides which of the two account domains it validates against, and
- * for a customer-facing read API that will be the CUSTOMER issuer — not the
- * internal one. Wiring a decoder now would mean choosing against an issuer
- * nothing has committed to, and `authentication.md` keeps the two domains
- * strictly separate.
+ * ---------------------------------------------------------------------------
+ * THERE IS NO OWNERSHIP CHECK, BECAUSE THERE IS NO ID TO CHECK.
+ * ---------------------------------------------------------------------------
+ * Every endpoint is `/api/v1/me/notifications/...` and takes the customer id
+ * from the token subject. payment-service needed an explicit check because its
+ * paths carry an `{orderId}` a caller could substitute; here there is nothing
+ * to substitute, which is the stronger arrangement and the reason for the
+ * `/me/` prefix.
  *
- * Note what "authenticated" means with no decoder present: every non-actuator
- * request is refused, because no mechanism exists that could satisfy it. For a
- * skeleton whose expected result is "starts and reports healthy", that is the
- * intended state rather than a gap.
- *
- * csrf disabled and sessions STATELESS for the same reason as every other
- * service here — a token API has no session to fixate and no cookie for a
- * forged request to ride.
+ * The one exception is marking a single notification read, which does take an
+ * id — and `NotificationService` scopes that update by customer id so a
+ * foreign id simply matches nothing.
  */
 @Configuration
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http,
+                                           JwtDecoder customerJwtDecoder) throws Exception {
         http
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/actuator/**").permitAll()
-                .anyRequest().authenticated());
+                .anyRequest().authenticated())
+            /*
+             * THE CHALLENGE NAMES NO INTERNAL URL — see BearerChallenge in
+             * `common`. Spring Security 7 appends
+             * resource_metadata="http://<this service>/..." to every
+             * WWW-Authenticate header, and the gateway rewrites Host to the
+             * downstream service, so without this the browser learns the
+             * internal topology. It must be passed explicitly: oauth2ResourceServer
+             * takes no entry point from the context, so a new chain that forgets
+             * it leaks again (v11.63).
+             */
+            .oauth2ResourceServer(oauth2 -> oauth2
+                .authenticationEntryPoint(BearerChallenge.withoutResourceMetadata())
+                .jwt(jwt -> jwt.decoder(customerJwtDecoder)));
         return http.build();
     }
 }
