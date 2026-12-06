@@ -59,6 +59,47 @@ Every message on every topic has the same outer shape. Only `payload` varies.
 | `occurredAt` | When the business fact happened, not when it was published |
 | `correlationId` | Constant across every event caused by one user action, so a whole checkout is traceable in logs |
 
+### The schema evolution rule (TASK-147)
+
+**Adding a field is always safe. Removing or renaming one never is.** Every consumer in this
+project reads JSON into a record or a `JsonNode`, so an unknown field is ignored and a missing
+one arrives as `null` — which means a removal does not fail, it simply makes a value disappear.
+That is the whole asymmetry, and the rule follows from it:
+
+| Change | `schemaVersion` | Safe? |
+|---|---|---|
+| Add an OPTIONAL field | unchanged | Yes. Old consumers ignore it |
+| Add a REQUIRED field | unchanged | Yes **for the envelope**, no for the consumer — see below |
+| Remove or rename a field | increment | No. Deploy consumers first |
+| Change a field's type or units | increment | No. This is the worst case; see below |
+
+**A new field is only additive if every consumer tolerates its absence**, because the two
+deployments are never simultaneous. During a rollout, a new consumer reads old events that
+predate the field and an old consumer reads new ones that carry it. A field the new consumer
+*requires* therefore breaks on replay and on the retention window, not at deployment — which
+is later, quieter and harder to attribute. If a consumer cannot work without it, that is a
+version increment, whatever the field looks like.
+
+**A type or unit change is the dangerous one, because it does not fail.** `"amount": "125.50"`
+becoming `"amount": 125.50` still deserialises in most consumers; so does minor units replacing
+major ones. The event is accepted and the number is wrong. This is why
+`kafka-events.md` fixes amounts as decimal STRINGS and insists currency travels beside them:
+both rules exist so that a silent reinterpretation is impossible.
+
+**Incrementing is a two-deployment dance, not a flag day.** Publish the new version alongside
+the old, let consumers handle both, retire the old once the retention window has passed — 30
+days for `payment-events`, so a consumer reading from the beginning still sees them. Nothing in
+this project has needed it yet; every change so far has been additive, and `PaymentRefunded` in
+TASK-107 was a new event type rather than a new version of an existing one, which is the
+cheaper move whenever the meaning genuinely differs.
+
+**What enforces the envelope itself:** `AbstractOutboxRelay` is the only code in this project
+that calls `kafka.send`, and it wraps every row in `EventEnvelope.of(event)`.
+`EnvelopeCoverageTest` in `common` asserts that no service bypasses it and that every service
+relay still extends it — because a direct send would publish a bare payload with no `eventId`,
+no `eventType` and no `correlationId`, and **nothing would fail**: the producer succeeds and
+the consumer reads nulls.
+
 ## Payloads
 
 ### customer-events
