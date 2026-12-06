@@ -49,6 +49,19 @@ spring:
   #
   # A test that needs a real broker overrides this with @EmbeddedKafka or a
   # container, which is the one place a broker should ever be reachable here.
+  # TASK-114. A deliberately unreachable SMTP host, port 1 - the same choice
+  # the Mongo and Kafka blocks above make, and for the same reason: a test that
+  # accidentally sends must fail instantly rather than reach the MailHog
+  # running in Docker. EmailDeliveryTest overrides the port with GreenMail.
+  mail:
+    host: localhost
+    port: 1
+    properties:
+      mail.smtp.auth: false
+      mail.smtp.connectiontimeout: 500
+      mail.smtp.timeout: 500
+      mail.smtp.writetimeout: 500
+
   kafka:
     bootstrap-servers: localhost:1
     consumer:
@@ -75,6 +88,22 @@ management:
     health:
       show-details: always
 
+  # TASK-114. The mail health indicator is OFF in tests, and ONLY in tests.
+  #
+  # Two reasons. It opens an SMTP connection to the deliberately unreachable
+  # host above on every health read, which is pure latency; and a test that
+  # replaces JavaMailSender with a mock makes Boot's `mailHealthContributor`
+  # fail outright with "'beans' must not be empty" - it composes over
+  # JavaMailSenderImpl beans specifically, so a mock leaves it nothing to
+  # wrap and the whole context dies on a health indicator that names neither
+  # mail nor the mock.
+  #
+  # Production KEEPS it: an unreachable mail server genuinely is a degraded
+  # service, and start-all.sh waits for a 200 UP.
+  health:
+    mail:
+      enabled: false
+
 # TASK-113. The index creator is OFF by default in tests, because the Mongo
 # above is deliberately unreachable and creating an index is a query — it would
 # hang for the driver's thirty-second server-selection timeout and then fail
@@ -85,5 +114,29 @@ management:
 # sourceEventId index that makes consumption idempotent. They assert against
 # the indexes THE APPLICATION creates rather than ones the test made itself.
 ministore:
+  # TASK-114. Fake values so the context starts; this file SHADOWS the main one,
+  # so anything the application reads must appear here too - the trap that cost
+  # three CI round trips in v11.75 and v11.77.
+  #
+  # The worker itself is OFF. It is @Scheduled, so leaving it on would have
+  # every test in the module run a delivery pass against the unreachable SMTP
+  # and customer-service above, on a timer, for as long as the context lives.
+  # EmailDeliveryTest turns it back on and drives it by hand.
   notification:
     create-indexes: false
+    email:
+      enabled: false
+      from: no-reply@ministore.test
+      interval: 3600000
+      max-attempts: 3
+      batch-size: 10
+
+  customer-service:
+    base-url: http://localhost:1
+    timeout: 500ms
+
+  service-token:
+    base-url: http://localhost:1
+    client-id: notification-service
+    client-secret: test-secret
+    renew-before: 60s

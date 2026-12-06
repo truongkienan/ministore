@@ -204,6 +204,25 @@ public class Notification {
         }
     }
 
+    /**
+     * Record where this was actually sent — TASK-114.
+     *
+     * Set at DELIVERY time, not at construction. No event on either topic
+     * carries an email address, and looking one up inside the Kafka consumer
+     * would couple consumption to customer-service being reachable — which is
+     * exactly what "never blocking the consumer" rules out. So an EMAIL
+     * notification is written with a null recipient and the worker fills it in
+     * when it resolves the address.
+     *
+     * Write-once: a retry that re-resolves must not quietly change where a
+     * message was sent, and an audit of "who was emailed" has to be answerable.
+     */
+    public void assignRecipient(Recipient to) {
+        if (this.recipient == null) {
+            this.recipient = to;
+        }
+    }
+
     /** Delivery succeeded. TASK-114's to call; recorded here beside `attempts`. */
     public void markSent(Instant when) {
         this.status = NotificationStatus.SENT;

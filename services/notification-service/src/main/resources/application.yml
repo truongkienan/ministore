@@ -76,6 +76,26 @@ spring:
   # payment-events and writes nothing back to Kafka; TASK-114's email channel
   # is a side effect, not an event. A producer block would configure something
   # that does not exist.
+  # TASK-114. The email channel. MailHog locally, which accepts anything and
+  # delivers nowhere - the inbox is at http://localhost:8025.
+  #
+  # NO AUTHENTICATION AND NO TLS, because MailHog wants neither and offering
+  # them would mean carrying credentials this service does not need. A real
+  # provider changes these four values and adds `properties`; nothing in the
+  # code chooses, which is the same shape as PayPal's sandbox/live switch.
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    properties:
+      mail.smtp.auth: false
+      mail.smtp.starttls.enable: false
+      # Without this a dead SMTP host hangs the delivery worker's thread
+      # indefinitely - the same defect TASK-108 found in payment-service's
+      # PayPal client, where RestClient had no read timeout at all.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -106,3 +126,37 @@ management:
   endpoint:
     health:
       show-details: always
+
+ministore:
+  # TASK-114. The email channel.
+  #
+  # `from` has NO DEFAULT on purpose: every other value here is a safe local
+  # guess, but a wrong sender address is the one thing that looks fine in
+  # development and gets mail rejected or spam-filtered in production. A
+  # missing one is a startup failure naming the property.
+  notification:
+    email:
+      from: ${MAIL_FROM}
+      # A minute. The queue is drained by a scheduled pass rather than at
+      # consume time, so this is the worst-case delay on an email - which is
+      # the cost of never blocking the Kafka consumer.
+      interval: ${MAIL_INTERVAL_MS:60000}
+      # Give up after this many attempts. Without a ceiling a permanently bad
+      # address is retried every pass forever and buries the real failures.
+      max-attempts: ${MAIL_MAX_ATTEMPTS:5}
+      batch-size: ${MAIL_BATCH_SIZE:50}
+
+  # Where to resolve a customer's email address. The lookup happens at DELIVERY
+  # time, never in the consumer - see CustomerEmailClient.
+  customer-service:
+    base-url: ${CUSTOMER_URI:http://localhost:8096}
+    timeout: ${CUSTOMER_TIMEOUT:5s}
+
+  # A service token, because a scheduled worker has no user in the loop (Q-003).
+  # Needs the `customer:read` scope, which has existed on ORDER_MANAGER since
+  # Phase 4 and gained its first endpoint in TASK-205.
+  service-token:
+    base-url: ${INTERNAL_IDENTITY_URI:http://localhost:8092}
+    client-id: ${NOTIFICATION_SERVICE_CLIENT_ID:notification-service}
+    client-secret: ${NOTIFICATION_SERVICE_CLIENT_SECRET}
+    renew-before: ${SERVICE_TOKEN_RENEW_BEFORE:60s}
