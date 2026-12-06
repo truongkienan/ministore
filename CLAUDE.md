@@ -317,6 +317,17 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-147 IS DONE; THE ENVELOPE WAS ALREADY UNIVERSAL AND NOTHING ENFORCED IT (v11.93).**
+  `AbstractOutboxRelay` is the only `kafka.send` in the project and wraps every row in
+  `EventEnvelope.of(event)`. **A direct `kafkaTemplate.send` would publish a bare payload and
+  nothing would fail** — no eventId, no eventType, no correlationId; the producer succeeds and
+  the consumer reads nulls. `EnvelopeCoverageTest` guards both that and the relays still
+  extending it, since a detached relay publishes NOTHING, which looks like having no events.
+- **THE EVOLUTION RULE RESTS ON ONE ASYMMETRY (v11.93).** An unknown field is ignored; a
+  missing one arrives as **null**. So adding is safe and removing does not fail — it makes a
+  value disappear. **A new REQUIRED field is not additive** (the break shows up on replay, not
+  at rollout), and **a type or unit change is worst** because `"125.50"` → `125.50` still
+  deserialises and the number is just wrong. Hence decimal strings and currency beside amounts.
 - **PHASE 12 IS COMPLETE (v11.92).** TASK-132 closed the second hole Q-007 left in it;
   TASK-129 closed the first. The phase v11.41 said would "close with two holes in it" is whole.
 - **A BADGE BELONGS ON THE SERVICE, NOT IN THE NAV (v11.92).** It renders on every page while
@@ -1272,7 +1283,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.92. Read the recent entries before starting a task — several record
+- Change Log is at v11.93. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
