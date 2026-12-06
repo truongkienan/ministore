@@ -52,6 +52,21 @@ public class SecurityConfig {
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/actuator/**").permitAll()
+                /*
+                 * TASK-106. THE ONE UNAUTHENTICATED ENDPOINT, and it is
+                 * unauthenticated because PayPal cannot hold a customer token
+                 * — not because it is unimportant. `PayPalWebhookVerifier` is
+                 * the whole door: it checks the signature with PayPal itself
+                 * and FAILS CLOSED on every path that cannot reach a definite
+                 * SUCCESS, including an unset PAYPAL_WEBHOOK_ID, which is the
+                 * state in development today.
+                 *
+                 * Matched EXACTLY rather than with a wildcard. `/paypal/**`
+                 * would open anything later added under that prefix, and the
+                 * next thing added under a payments path should start closed
+                 * like everything else here.
+                 */
+                .requestMatchers("/api/v1/payments/paypal/webhook").permitAll()
                 .anyRequest().authenticated())
             /*
              * THE CHALLENGE NAMES NO INTERNAL URL — see BearerChallenge in
