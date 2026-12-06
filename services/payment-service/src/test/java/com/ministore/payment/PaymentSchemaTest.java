@@ -32,7 +32,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PaymentSchemaTest extends AbstractIntegrationTest {
 
     /**
-     * Flyway ran and produced every table database-design.md lists.
+     * Flyway ran and produced every table this service owns.
+     *
+     * FIVE since TASK-106, not the four database-design.md lists.
+     * `paypal_webhook_events` is new and the assertion is EXACT, so adding it
+     * failed this test — correctly. A migration that creates a table nobody
+     * listed is exactly what an exact assertion is for, and the alternative
+     * (`contains`, so extra tables pass silently) would let a stray CREATE
+     * through forever.
      *
      * containsExactlyInAnyOrder, not containsExactly, and the first version got
      * that wrong. `order by table_name` sorts by the DATABASE's collation, and
@@ -45,7 +52,7 @@ class PaymentSchemaTest extends AbstractIntegrationTest {
      * matters here; the order is not.
      */
     @Test
-    void theMigrationCreatesAllFourTables() {
+    void theMigrationCreatesEveryTableThisServiceOwns() {
         List<String> tables = jdbc.queryForList(
             """
             select table_name from information_schema.tables
@@ -53,7 +60,9 @@ class PaymentSchemaTest extends AbstractIntegrationTest {
             """, String.class);
 
         assertThat(tables).containsExactlyInAnyOrder(
-            "outbox_events", "payment_methods", "payments", "payment_transactions");
+            "outbox_events", "payment_methods", "payments", "payment_transactions",
+            // TASK-106. Deduplicates PayPal's at-least-once webhook delivery.
+            "paypal_webhook_events");
     }
 
     /**

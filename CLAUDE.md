@@ -253,6 +253,26 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-106 IS DONE AND THE WEBHOOK IS INERT UNTIL REGISTERED (v11.80).** `PAYPAL_WEBHOOK_ID`
+  is blank, so `PayPalWebhookVerifier` refuses **every** webhook — the correct state for an
+  endpoint that moves money and cannot prove who is calling. Registering a listener needs a
+  publicly reachable URL, which does not exist until **TASK-178** deploys; that is a deployment
+  step, not unfinished code. It is the service's **only unauthenticated path**, matched exactly
+  so nothing added later under `/paypal/` inherits the exception.
+- **`save()` ON AN ASSIGNED ID IS AN UPDATE, NOT AN INSERT (v11.80).** Spring Data cannot tell
+  new from existing when the id is assigned, so it SELECTs and `merge()`s — no violation, no
+  exception, and a deduplication guard that silently does nothing. **Forcing a real insert is
+  worse**: the duplicate-key violation marks the transaction rollback-only, so catching it still
+  500s at commit, and **PayPal retries a 500** forever. Use **`ON CONFLICT DO NOTHING` returning
+  a row count**.
+- **A REFUSAL TEST POINTED AT AN UNREACHABLE HOST PROVES NOTHING (v11.80).** Two verifier guards
+  were deleted and both probes went UNCAUGHT: without the guard the code fell through to a
+  network call that failed, and a failed call also returns false. **The stub must return
+  SUCCESS**, so a broken guard returns true — plus a request counter, because the real claim is
+  that these refusals happen without PayPal being asked at all.
+- **PAYPAL SIGNS THE EXACT JSON TEXT (v11.80).** Take `@RequestBody String`, never a parsed
+  `Map`: re-serialising gives a document equal in meaning and different in bytes, and then
+  nothing verifies with nothing to say why.
 - **TASK-105 IS DONE (v11.79, PR #184) AND PHASE 10's FRONTIER IS TASK-106.** PayPal order
   creation and capture work end to end against the real sandbox, approval in a browser
   included. payment-service gained its **first HTTP surface** — it had been purely
@@ -1057,7 +1077,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.79. Read the recent entries before starting a task — several record
+- Change Log is at v11.80. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

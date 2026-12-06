@@ -1,6 +1,7 @@
 package com.ministore.payment.config;
 
 import com.ministore.payment.client.PayPalOrdersClient;
+import com.ministore.payment.client.PayPalWebhookVerifier;
 import com.ministore.payment.client.PayPalTokenClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -69,5 +70,18 @@ public class PayPalConfig {
     public PayPalOrdersClient payPalOrdersClient(PayPalTokenClient tokens,
                                                 PayPalProperties paypal) {
         return new PayPalOrdersClient(RestClient.builder(), tokens, paypal);
+    }
+
+    /**
+     * The webhook signature verifier — TASK-106.
+     *
+     * Static builder again, same reason. Its own `RestClient` rather than the
+     * orders one because they talk to different APIs; sharing would only
+     * couple them.
+     */
+    @Bean
+    public PayPalWebhookVerifier payPalWebhookVerifier(PayPalTokenClient tokens,
+                                                       PayPalProperties paypal) {
+        return new PayPalWebhookVerifier(RestClient.builder(), tokens, paypal);
     }
 }
