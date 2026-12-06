@@ -83,7 +83,7 @@ class PayPalCaptureShapeTest {
 
     private static PayPalOrdersClient clientReturning(String json) {
         PayPalProperties paypal = new PayPalProperties(
-            "stub-id", "stub-secret", SANDBOX, "", Set.of("USD", "EUR"));
+            "stub-id", "stub-secret", SANDBOX, "", Set.of("USD", "EUR"), java.time.Duration.ofSeconds(10));
 
         /* The token call and the capture call both go through this. */
         RestClient.Builder builder = RestClient.builder()

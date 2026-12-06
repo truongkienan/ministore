@@ -71,6 +71,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *                  as above. Defaults to the measured set rather than to empty:
  *                  an empty default would make every currency unsettleable and
  *                  block all payments on a fresh clone.
+ * @param timeout   how long to wait for PayPal before giving up — TASK-108.
+ *                  **There was no timeout at all before that task**, so a
+ *                  PayPal connection that hung held a request thread forever,
+ *                  and enough of them would exhaust the pool and take the whole
+ *                  service down over one slow upstream. Ten seconds by default:
+ *                  long enough that a merely slow capture completes, short
+ *                  enough that a shopper is told something before giving up.
  */
 @ConfigurationProperties(prefix = "ministore.paypal")
 public record PayPalProperties(
@@ -78,8 +85,23 @@ public record PayPalProperties(
     String clientSecret,
     String baseUrl,
     String webhookId,
-    java.util.Set<String> supportedCurrencies
+    java.util.Set<String> supportedCurrencies,
+    java.time.Duration timeout
 ) {
+
+    /**
+     * The timeout to actually use, never null and never zero.
+     *
+     * A zero or absent `Duration` means "wait forever" to
+     * `JdkClientHttpRequestFactory`, which is the exact failure this property
+     * exists to prevent — so an unset value falls back to the default rather
+     * than disabling the protection.
+     */
+    public java.time.Duration effectiveTimeout() {
+        return timeout == null || timeout.isZero() || timeout.isNegative()
+            ? java.time.Duration.ofSeconds(10)
+            : timeout;
+    }
 
     /**
      * Whether webhook signature verification can run at all.

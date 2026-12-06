@@ -126,6 +126,37 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   settles it — in which case the override is one environment variable and this table is what
   tells you to re-measure rather than trust it.
 
+- **PayPal calls time out at 10 seconds and are never retried automatically** (TASK-108).
+  `ministore.paypal.timeout`, applied to all three PayPal clients through one request factory.
+
+  **There was no timeout at all before this task.** `RestClient.builder()` with no request
+  factory has no read timeout, so a PayPal connection that accepts and then says nothing holds
+  the calling thread indefinitely. Tomcat's pool is finite, so enough hung checkouts take down
+  every endpoint in payment-service — and the symptom is a dead service with nothing in the
+  logs, because from its point of view nothing has failed yet.
+
+  **No automatic retry, and that is the decision rather than an omission.** The three calls
+  divide cleanly:
+
+  | call | safe to retry? | why |
+  |---|---|---|
+  | token | yes | pure read, and the cache means it happens rarely |
+  | create order | yes | `PayPal-Request-Id` makes PayPal return the first order |
+  | **capture** | **yes, but** | `PayPal-Request-Id` dedupes it, so money cannot move twice |
+
+  All three are technically safe, and a retry loop is still not added. A timeout on a capture
+  means the outcome is *unknown*, not failed: PayPal may have taken the money and lost the
+  response. Retrying inside the request makes the shopper wait twice as long to be told
+  something that is still uncertain, and the thing that actually resolves it already exists —
+  **TASK-106's webhook**, which arrives regardless of what happened to our HTTP response. So a
+  timed-out capture surfaces as a 503, the payment stays AUTHORIZED, and the webhook settles it.
+
+  Accepted cost: a shopper whose capture times out sees an error for a payment that may have
+  succeeded, and learns the truth when the order updates. Reversal trigger: webhook delivery
+  proving unreliable in practice, or a measured rate of timeouts high enough that one in-request
+  retry would visibly help — at which point the retry goes on `create` first, where the outcome
+  is not money.
+
 - **Monorepo: one repository holds every service, both Angular apps, and the documentation**
   (TASK-019). Fourteen repositories would mean fourteen clones and a coordinated pair of pull
   requests for every cross-service change — and in early development nearly every change is

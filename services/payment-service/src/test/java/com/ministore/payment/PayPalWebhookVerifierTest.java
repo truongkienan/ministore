@@ -64,7 +64,7 @@ class PayPalWebhookVerifierTest {
 
     private PayPalWebhookVerifier verifier(String webhookId) {
         PayPalProperties paypal = new PayPalProperties(
-            "id", "secret", "https://api-m.sandbox.paypal.com", webhookId, Set.of("USD"));
+            "id", "secret", "https://api-m.sandbox.paypal.com", webhookId, Set.of("USD"), java.time.Duration.ofSeconds(10));
 
         RestClient.Builder builder = RestClient.builder()
             .requestFactory((uri, method) -> new ApprovingStub(uri, method, verifyCalls));
@@ -180,7 +180,7 @@ class PayPalWebhookVerifierTest {
     @Test
     void anUnreachablePayPalIsARefusalRatherThanAnException() {
         PayPalProperties paypal = new PayPalProperties(
-            "id", "secret", "https://paypal.invalid", "WH-ID", Set.of("USD"));
+            "id", "secret", "https://paypal.invalid", "WH-ID", Set.of("USD"), java.time.Duration.ofSeconds(10));
 
         PayPalWebhookVerifier unreachable = new PayPalWebhookVerifier(
             RestClient.builder(),
