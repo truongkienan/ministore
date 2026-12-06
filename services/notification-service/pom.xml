@@ -89,6 +89,18 @@
       Test scope is NOT transitive in Maven, so common's own test starter does
       not reach here and each service declares its own.
     -->
+    <!--
+      TASK-113, the first consumer in this service. `common` declares
+      spring-kafka <optional>, so a service that wants it says so — which is
+      why notification-service had no Kafka on its classpath until now
+      (v11.42). CONSUMER ONLY: this service reads order-events and
+      payment-events and publishes nothing.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

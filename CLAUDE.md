@@ -284,6 +284,22 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-113 IS DONE, AND THE APPLICATION NEVER CREATED THE INDEX ITS GUARANTEE DEPENDS ON
+  (v11.85).** The unique `sourceEventId` index lived only in the Mongo init script — which runs
+  **only on an empty data directory** — and in a test's own setup. A deployment onto fresh
+  storage would have written a duplicate notification per Kafka redelivery, silently.
+  `MongoIndexConfig` creates it at startup now. **A test that builds its own index asserts the
+  schema, not that anything ever applies it.**
+- **CREATING A MONGO INDEX IS A QUERY, AND notification-service's TEST MONGO IS UNREACHABLE ON
+  PURPOSE (v11.85).** The driver connects lazily, which is what lets `NotificationSkeletonTest`
+  run with no container — index creation broke that and hung for the thirty-second
+  server-selection timeout. It is `@ConditionalOnProperty(matchIfMissing = true)`, off only in
+  the test yml.
+- **THE EVENT IS THE IDEMPOTENCY KEY HERE; THE ORDER IS payment-service's (v11.85).** One order
+  yields OrderCreated, OrderConfirmed, OrderShipped and OrderDelivered — keying on `orderId`
+  would collapse them and the customer would never hear it shipped. **This service deduplicates
+  DELIVERIES; payment-service deduplicates BUSINESS FACTS** (TASK-097: the same order can arrive
+  under a different eventId).
 - **PHASE 10 IS COMPLETE (v11.84).** TASK-101–109 all done: Cash on Delivery, PayPal order
   creation and capture, the verified webhook, the three outbox events, idempotency and
   timeouts, and the phase suite. **101 payment-service tests.** The manual sandbox checklist
@@ -1154,7 +1170,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.84. Read the recent entries before starting a task — several record
+- Change Log is at v11.85. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
