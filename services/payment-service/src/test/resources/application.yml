@@ -86,6 +86,9 @@ ministore:
     base-url: https://api-m.sandbox.paypal.com
     webhook-id: ""
     supported-currencies: USD,EUR
+    # TASK-108. No timeout at all before this: a hung PayPal
+    # connection held a request thread forever.
+    timeout: 10s
 
 logging:
   level:

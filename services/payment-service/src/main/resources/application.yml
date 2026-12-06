@@ -91,6 +91,9 @@ ministore:
     webhook-id: ${PAYPAL_WEBHOOK_ID:}
     # Measured against this account, not read off PayPal's docs. See PayPalProperties.
     supported-currencies: ${PAYPAL_SUPPORTED_CURRENCIES:USD,EUR}
+    # TASK-108. No timeout at all before this: a hung PayPal
+    # connection held a request thread forever.
+    timeout: ${PAYPAL_TIMEOUT:10s}
 
 management:
   endpoints:

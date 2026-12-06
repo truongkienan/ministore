@@ -55,7 +55,7 @@ class PayPalTokenClientTest {
         String baseUrl = System.getenv("PAYPAL_BASE_URL");
         return new PayPalProperties(clientId, clientSecret,
             baseUrl == null || baseUrl.isBlank() ? SANDBOX : baseUrl, "",
-            java.util.Set.of("USD", "EUR"));
+            java.util.Set.of("USD", "EUR"), java.time.Duration.ofSeconds(10));
     }
 
     private static PayPalProperties requireCredentials() {
@@ -184,7 +184,7 @@ class PayPalTokenClientTest {
 
             return new PayPalTokenClient(builder,
                 new PayPalProperties("stub-id", "stub-secret", SANDBOX, "",
-                    java.util.Set.of("USD", "EUR")));
+                    java.util.Set.of("USD", "EUR"), java.time.Duration.ofSeconds(10)));
         }
     }
 
@@ -256,7 +256,7 @@ class PayPalTokenClientTest {
     void badCredentialsRaiseAnUpstreamFailureWithNothingLeaked() {
         PayPalProperties wrong = new PayPalProperties(
             "not-a-real-client-id", "not-a-real-secret", SANDBOX, "",
-            java.util.Set.of("USD", "EUR"));
+            java.util.Set.of("USD", "EUR"), java.time.Duration.ofSeconds(10));
 
         PayPalTokenClient client = new PayPalTokenClient(RestClient.builder(), wrong);
 

@@ -253,6 +253,21 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-108 IS DONE; ONLY TASK-109 REMAINS IN PHASE 10 (v11.82).** And payment-service had
+  **no HTTP timeout at all** until it: `RestClient.builder()` with no request factory has no
+  read timeout, so a hung PayPal connection holds a request thread forever and enough of them
+  exhaust Tomcat's pool — taking down every endpoint, with nothing in the logs because nothing
+  has failed yet. Ten seconds now, configurable, on all three clients.
+- **AN "ALREADY DONE" GUARD IS A RACE UNTIL IT HOLDS A LOCK (v11.82).** The already-CAPTURED
+  check is correct sequentially; two concurrent requests both read AUTHORIZED, both pass it and
+  both charge. `SELECT ... FOR UPDATE` fixes it and **only a concurrent test can see it** —
+  removing the lock leaves two ledger rows. **PayPal's `PayPal-Request-Id` is the backstop, not
+  the mechanism**: it stops the double charge and this service would still write two
+  transactions and queue two events. Correctness at our own boundary is not the provider's job.
+- **A TIMED-OUT CAPTURE HAS AN UNKNOWN OUTCOME, NOT A FAILED ONE (v11.82).** That is why there
+  is **no automatic retry** even though all three PayPal calls are technically safe to retry:
+  the webhook resolves it regardless of what happened to our HTTP response. Recorded in
+  `architecture.md` with the accepted cost and a reversal trigger.
 - **TASK-107 IS DONE; TASK-108 AND TASK-109 REMAIN IN PHASE 10 (v11.81).** `PaymentEventPublisher` is the
   single writer for `PaymentSucceeded`, `PaymentFailed` and the new `PaymentRefunded`, all
   through the outbox so the payment row and the event row commit together. **A PENDING capture
@@ -1096,7 +1111,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.81. Read the recent entries before starting a task — several record
+- Change Log is at v11.82. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

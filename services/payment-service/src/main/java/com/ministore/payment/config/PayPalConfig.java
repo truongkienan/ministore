@@ -5,6 +5,7 @@ import com.ministore.payment.client.PayPalWebhookVerifier;
 import com.ministore.payment.client.PayPalTokenClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -55,7 +56,7 @@ public class PayPalConfig {
      */
     @Bean
     public PayPalTokenClient payPalTokenClient(PayPalProperties paypal) {
-        return new PayPalTokenClient(RestClient.builder(), paypal);
+        return new PayPalTokenClient(timed(paypal), paypal);
     }
 
     /**
@@ -69,7 +70,7 @@ public class PayPalConfig {
     @Bean
     public PayPalOrdersClient payPalOrdersClient(PayPalTokenClient tokens,
                                                 PayPalProperties paypal) {
-        return new PayPalOrdersClient(RestClient.builder(), tokens, paypal);
+        return new PayPalOrdersClient(timed(paypal), tokens, paypal);
     }
 
     /**
@@ -82,6 +83,30 @@ public class PayPalConfig {
     @Bean
     public PayPalWebhookVerifier payPalWebhookVerifier(PayPalTokenClient tokens,
                                                        PayPalProperties paypal) {
-        return new PayPalWebhookVerifier(RestClient.builder(), tokens, paypal);
+        return new PayPalWebhookVerifier(timed(paypal), tokens, paypal);
+    }
+
+    /**
+     * A builder that will not wait forever — TASK-108.
+     *
+     * -----------------------------------------------------------------------
+     * THERE WAS NO TIMEOUT AT ALL UNTIL THIS TASK, AND THAT IS A SERVICE-WIDE
+     * OUTAGE WAITING TO HAPPEN.
+     * -----------------------------------------------------------------------
+     * `RestClient.builder()` with no request factory uses the JDK default,
+     * which has no read timeout: a PayPal connection that accepts and then
+     * says nothing holds the calling thread indefinitely. Tomcat's pool is
+     * finite, so enough hung checkouts take down every endpoint in the
+     * service, not just payments — and the symptom is a dead service with
+     * nothing in the logs, because nothing has failed yet.
+     *
+     * A fresh factory per client rather than a shared one: they are cheap, and
+     * sharing would mean a future per-client timeout silently applies to all
+     * three.
+     */
+    private static RestClient.Builder timed(PayPalProperties paypal) {
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory();
+        requestFactory.setReadTimeout(paypal.effectiveTimeout());
+        return RestClient.builder().requestFactory(requestFactory);
     }
 }

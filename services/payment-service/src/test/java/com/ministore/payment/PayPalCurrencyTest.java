@@ -36,7 +36,7 @@ class PayPalCurrencyTest {
 
     private static PayPalProperties withCurrencies(Set<String> currencies) {
         return new PayPalProperties("id", "secret",
-            "https://api-m.sandbox.paypal.com", "", currencies);
+            "https://api-m.sandbox.paypal.com", "", currencies, java.time.Duration.ofSeconds(10));
     }
 
     /** The measured set, as the configuration defaults it. */

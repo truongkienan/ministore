@@ -47,6 +47,25 @@ import java.util.UUID;
  * "the authoritative confirmation rather than the browser redirect".
  *
  * ---------------------------------------------------------------------------
+ * A REPEATED CAPTURE NEVER CHARGES TWICE (TASK-108).
+ * ---------------------------------------------------------------------------
+ * Three mechanisms, in the order they bite:
+ *
+ * 1. **`SELECT ... FOR UPDATE`** on the payment, so two concurrent captures
+ *    serialise rather than both passing the status guard.
+ * 2. **The already-CAPTURED guard**, which returns the original result instead
+ *    of an error — a client retrying a request that actually succeeded must
+ *    not be told the payment failed.
+ * 3. **`PayPal-Request-Id`** on the outgoing call, so even if both somehow
+ *    reached PayPal, PayPal itself returns the first capture rather than
+ *    taking the money again.
+ *
+ * The third alone would stop the double charge and still be wrong: this
+ * service would write two transaction rows and queue two `PaymentSucceeded`
+ * events, and order-service would act on both. Correctness at our own boundary
+ * is not the provider's job.
+ *
+ * ---------------------------------------------------------------------------
  * ONE OF THE THREE OUTCOMES PUBLISHES, AND ONLY ONE (TASK-107).
  * ---------------------------------------------------------------------------
  * A settled capture queues `PaymentSucceeded` through the outbox, in the same
@@ -137,11 +156,18 @@ public class PayPalPaymentService {
      */
     @Transactional
     public boolean capture(UUID orderId) {
-        Payment payment = payments.findByOrderId(orderId)
+        /*
+         * TASK-108. LOCKED, not a plain read. The already-CAPTURED guard below
+         * is what makes a retry return the original result, and without
+         * SELECT ... FOR UPDATE it is only a guard sequentially: two concurrent
+         * requests both read AUTHORIZED, both pass it, and both call PayPal.
+         * See PaymentRepository.findByOrderIdForUpdate.
+         */
+        Payment payment = payments.findByOrderIdForUpdate(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("Payment for order", orderId));
 
         if (payment.getStatus() == PaymentStatus.CAPTURED) {
-            // Not an error: a retried request should return the original result.
+            // Not an error: a retried request must return the original result.
             log.info("Payment {} is already captured; returning the original result",
                 payment.getId());
             return true;

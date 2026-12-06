@@ -52,7 +52,7 @@ class PayPalOrdersClientTest {
                 + "sandbox calls are skipped. Run `set -a && source infra/.env && set +a` to "
                 + "exercise them. CI has no credentials by design.");
 
-        PayPalProperties paypal = new PayPalProperties(id, secret, SANDBOX, "", currencies);
+        PayPalProperties paypal = new PayPalProperties(id, secret, SANDBOX, "", currencies, java.time.Duration.ofSeconds(10));
         return new PayPalOrdersClient(RestClient.builder(),
             new PayPalTokenClient(RestClient.builder(), paypal), paypal);
     }
@@ -120,7 +120,7 @@ class PayPalOrdersClientTest {
     @Test
     void anUnsettleableCurrencyIsRefusedBeforeTheCall() {
         PayPalProperties paypal = new PayPalProperties(
-            "unused-id", "unused-secret", "https://paypal.invalid", "", Set.of("USD"));
+            "unused-id", "unused-secret", "https://paypal.invalid", "", Set.of("USD"), java.time.Duration.ofSeconds(10));
 
         /*
          * A deliberately unroutable base URL: if this ever DID call out, the
