@@ -203,18 +203,27 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     unblocked work sitting in the backlog the whole time. That is not a stop any rule forbade,
     which is exactly why it survived four restatements of the rule.
 
-    So: once a pull request is open and the CI monitor is armed, **start the next piece of
-    work immediately.** Branch it from `main`, not from the pending branch — rule 11's
-    sixteen-commits-behind warning is about precisely that — and pick something that does not
-    depend on what is in flight. Two or three pull requests open at once is fine when they
-    touch different files; GitHub merges them independently.
+    So: once a pull request is open and the CI monitor is armed, **do not simply wait.** Use
+    the time. But HOW to use it was got wrong on the first attempt, and the correction matters
+    more than the original claim:
 
-    When a task genuinely depends on the pending one, there is still **TASK-208** (the reopened
-    cache flake), **TASK-212** (four controllers with no HTTP test), and **TASK-213** (the test
-    yml guard). Those exist partly so this wait is never dead time.
+    **PARALLEL PULL REQUESTS DO NOT WORK HERE, AND THE FIRST DRAFT OF THIS CLAUSE SAID THEY
+    DID.** It read "two or three pull requests open at once is fine when they touch different
+    files". That is true in general and false in this repository, because **every task touches
+    `task_list.md` and `CLAUDE.md`** — the Change Log is append-only, so two branches both
+    append a row and both bump the version. This clause was itself written on a branch cut
+    from `main` while TASK-108 was in flight, and it conflicted on exactly that, within
+    minutes. `ChangeLogVersionTest` caught the version half; git caught the rest.
 
-    If nothing at all is independent, say so in one line and wait — but check first, because
-    four times out of five something is.
+    What actually works is **preparation without a second branch**: read the next task and the
+    code it touches, probe anything that needs measuring, work out the design. That is real
+    time saved and it commits nothing. Then merge the pending pull request, sync `main`, and
+    write the next change on a branch cut from a `main` that already has the last one.
+
+    The pull request may only be merged on a green check it was actually read — rule 11 is
+    unchanged and outranks this.
+
+    If there is genuinely nothing to prepare, say so in one line and wait.
 
 ## Project files
 
