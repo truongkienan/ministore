@@ -152,6 +152,15 @@ ministore:
     base-url: ${CUSTOMER_URI:http://localhost:8096}
     timeout: ${CUSTOMER_TIMEOUT:5s}
 
+  # TASK-115. The storefront issuer, for a shopper reading their own
+  # notifications. ONE account domain: nothing on the dashboard reads a
+  # customer's notifications, and adding an internal chain would be deciding
+  # that staff can, which no task has asked for.
+  customer-token:
+    issuer: ${CUSTOMER_AUTH_ISSUER}
+    audience: ${CUSTOMER_AUTH_AUDIENCE}
+    public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
+
   # A service token, because a scheduled worker has no user in the loop (Q-003).
   # Needs the `customer:read` scope, which has existed on ORDER_MANAGER since
   # Phase 4 and gained its first endpoint in TASK-205.

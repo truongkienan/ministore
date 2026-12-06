@@ -317,6 +317,19 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-115 IS DONE, AND TASK-110's SKELETON PREDICTED ITS OWN FAILURE (v11.89).** That test
+  asserted 403 and its comment named this moment: wiring a resource server flips every refusal
+  to 401, "so this test failing is the signal that the mechanism arrived". It did. **A test
+  that forecasts its own obsolescence and says what to do about it beats one that just passes.**
+- **`/me/` IS STRONGER THAN AN OWNERSHIP CHECK (v11.89).** Every notification endpoint reads
+  the customer from the token subject, so there is no id to substitute — unlike
+  payment-service, whose paths carry an `{orderId}`. The one endpoint taking an id scopes by
+  customer and returns the same `marked: 0` for foreign, unknown and already-read, so nothing
+  confirms which ids exist.
+- **THE NOTIFICATION LIST MUST BE CHANNEL-SCOPED (v11.89).** Since TASK-114 one event produces
+  two documents, and the EMAIL one is a **delivery record, not a message** — unfiltered, every
+  notification appears twice with the duplicate carrying a PENDING or FAILED status meaningless
+  to a shopper.
 - **TASK-114 IS DONE, AND IT WIDENED TASK-113's UNIQUE INDEX (v11.88).** One event now
   produces TWO documents — in-app and email — so `{sourceEventId}` rejected the second as a
   duplicate. It is `(sourceEventId, channel)` now. **Creating the compound index does NOT
@@ -1222,7 +1235,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.88. Read the recent entries before starting a task — several record
+- Change Log is at v11.89. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

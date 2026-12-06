@@ -32,6 +32,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * The email channel — TASK-114.
@@ -67,6 +69,17 @@ import static org.mockito.Mockito.when;
 })
 @DisplayName("the email channel")
 class EmailDeliveryTest {
+    /**
+     * TASK-115 wired a resource server, so `customerJwtDecoder` must build
+     * before this context starts - even for a class that makes no HTTP
+     * request. Without the key every test in the module fails at bean
+     * creation, naming neither the yaml nor the property (v11.77).
+     */
+    @DynamicPropertySource
+    static void customerToken(DynamicPropertyRegistry registry) {
+        CustomerTokenFixture.register(registry);
+    }
+
 
     @ServiceConnection
     static final MongoDBContainer MONGO = new MongoDBContainer("mongo:8");
