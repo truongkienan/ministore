@@ -284,6 +284,18 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **PHASE 10 IS COMPLETE (v11.84).** TASK-101–109 all done: Cash on Delivery, PayPal order
+  creation and capture, the verified webhook, the three outbox events, idempotency and
+  timeouts, and the phase suite. **101 payment-service tests.** The manual sandbox checklist
+  lives at `infra/paypal/sandbox-e2e.sh` with its procedure in `docs/testing.md`, signed off
+  with a real order and capture id — **except the eCheck variant, which is explicitly not
+  signed off** and says so.
+- **A HAPPY PATH NEVER REACHES A REFUSAL, SO INCIDENTAL COVERAGE MISSES THE RULES (v11.84).**
+  Six `Payment` transitions had no test of their own until TASK-109 — exercised only by
+  integration tests that drove them down the success path. The behaviour that matters is all
+  in the refusals: `fail()` not overwriting CAPTURED, `refund()` capping at `capturedAmount`,
+  `awaitSettlement()` landing on AUTHORIZED. **Audit what is actually asserted, not what is
+  executed.**
 - **TASK-108 IS DONE; ONLY TASK-109 REMAINS IN PHASE 10 (v11.82).** And payment-service had
   **no HTTP timeout at all** until it: `RestClient.builder()` with no request factory has no
   read timeout, so a hung PayPal connection holds a request thread forever and enough of them
@@ -1142,7 +1154,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.83. Read the recent entries before starting a task — several record
+- Change Log is at v11.84. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
