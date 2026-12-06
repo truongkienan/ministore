@@ -317,6 +317,17 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **PHASE 12 IS COMPLETE (v11.92).** TASK-132 closed the second hole Q-007 left in it;
+  TASK-129 closed the first. The phase v11.41 said would "close with two holes in it" is whole.
+- **A BADGE BELONGS ON THE SERVICE, NOT IN THE NAV (v11.92).** It renders on every page while
+  what changes it happens elsewhere, so component state goes stale everywhere but the page
+  that updated it — v11.36's cart-badge defect. **Marking re-reads the count** rather than
+  decrementing, because `marked: 0` covers already-read, foreign AND unknown alike.
+- **`icon-bell` DOES NOT EXIST AND FAILS SILENTLY (v11.92).** v11.41 subset the icon fonts to
+  19 glyphs. An undeclared icon class renders a blank box with no error — v11.28's `@font-face`
+  failure mode. Check `icon-css.spec.ts`'s declared set before using a glyph.
+- **THE CLIENT BUILD IS 498.71 kB AGAINST A 500 kB WARNING (v11.92).** 1.29 kB left. The next
+  feature breaches it, and the icon-subsetting lever is already spent (v11.41).
 - **TASK-129 IS DONE; THE CLIENT CAN PAY WITH PAYPAL (v11.91).** TASK-128 predicted the shape
   exactly — it rendered the control disabled so this task would be "deleting an attribute
   rather than building a control", and the checkout change is one constant flipping.
@@ -1261,7 +1272,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.91. Read the recent entries before starting a task — several record
+- Change Log is at v11.92. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

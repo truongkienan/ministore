@@ -122,6 +122,32 @@
           without this component knowing anything happened, and survives a
           reload because cart-restore.ts loads the cart at startup.
         -->
+        <!--
+          TASK-132. The bell, shown only when there is something unread.
+          `unread` is a signal on NotificationService for the same reason the
+          cart count is one on CartService: the badge is rendered on every
+          page while the things that change it happen elsewhere, so state held
+          here would go stale on every page but the one that updated it.
+
+          HIDDEN AT ZERO rather than showing [0], because an empty badge is
+          noise on a storefront — and a signed-out visitor always reads zero,
+          since the count endpoint 401s and the service treats that as none.
+
+          `icon-envelope`, NOT `icon-bell`. v11.41 subset the icon fonts to
+          their 19 used glyphs and a bell is not among them, so `icon-bell`
+          would render a SILENT BLANK BOX — the same failure v11.28 records
+          for a @font-face pointing at a dropped file. An envelope is declared,
+          and "messages" is what these are. `icon-css.spec.ts` is what would
+          have caught it.
+        -->
+        @if (unreadNotifications() > 0) {
+          <li class="nav-item cta">
+            <a routerLink="/notifications" class="nav-link">
+              <span class="icon-envelope"></span>[{{ unreadNotifications() }}]
+            </a>
+          </li>
+        }
+
         <li class="nav-item cta cta-colored">
           <a routerLink="/cart" class="nav-link">
             <span class="icon-shopping_cart"></span>[{{ cartQuantity() }}]

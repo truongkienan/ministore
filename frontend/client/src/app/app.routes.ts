@@ -164,6 +164,14 @@ export const routes: Routes = [
         title: 'Checkout — Vegefoods',
         data: { title: 'Checkout' },
       },
+      {
+        path: 'notifications',
+        loadComponent: () =>
+          import('./pages/notifications-page').then((m) => m.NotificationsPage),
+        title: 'Notifications — Vegefoods',
+        data: { title: 'Notifications' },
+      },
+
       /*
        * TASK-129. Where PayPal sends the payer back to. The URL is fixed by
        * what `PaymentService` asks PayPal for, and the server validates it
