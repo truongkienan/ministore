@@ -15,19 +15,20 @@ import java.util.UUID;
  * Turning an event into something a customer can read — TASK-113.
  *
  * ---------------------------------------------------------------------------
- * IN_APP ONLY, DELIBERATELY, BECAUSE THERE IS NO EMAIL ADDRESS TO SEND TO.
+* THE RECIPIENT IS NULL FOR BOTH CHANNELS, AND TASK-114 FILLS IT IN LATER.
  * ---------------------------------------------------------------------------
  * `Notification.Recipient` holds an email, and **no event on either topic
  * carries one**: `OrderCreated` and `PaymentSucceeded` name a `customerId` and
- * nothing more. Fetching the address would mean calling customer-service from
- * a Kafka consumer, which couples delivery of a notification to the
- * availability of another service and is a decision belonging to **TASK-114**,
- * the email channel.
+ * nothing more. Fetching the address here would mean calling customer-service
+ * from inside a Kafka consumer, which couples consumption to another service's
+ * availability - exactly what TASK-114's "never blocking the consumer" rules
+ * out.
  *
- * So every notification here is IN_APP, which needs no address — and
- * `Notification`'s constructor marks IN_APP as SENT immediately, because for
- * an in-app message being recorded IS being delivered. TASK-114 adds the EMAIL
- * channel and whatever it decides about looking addresses up.
+ * So both channels are written with a null recipient. IN_APP never needs one,
+ * and `EmailDeliveryWorker` resolves the address when it is actually ready to
+ * send. `Notification`'s constructor marks IN_APP as SENT immediately, because
+ * for an in-app message being recorded IS being delivered; EMAIL starts
+ * PENDING and the worker drains it.
  *
  * ---------------------------------------------------------------------------
  * THE WHOLE PAYLOAD IS KEPT ALONGSIDE THE RENDERED TEXT.
@@ -56,8 +57,8 @@ public class NotificationRenderer {
      * The caller saves it, so the duplicate-key catch stays next to the
      * listener's idempotency comment rather than being buried here.
      */
-    public Notification render(NotificationType type, UUID eventId, UUID customerId,
-                               JsonNode payload) {
+    public Notification render(NotificationType type, NotificationChannel channel,
+                               UUID eventId, UUID customerId, JsonNode payload) {
 
         String orderNumber = string(payload, "orderNumber");
         String subject = subjectFor(type, orderNumber);
@@ -66,9 +67,13 @@ public class NotificationRenderer {
         return new Notification(
             UUID.randomUUID(),
             customerId,
-            NotificationChannel.IN_APP,
+            channel,
             type,
-            // No email address on any event; see the class comment.
+            /*
+             * No recipient yet, for EITHER channel. No event carries an email
+             * address, and TASK-114 resolves it at DELIVERY time so the
+             * consumer never blocks on customer-service. IN_APP needs none.
+             */
             null,
             asMap(payload),
             subject,

@@ -138,6 +138,28 @@ services:
       KAFKA_CLUSTERS_0_NAME: ministore-local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
       DYNAMIC_CONFIG_ENABLED: "true"
+  # TASK-114. The local mail catcher: notification-service sends here and
+  # nothing leaves the machine. 1025 is SMTP, 8025 is the web inbox.
+  #
+  # NOT under the `tools` profile, unlike kafka-ui. kafka-ui is for a human to
+  # look at; this one is where emails actually GO, so a stack started without
+  # it would have every delivery attempt fail with connection refused. The
+  # expected result of TASK-114 is an email appearing in it.
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    container_name: ministore-mailhog
+    restart: unless-stopped
+    ports:
+      - "${MAILHOG_SMTP_PORT:-1025}:1025"
+      - "${MAILHOG_UI_PORT:-8025}:8025"
+    healthcheck:
+      # MailHog has no shell and no curl; its own binary is the only thing in
+      # the image, so the check asks the API over the one port it serves.
+      test: [ "CMD", "/bin/sh", "-c", "wget -q -O - http://localhost:8025/api/v2/messages || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   pgdata:
     name: ministore_pgdata

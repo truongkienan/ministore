@@ -83,6 +83,20 @@ class NotificationConsumerTest {
             """.formatted(eventId, eventType, UUID.randomUUID(), payload);
     }
 
+    /**
+     * Only the in-app notifications.
+     *
+     * TASK-114 made one event produce TWO documents for most types - an in-app
+     * message and an email - so a bare `findAll()` count now conflates the two
+     * channels. These tests are about CONSUMPTION, so they count the channel
+     * every event produces; `EmailDeliveryTest` owns the email half.
+     */
+    private List<Notification> inApp() {
+        return notifications.findAll().stream()
+            .filter(n -> n.getChannel() == NotificationChannel.IN_APP)
+            .toList();
+    }
+
     private static String orderPayload(UUID customerId) {
         return """
             {"orderId": "%s", "orderNumber": "MS-2026-0001", "customerId": "%s",
@@ -102,8 +116,12 @@ class NotificationConsumerTest {
 
         listener.onOrderEvent(event(eventId, "OrderCreated", orderPayload(customer)));
 
-        List<Notification> all = notifications.findAll();
+        List<Notification> all = inApp();
         assertThat(all).hasSize(1);
+
+        assertThat(notifications.findAll())
+            .as("TASK-114 queues an email beside it; EmailDeliveryTest owns that half")
+            .hasSize(2);
 
         Notification saved = all.get(0);
         assertThat(saved.getType()).isEqualTo(NotificationType.ORDER_CREATED);
@@ -136,9 +154,13 @@ class NotificationConsumerTest {
         listener.onOrderEvent(message);
         listener.onOrderEvent(message);
 
-        assertThat(notifications.findAll())
-            .as("one event, one notification, however many times it arrives")
+        assertThat(inApp())
+            .as("one event, one in-app notification, however many times it arrives")
             .hasSize(1);
+        assertThat(notifications.findAll())
+            .as("and one email beside it, not two - the unique index is on "
+                + "(sourceEventId, channel), so each channel deduplicates separately")
+            .hasSize(2);
     }
 
     /**
@@ -159,7 +181,7 @@ class NotificationConsumerTest {
             listener.onOrderEvent(event(UUID.randomUUID(), type, payload));
         }
 
-        assertThat(notifications.findAll())
+        assertThat(inApp())
             .as("a customer should hear about each step, not just the first")
             .hasSize(4);
     }
@@ -231,7 +253,9 @@ class NotificationConsumerTest {
         listener.onPaymentEvent(
             event(UUID.randomUUID(), "PaymentRefunded", orderPayload(UUID.randomUUID())));
 
-        assertThat(notifications.findAll()).isEmpty();
+        assertThat(notifications.findAll())
+            .as("neither channel, for a type this service does not handle")
+            .isEmpty();
     }
 
     /** An event naming no customer has nobody to notify, and that is not an error. */
@@ -260,7 +284,7 @@ class NotificationConsumerTest {
 
         listener.onOrderEvent(event(UUID.randomUUID(), "OrderCreated", orderPayload(customer)));
 
-        assertThat(notifications.findAll())
+        assertThat(inApp())
             .singleElement()
             .satisfies(saved -> {
                 assertThat(saved.getCustomerId()).isEqualTo(customer);

@@ -19,8 +19,8 @@ import org.springframework.stereotype.Component;
  * NOTHING IN src/main CREATED THESE UNTIL NOW, AND TASK-113's WHOLE GUARANTEE
  * RESTS ON ONE OF THEM.
  * ---------------------------------------------------------------------------
- * The unique index on `sourceEventId` is what makes "exactly one notification,
- * even if the event is redelivered" true. Before this class it existed in two
+ * The unique index on `(sourceEventId, channel)` is what makes "exactly one
+ * notification, even if the event is redelivered" true. Before this class it existed in two
  * places, and neither was the application:
  *
  * - `infra/mongo/init/01-create-user-and-indexes.js`, which Mongo runs **only
@@ -104,16 +104,56 @@ public class MongoIndexConfig {
         collection.createIndex(new Document("status", 1).append("createdAt", 1));
 
         /*
-         * THE ONE THAT MATTERS. Kafka is at-least-once, so a redelivered event
-         * reaches the consumer again as a matter of course; this index is what
-         * turns the second write into a duplicate-key error the consumer can
-         * catch. Without it, redelivery means a second notification.
+         * THE ONE THAT MATTERS, AND IT GAINED A SECOND FIELD IN TASK-114.
+         *
+         * Kafka is at-least-once, so a redelivered event reaches the consumer
+         * again as a matter of course; this index is what turns the second
+         * write into a duplicate-key error the consumer can catch.
+         *
+         * TASK-113 keyed it on `sourceEventId` ALONE, which was right while
+         * every notification was IN_APP. **TASK-114 makes one event produce
+         * two documents** — an in-app message and an email — and the old index
+         * would have rejected the second as a duplicate. So the key is
+         * (sourceEventId, channel): still exactly one notification per event
+         * PER CHANNEL, which is the property that was actually wanted.
          */
+        dropSupersededSourceEventIndex(collection);
+
         collection.createIndex(
-            Indexes.ascending("sourceEventId"),
+            Indexes.ascending("sourceEventId", "channel"),
             new IndexOptions().unique(true));
 
-        log.info("Ensured the notifications indexes, including the unique sourceEventId "
-            + "index that makes event consumption idempotent");
+        log.info("Ensured the notifications indexes, including the unique "
+            + "(sourceEventId, channel) index that makes event consumption idempotent");
+    }
+
+    /**
+     * Remove TASK-113's single-field unique index, if this database still has
+     * it.
+     *
+     * **Creating the compound index does NOT replace the old one.** Mongo
+     * treats a different key pattern as a different index, so both would exist
+     * and the single-field one would go on rejecting the second channel — the
+     * failure would be a duplicate-key error on an index nobody was looking at.
+     *
+     * This is what a schema migration looks like without Flyway, which is the
+     * cost `database-design.md` accepted when it chose MongoDB here. Idempotent
+     * and tolerant: a fresh database has no such index, and saying so is not an
+     * error.
+     */
+    private void dropSupersededSourceEventIndex(
+        com.mongodb.client.MongoCollection<Document> collection) {
+
+        try {
+            collection.dropIndex(Indexes.ascending("sourceEventId"));
+            log.info("Dropped the superseded single-field sourceEventId index; "
+                + "(sourceEventId, channel) replaces it");
+        } catch (com.mongodb.MongoCommandException e) {
+            // IndexNotFound (27) is the normal case on a database created after
+            // TASK-114, or one that has already been migrated.
+            if (e.getErrorCode() != 27) {
+                throw e;
+            }
+        }
     }
 }

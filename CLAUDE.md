@@ -317,6 +317,23 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-114 IS DONE, AND IT WIDENED TASK-113's UNIQUE INDEX (v11.88).** One event now
+  produces TWO documents — in-app and email — so `{sourceEventId}` rejected the second as a
+  duplicate. It is `(sourceEventId, channel)` now. **Creating the compound index does NOT
+  replace the old one**: Mongo treats a different key pattern as a different index, so both
+  exist and the old one keeps rejecting — an explicit `dropIndex` is required. That is a schema
+  migration without Flyway, the cost accepted in choosing MongoDB here.
+- **"NEVER BLOCKING THE CONSUMER" MEANS RESOLVING THE ADDRESS AT DELIVERY TIME (v11.88).** No
+  event carries an email; looking one up in the Kafka listener would stall the topic whenever
+  customer-service was slow, taking the in-app notifications with it. The consumer writes a
+  null recipient and `EmailDeliveryWorker` fills it in. **Retry is just "the row is still
+  there"** — FAILED plus `attempts`, drained by the next pass, with a ceiling so a bad address
+  does not bury real failures.
+- **BOOT'S MAIL HEALTH INDICATOR COMPOSES OVER `JavaMailSenderImpl` BEANS SPECIFICALLY
+  (v11.88).** A `@MockitoBean JavaMailSender` leaves it nothing to wrap and every context in
+  the class dies with **"'beans' must not be empty"**, naming neither mail nor the mock.
+  Disabled in the test yml only — production keeps it, which is why MailHog is not under the
+  `tools` profile.
 - **TASK-113 IS DONE, AND THE APPLICATION NEVER CREATED THE INDEX ITS GUARANTEE DEPENDS ON
   (v11.85).** The unique `sourceEventId` index lived only in the Mongo init script — which runs
   **only on an empty data directory** — and in a test's own setup. A deployment onto fresh
@@ -1205,7 +1222,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.87. Read the recent entries before starting a task — several record
+- Change Log is at v11.88. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -2,6 +2,7 @@ package com.ministore.notification.event;
 
 import com.ministore.notification.config.KafkaConfig;
 import com.ministore.notification.domain.Notification;
+import com.ministore.notification.domain.NotificationChannel;
 import com.ministore.notification.domain.NotificationType;
 import com.ministore.notification.repository.NotificationRepository;
 import org.slf4j.Logger;
@@ -78,6 +79,30 @@ public class DomainEventListener {
         "PaymentSucceeded", NotificationType.PAYMENT_SUCCEEDED,
         "PaymentFailed", NotificationType.PAYMENT_FAILED);
 
+    /**
+     * WHICH TYPES ARE WORTH AN EMAIL, which is a judgement and is recorded as
+     * one.
+     *
+     * Not all seven. `OrderCreated`, `OrderConfirmed` and `PaymentSucceeded`
+     * can all land within seconds of a single purchase, and three emails for
+     * one checkout is the behaviour customers mute. An email should be
+     * something worth having in an inbox later - proof of the order, a
+     * despatch notice, a delivery, a cancellation, or a failure needing action.
+     *
+     * So ORDER_CONFIRMED and PAYMENT_SUCCEEDED are in-app only: they are state
+     * transitions that follow ORDER_CREATED almost immediately and tell the
+     * customer nothing new about what to do.
+     *
+     * Reversal trigger: per-customer notification preferences arriving, at
+     * which point this set becomes a default rather than the rule.
+     */
+    private static final java.util.Set<NotificationType> EMAILED = java.util.EnumSet.of(
+        NotificationType.ORDER_CREATED,
+        NotificationType.ORDER_CANCELLED,
+        NotificationType.ORDER_SHIPPED,
+        NotificationType.ORDER_DELIVERED,
+        NotificationType.PAYMENT_FAILED);
+
     private final NotificationRepository notifications;
     private final NotificationRenderer renderer;
     private final ObjectMapper json = new ObjectMapper();
@@ -144,22 +169,45 @@ public class DomainEventListener {
             return;
         }
 
-        Notification notification = renderer.render(type, eventId, customerId, payload);
+        /*
+         * EVERY EVENT GETS AN IN-APP MESSAGE; ONLY SOME GET AN EMAIL. See
+         * EMAILED at its declaration for which, and why.
+         */
+        record(type, NotificationChannel.IN_APP, eventId, customerId, payload, eventType);
+
+        if (EMAILED.contains(type)) {
+            record(type, NotificationChannel.EMAIL, eventId, customerId, payload, eventType);
+        }
+    }
+
+    /**
+     * Write one notification, tolerating the redelivery case.
+     *
+     * The unique index is on **(sourceEventId, channel)**, widened from
+     * `sourceEventId` alone in TASK-114 - one event now produces two
+     * documents, and the single-field index would have rejected the second as
+     * a duplicate. Exactly one notification per event PER CHANNEL is the
+     * property that was always wanted.
+     */
+    private void record(NotificationType type, NotificationChannel channel, UUID eventId,
+                        UUID customerId, JsonNode payload, String eventType) {
+
+        Notification notification =
+            renderer.render(type, channel, eventId, customerId, payload);
 
         try {
             notifications.save(notification);
-            log.info("Recorded {} notification {} for customer {} from event {}",
-                type, notification.getId(), customerId, eventId);
+            log.info("Recorded {} {} notification {} for customer {} from event {}",
+                channel, type, notification.getId(), customerId, eventId);
 
         } catch (DuplicateKeyException redelivered) {
             /*
-             * THE UNIQUE INDEX ON sourceEventId DID ITS JOB. Kafka is
-             * at-least-once, so this is a routine occurrence rather than a
-             * fault — swallowed, so the offset commits and the broker stops
-             * resending.
+             * THE UNIQUE INDEX DID ITS JOB. Kafka is at-least-once, so this is
+             * a routine occurrence rather than a fault - swallowed, so the
+             * offset commits and the broker stops resending.
              */
-            log.info("Event {} ({}) was already turned into a notification; ignoring "
-                + "the redelivery", eventId, eventType);
+            log.info("Event {} ({}) already has a {} notification; ignoring the "
+                + "redelivery", eventId, eventType, channel);
         }
     }
 
