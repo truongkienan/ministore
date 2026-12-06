@@ -214,6 +214,54 @@ The expectation is per behaviour instead:
 What is explicitly *not* expected: tests for getters, for framework behaviour, or for
 mapping code with no branches.
 
+## The manual PayPal sandbox check (TASK-109)
+
+One step in Phase 10 cannot be automated: **a human approving a payment at PayPal's own
+checkout.** It needs a sandbox payer account signing in through a browser, and no test can do
+it — so the automated suite covers everything around it and this covers the join.
+
+`infra/paypal/sandbox-e2e.sh` runs it: create an order, print the approval URL, wait for you,
+then capture.
+
+```bash
+bash infra/paypal/sandbox-e2e.sh
+```
+
+**What you need.** The buyer is the **Personal** sandbox account at
+developer.paypal.com → Testing Tools → Sandbox accounts — *not* the Business one whose
+credentials are in `infra/.env`; those are the merchant side. Reveal its system-generated
+password there. That password goes only into PayPal's login form: nothing in MiniStore needs
+it, and it must not reach `infra/.env` or any commit.
+
+**The checklist.**
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Run the script | `status: PAYER_ACTION_REQUIRED` and an approval URL |
+| 2 | Open the URL in a **private window** | PayPal checkout, signed out of any real account |
+| 3 | Sign in as the Personal sandbox account | The order total, with funding options |
+| 4 | Choose the **card**, not the bank account | See the note below |
+| 5 | Pay Now | Browser fails to reach `localhost:4200` — **expected** |
+| 6 | Press Enter in the terminal | `COMPLETED` and a capture id |
+
+**Step 5 is not a failure.** PayPal redirects to
+`localhost:4200/checkout/paypal/return?token=…&PayerID=…` and that page is TASK-129's work.
+**The `PayerID` parameter is the proof of approval**, and the script confirms the capture by
+calling PayPal rather than by trusting the redirect — which is also why a shopper closing the
+tab does not lose their payment.
+
+**Step 4 changes the result, and both outcomes are correct.** A card settles immediately:
+capture `COMPLETED`, no `status_details`. **A bank account is an eCheck**: capture `PENDING`
+with `status_details.reason: ECHECK`, money not yet moved, possibly denied days later. The
+first run should use the card so the happy path is unambiguous. **Running it again with the
+bank account is worth doing**, because it is the case TASK-105 to TASK-108 are built around and
+the only way to see it for real — the payment stays AUTHORIZED and waits for the webhook.
+
+**Signed off 2026-11-30**: order `2M128002RX1225353`, capture `8KV69491X0711710X`, 125.50 USD,
+`final_capture: true`, approved by `sb-osqhl52287113@personal.example.com`. The eCheck variant
+has **not** been run against the live sandbox; its behaviour in this codebase comes from
+PayPal's documented shape, which `PayPalCaptureShapeTest` pins and the code says plainly.
+
 ## What tests do not cover, and is known not to
 
 Stated so that a green suite is not mistaken for a verified system:
