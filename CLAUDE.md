@@ -194,6 +194,28 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     check something that is not on that list, the answer is to decide it, do it, and write
     down why in the owning document — which is rule 3, which was always the point.
 
+    **AMENDED 2026-12-06, AFTER THE SAME INSTRUCTION WAS GIVEN A FIFTH TIME.** The rule above
+    predicted that a fifth repetition would mean the first four had failed. It was, so they
+    had, and the diagnosis is NOT more permission — the asking had already stopped. It is this:
+
+    **DO NOT IDLE WHILE CI RUNS.** The loop was: build, push, open the pull request, then end
+    the turn and wait six minutes for a green check. Six minutes of nothing, every task, with
+    unblocked work sitting in the backlog the whole time. That is not a stop any rule forbade,
+    which is exactly why it survived four restatements of the rule.
+
+    So: once a pull request is open and the CI monitor is armed, **start the next piece of
+    work immediately.** Branch it from `main`, not from the pending branch — rule 11's
+    sixteen-commits-behind warning is about precisely that — and pick something that does not
+    depend on what is in flight. Two or three pull requests open at once is fine when they
+    touch different files; GitHub merges them independently.
+
+    When a task genuinely depends on the pending one, there is still **TASK-208** (the reopened
+    cache flake), **TASK-212** (four controllers with no HTTP test), and **TASK-213** (the test
+    yml guard). Those exist partly so this wait is never dead time.
+
+    If nothing at all is independent, say so in one line and wait — but check first, because
+    four times out of five something is.
+
 ## Project files
 
 | File | Role |
@@ -1111,7 +1133,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.82. Read the recent entries before starting a task — several record
+- Change Log is at v11.83. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
