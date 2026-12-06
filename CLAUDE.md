@@ -194,6 +194,37 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     check something that is not on that list, the answer is to decide it, do it, and write
     down why in the owning document — which is rule 3, which was always the point.
 
+    **AMENDED 2026-12-06, AFTER THE SAME INSTRUCTION WAS GIVEN A FIFTH TIME.** The rule above
+    predicted that a fifth repetition would mean the first four had failed. It was, so they
+    had, and the diagnosis is NOT more permission — the asking had already stopped. It is this:
+
+    **DO NOT IDLE WHILE CI RUNS.** The loop was: build, push, open the pull request, then end
+    the turn and wait six minutes for a green check. Six minutes of nothing, every task, with
+    unblocked work sitting in the backlog the whole time. That is not a stop any rule forbade,
+    which is exactly why it survived four restatements of the rule.
+
+    So: once a pull request is open and the CI monitor is armed, **do not simply wait.** Use
+    the time. But HOW to use it was got wrong on the first attempt, and the correction matters
+    more than the original claim:
+
+    **PARALLEL PULL REQUESTS DO NOT WORK HERE, AND THE FIRST DRAFT OF THIS CLAUSE SAID THEY
+    DID.** It read "two or three pull requests open at once is fine when they touch different
+    files". That is true in general and false in this repository, because **every task touches
+    `task_list.md` and `CLAUDE.md`** — the Change Log is append-only, so two branches both
+    append a row and both bump the version. This clause was itself written on a branch cut
+    from `main` while TASK-108 was in flight, and it conflicted on exactly that, within
+    minutes. `ChangeLogVersionTest` caught the version half; git caught the rest.
+
+    What actually works is **preparation without a second branch**: read the next task and the
+    code it touches, probe anything that needs measuring, work out the design. That is real
+    time saved and it commits nothing. Then merge the pending pull request, sync `main`, and
+    write the next change on a branch cut from a `main` that already has the last one.
+
+    The pull request may only be merged on a green check it was actually read — rule 11 is
+    unchanged and outranks this.
+
+    If there is genuinely nothing to prepare, say so in one line and wait.
+
 ## Project files
 
 | File | Role |
@@ -1111,7 +1142,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.82. Read the recent entries before starting a task — several record
+- Change Log is at v11.83. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
