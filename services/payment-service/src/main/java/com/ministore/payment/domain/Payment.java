@@ -132,6 +132,87 @@ public class Payment {
         return true;
     }
 
+    // =====================================================================
+    //  PayPal — TASK-105
+    // =====================================================================
+
+    /**
+     * A PayPal order exists and the payer can be sent to approve it.
+     *
+     * The status stays PENDING: nothing has been authorised and no money has
+     * moved. What changes is that we now have a `provider_reference` to call
+     * PayPal back with.
+     *
+     * Returns the existing reference when there already is one, so a shopper
+     * who reloads the checkout is sent to the SAME PayPal order rather than
+     * accumulating abandoned ones — PayPal keeps unapproved orders alive, and a
+     * second create would also strand the first with no way to tidy it up.
+     */
+    public boolean recordPayPalOrder(String payPalOrderId) {
+        if (this.providerReference != null) {
+            return false;
+        }
+        this.providerReference = payPalOrderId;
+        return true;
+    }
+
+    /**
+     * The capture settled — PayPal said `COMPLETED`.
+     *
+     * Sets `capturedAmount` to the full amount for the same reason
+     * `captureInFull` does: this project does not model partial capture, and
+     * `ck_payments_captured_within_amount` would reject an overshoot.
+     *
+     * Returns false when already CAPTURED so a replayed webhook or a retried
+     * request is a no-op — TASK-106 will deliver the same event more than once,
+     * because PayPal's webhooks are at-least-once exactly as Kafka is.
+     */
+    public boolean completeCapture() {
+        if (status == PaymentStatus.CAPTURED) {
+            return false;
+        }
+        this.status = PaymentStatus.CAPTURED;
+        this.capturedAmount = this.amount;
+        return true;
+    }
+
+    /**
+     * PayPal accepted the capture but has NOT settled it — `PENDING`, meaning
+     * an eCheck.
+     *
+     * **This is deliberately NOT `CAPTURED`, and it is the single most
+     * important distinction in this class.** A bank-funded PayPal payment
+     * returns 201 with a capture id and can still be denied days later.
+     * Treating it as captured would mark the order PAID, release it for
+     * despatch, and leave nothing to correct the record when the money never
+     * arrives.
+     *
+     * AUTHORIZED is the honest state: the payer has committed, the funds have
+     * not landed. TASK-106's webhook moves it to CAPTURED or FAILED.
+     */
+    public boolean awaitSettlement() {
+        if (status == PaymentStatus.CAPTURED) {
+            return false;
+        }
+        this.status = PaymentStatus.AUTHORIZED;
+        return true;
+    }
+
+    /**
+     * The payment failed and will not be retried under this record.
+     *
+     * Refuses to overwrite a CAPTURED payment: money has already moved, and a
+     * late failure notification must not erase that. Such a case is a refund,
+     * which TASK-107 owns.
+     */
+    public boolean fail() {
+        if (status == PaymentStatus.CAPTURED || status == PaymentStatus.REFUNDED) {
+            return false;
+        }
+        this.status = PaymentStatus.FAILED;
+        return true;
+    }
+
     public UUID getId() {
         return id;
     }

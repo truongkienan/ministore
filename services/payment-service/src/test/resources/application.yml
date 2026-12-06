@@ -77,6 +77,9 @@ ministore:
   # FAKE VALUES, and that is the point: the only test that needs real ones skips
   # itself when PAYPAL_CLIENT_ID is absent from the environment. These exist so
   # the context STARTS, which is what every other payment-service test needs.
+  storefront:
+    base-url: http://localhost:4200
+
   paypal:
     client-id: test-client-id
     client-secret: test-client-secret

@@ -76,6 +76,14 @@ ministore:
   #
   # webhook-id is empty until TASK-107 registers a listener: the id is issued by
   # PayPal when the URL is created, and that URL is not known until deployment.
+  storefront:
+    base-url: ${STOREFRONT_BASE_URL}
+
+  customer-token:
+    issuer: ${CUSTOMER_AUTH_ISSUER}
+    audience: ${CUSTOMER_AUTH_AUDIENCE}
+    public-key-path: ${CUSTOMER_AUTH_PUBLIC_KEY_PATH}
+
   paypal:
     client-id: ${PAYPAL_CLIENT_ID}
     client-secret: ${PAYPAL_CLIENT_SECRET}
