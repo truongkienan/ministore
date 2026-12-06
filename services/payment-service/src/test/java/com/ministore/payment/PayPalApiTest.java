@@ -185,12 +185,18 @@ class PayPalApiTest extends AbstractIntegrationTest {
     }
 
     /**
-     * A PREFIX OF THE STOREFRONT ORIGIN IS NOT THE STOREFRONT.
+     * A LOOKALIKE HOST IS REFUSED, AND THIS TEST FOUND A REAL HOLE.
      *
-     * `http://localhost:4200.evil.example.com` starts with neither the
-     * configured origin nor anything safe, but it is the shape that defeats a
-     * naive "contains" check. Asserting it pins that the check is a prefix
-     * match on the origin rather than a substring search.
+     * `http://localhost:4200.evil.example.com/x` **starts with**
+     * `http://localhost:4200`, so the first implementation — a `startsWith` on
+     * the configured origin, with a comment calling it "crude on purpose" —
+     * accepted it. A working open redirect into a page that can look exactly
+     * like this shop and ask for a card number.
+     *
+     * It was caught on the first run that could execute it: Docker was stopped
+     * for most of this task, so no `@SpringBootTest` here had ever run locally.
+     * `StorefrontProperties.isOwn` now parses both sides and compares scheme,
+     * host and port.
      */
     @Test
     void aLookalikeHostIsRefused() throws Exception {
@@ -200,6 +206,45 @@ class PayPalApiTest extends AbstractIntegrationTest {
                 .with(jwt().jwt(j -> j.subject(ownerOf(payment).toString())))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body("http://localhost:4200.evil.example.com/x", CANCEL_URL)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("REDIRECT_NOT_ALLOWED"));
+    }
+
+    /**
+     * USERINFO IS THE OTHER CLASSIC, and string matching loses to it too.
+     *
+     * `http://localhost:4200@evil.example.com/x` has host `evil.example.com` —
+     * everything before the `@` is userinfo, which browsers honour and eyes
+     * skip. Appending a `/` to the old prefix check would have closed the
+     * lookalike case and left this one open, which is why the fix parses the
+     * URL instead of matching harder.
+     */
+    @Test
+    void aUserinfoTrickIsRefused() throws Exception {
+        UUID payment = insertPayment("PAYPAL", "125.50");
+
+        mvc.perform(post("/api/v1/payments/{id}/paypal", orderOf(payment))
+                .with(jwt().jwt(j -> j.subject(ownerOf(payment).toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body("http://localhost:4200@evil.example.com/x", CANCEL_URL)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("REDIRECT_NOT_ALLOWED"));
+    }
+
+    /**
+     * A DIFFERENT PORT ON THE SAME HOST IS NOT THE STOREFRONT EITHER.
+     *
+     * `localhost:4201` is the dashboard. Nothing should be redirecting a payer
+     * there, and the port is the only thing distinguishing them.
+     */
+    @Test
+    void aDifferentPortOnTheSameHostIsRefused() throws Exception {
+        UUID payment = insertPayment("PAYPAL", "125.50");
+
+        mvc.perform(post("/api/v1/payments/{id}/paypal", orderOf(payment))
+                .with(jwt().jwt(j -> j.subject(ownerOf(payment).toString())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body("http://localhost:4201/checkout", CANCEL_URL)))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("REDIRECT_NOT_ALLOWED"));
     }
