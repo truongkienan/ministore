@@ -287,7 +287,39 @@ looking anything up.
 }
 ```
 
-`order-service` consumes both and decides what they mean. `payment-service` never writes an
+**`PaymentRefunded`** (TASK-107)
+
+```json
+{
+  "paymentId": "5e7f...",
+  "orderId": "9f1c2e7a-...",
+  "orderNumber": "MS-20260921-0001",
+  "customerId": "3b8d1f04-...",
+  "method": "PAYPAL",
+  "amount": "20.00",
+  "currency": "USD",
+  "providerReference": "REF-9XY...",
+  "refundedAt": "2026-12-06T04:59:34.614Z"
+}
+```
+
+**This is NOT a `PaymentFailed`, and conflating them would be a real defect.** A failed payment
+never took the money, so `order-service` may cancel the order and release the stock. A refund
+means money that HAD settled has gone back: the order was real, the goods may already have
+shipped, and cancelling it would release stock that physically left the warehouse. The two need
+opposite handling, so they are separate events.
+
+**`amount` is what was refunded, which may be less than the payment.** PayPal allows partial
+refunds and more than one of them, so the figure comes from the refund rather than the payment;
+`providerReference` is the REFUND id, not the capture id, for the same reason.
+
+**Its only trigger today is PayPal's own `PAYMENT.CAPTURE.REFUNDED` webhook.** Nothing in this
+project ISSUES a refund — there is no endpoint and no dashboard button, and
+`TransactionType.REFUND` has had no writer since TASK-101. This event reports refunds made from
+PayPal's dashboard rather than causing them; building the issuing side is a task nobody has
+written yet.
+
+`order-service` consumes all three and decides what they mean. `payment-service` never writes an
 order status itself — the money boundary stays one-directional.
 
 **Amounts are strings.** JSON numbers are IEEE-754 doubles and cannot represent decimal money
