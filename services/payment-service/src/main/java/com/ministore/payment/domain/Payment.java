@@ -205,6 +205,33 @@ public class Payment {
      * late failure notification must not erase that. Such a case is a refund,
      * which TASK-107 owns.
      */
+    /**
+     * Money that had settled has gone back — TASK-107.
+     *
+     * Only a CAPTURED payment can be refunded, which is not pedantry: a
+     * refund against a payment that never collected would record money
+     * leaving that never arrived, and `ck_payments_refunded_within_captured`
+     * would refuse the row anyway.
+     *
+     * Adds rather than sets, because PayPal allows PARTIAL refunds and more
+     * than one of them. The status flips to REFUNDED on any refund, including
+     * a partial one — `refundedAmount` is what says how much, and a separate
+     * PARTIALLY_REFUNDED state would be a fifth thing for every consumer to
+     * handle for no decision it changes.
+     */
+    public boolean refund(java.math.BigDecimal amount) {
+        if (status != PaymentStatus.CAPTURED && status != PaymentStatus.REFUNDED) {
+            return false;
+        }
+        java.math.BigDecimal total = this.refundedAmount.add(amount);
+        if (total.compareTo(this.capturedAmount) > 0) {
+            return false;
+        }
+        this.refundedAmount = total;
+        this.status = PaymentStatus.REFUNDED;
+        return true;
+    }
+
     public boolean fail() {
         if (status == PaymentStatus.CAPTURED || status == PaymentStatus.REFUNDED) {
             return false;

@@ -253,6 +253,25 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-107 IS DONE; TASK-108 AND TASK-109 REMAIN IN PHASE 10 (v11.81).** `PaymentEventPublisher` is the
+  single writer for `PaymentSucceeded`, `PaymentFailed` and the new `PaymentRefunded`, all
+  through the outbox so the payment row and the event row commit together. **A PENDING capture
+  publishes NOTHING** — the eCheck case — and the webhook publishes it later if it clears.
+  **TASK-108 (idempotency, double-capture, retry policy) and TASK-109 (the phase suite)
+  are what is left**; TASK-109's manual sandbox checklist is already half-run (v11.79).
+- **EXTRACTING A CONSTANT IS WHEN ITS VALUE CHANGES BY ACCIDENT (v11.81).** The shared
+  publisher was written with `aggregate_type = "Payment"` where `OrderEventListener` has written
+  `"PAYMENT"` since TASK-103 — the exact drift the class exists to prevent, introduced while
+  preventing it. `CashOnDeliveryTest` was the only thing watching.
+- **`PaymentRefunded` IS NOT A `PaymentFailed` (v11.81).** A failure never took the money, so
+  order-service may cancel and release stock; a refund undoes a completed order whose goods may
+  already have shipped. **For `PAYMENT.CAPTURE.REFUNDED`, PayPal's `resource.id` is the REFUND
+  id** — the capture comes from the `up` link, and using `resource.id` finds no payment and
+  silently never applies it. That shape is the **one thing in Phase 10 not measured** against
+  the sandbox; it follows the documented structure and the code says so.
+- **A TEST ASSERTION ON SERIALISED `jsonb` TEXT IS FRAGILE (v11.81).** PostgreSQL normalises on
+  write, so a stored payload reads `"amount": "125.5000"` and `contains("\"amount\":\"125.5000\"")`
+  misses it. Ask the database: `payload ->> 'amount'`.
 - **TASK-106 IS DONE AND THE WEBHOOK IS INERT UNTIL REGISTERED (v11.80).** `PAYPAL_WEBHOOK_ID`
   is blank, so `PayPalWebhookVerifier` refuses **every** webhook — the correct state for an
   endpoint that moves money and cannot prove who is calling. Registering a listener needs a
@@ -1077,7 +1096,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.80. Read the recent entries before starting a task — several record
+- Change Log is at v11.81. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

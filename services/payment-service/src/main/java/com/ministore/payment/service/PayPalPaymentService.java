@@ -8,6 +8,7 @@ import com.ministore.payment.domain.Payment;
 import com.ministore.payment.domain.PaymentStatus;
 import com.ministore.payment.domain.PaymentTransaction;
 import com.ministore.payment.domain.TransactionType;
+import com.ministore.payment.event.PaymentEventPublisher;
 import com.ministore.payment.repository.PaymentRepository;
 import com.ministore.payment.repository.PaymentTransactionRepository;
 import org.slf4j.Logger;
@@ -46,11 +47,15 @@ import java.util.UUID;
  * "the authoritative confirmation rather than the browser redirect".
  *
  * ---------------------------------------------------------------------------
- * NOTHING HERE PUBLISHES AN EVENT YET, deliberately.
+ * ONE OF THE THREE OUTCOMES PUBLISHES, AND ONLY ONE (TASK-107).
  * ---------------------------------------------------------------------------
- * TASK-107 owns `PaymentSucceeded` through the outbox. Emitting it here would
- * duplicate what the webhook path must do anyway, and would do it from the one
- * outcome that is not yet certain.
+ * A settled capture queues `PaymentSucceeded` through the outbox, in the same
+ * transaction as the payment row. **PENDING publishes nothing** — the money
+ * has not arrived, and saying it had is the defect this whole class is
+ * arranged around; TASK-106's webhook publishes it later if it clears. A
+ * refusal publishes nothing either: the caller gets an exception and the
+ * payment is FAILED, and `PaymentFailed` belongs to the paths where nobody is
+ * waiting on a response.
  */
 @Service
 public class PayPalPaymentService {
@@ -60,12 +65,15 @@ public class PayPalPaymentService {
     private final PayPalOrdersClient paypal;
     private final PaymentRepository payments;
     private final PaymentTransactionRepository transactions;
+    private final PaymentEventPublisher events;
 
     public PayPalPaymentService(PayPalOrdersClient paypal, PaymentRepository payments,
-                                PaymentTransactionRepository transactions) {
+                                PaymentTransactionRepository transactions,
+                                PaymentEventPublisher events) {
         this.paypal = paypal;
         this.payments = payments;
         this.transactions = transactions;
+        this.events = events;
     }
 
     /** Where to send the payer, plus the PayPal order behind it. */
@@ -172,7 +180,16 @@ public class PayPalPaymentService {
         if (settled) {
             transactions.save(PaymentTransaction.payPalCaptured(
                 payment.getId(), payment.getAmount(), captureId, captured.rawResponse()));
-            payment.completeCapture();
+            if (payment.completeCapture()) {
+                /*
+                 * TASK-107. Published ONLY on a settled capture, and in the
+                 * same transaction as the payment row — see
+                 * PaymentEventPublisher. The PENDING branch below deliberately
+                 * publishes nothing: the money has not arrived, and the
+                 * webhook says so later if it ever does.
+                 */
+                events.paymentSucceeded(payment);
+            }
         } else {
             /*
              * PENDING: PayPal has the capture, the bank has not sent the money.

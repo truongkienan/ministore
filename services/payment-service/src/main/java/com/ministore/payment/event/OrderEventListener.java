@@ -1,7 +1,5 @@
 package com.ministore.payment.event;
 
-import com.ministore.common.outbox.OutboxEvent;
-import com.ministore.common.outbox.OutboxEventRepository;
 import com.ministore.payment.config.KafkaConfig;
 import com.ministore.payment.domain.Payment;
 import com.ministore.payment.domain.PaymentTransaction;
@@ -81,16 +79,16 @@ public class OrderEventListener {
 
     private final PaymentRepository payments;
     private final PaymentTransactionRepository transactions;
-    private final OutboxEventRepository outbox;
+    private final PaymentEventPublisher events;
     private final ObjectMapper objectMapper;
 
     public OrderEventListener(PaymentRepository payments,
                               PaymentTransactionRepository transactions,
-                              OutboxEventRepository outbox,
+                              PaymentEventPublisher events,
                               ObjectMapper objectMapper) {
         this.payments = payments;
         this.transactions = transactions;
-        this.outbox = outbox;
+        this.events = events;
         this.objectMapper = objectMapper;
     }
 
@@ -188,11 +186,12 @@ public class OrderEventListener {
 
         transactions.save(PaymentTransaction.codCapture(payment.getId(), payment.getAmount()));
 
-        outbox.save(new OutboxEvent(
-            AGGREGATE,
-            payment.getOrderId(),
-            PAYMENT_SUCCEEDED,
-            objectMapper.writeValueAsString(PaymentSucceededPayload.of(payment))));
+        /*
+         * TASK-107 moved this to the shared publisher. It was built inline
+         * here, which was fine while COD was the only producer and a guarantee
+         * of drift the moment PayPal's two paths joined it.
+         */
+        events.paymentSucceeded(payment);
 
         log.info("Captured {} {} on delivery of order {}; {} queued",
             payment.getCapturedAmount().toPlainString(), payment.getCurrency(),

@@ -5,6 +5,7 @@ import com.ministore.payment.client.PayPalWebhookVerifier;
 import com.ministore.payment.domain.Payment;
 import com.ministore.payment.domain.PaymentTransaction;
 import com.ministore.payment.domain.TransactionType;
+import com.ministore.payment.event.PaymentEventPublisher;
 import com.ministore.payment.repository.PayPalWebhookEventRepository;
 import com.ministore.payment.repository.PaymentRepository;
 import com.ministore.payment.repository.PaymentTransactionRepository;
@@ -70,21 +71,26 @@ public class PayPalWebhookService {
     private static final String CAPTURE_COMPLETED = "PAYMENT.CAPTURE.COMPLETED";
     private static final String CAPTURE_DENIED = "PAYMENT.CAPTURE.DENIED";
     private static final String CAPTURE_REVERSED = "PAYMENT.CAPTURE.REVERSED";
+    /** TASK-107. PayPal sends this when a refund is issued from its own dashboard. */
+    private static final String CAPTURE_REFUNDED = "PAYMENT.CAPTURE.REFUNDED";
 
     private final PayPalWebhookVerifier verifier;
     private final PayPalWebhookEventRepository events;
     private final PaymentRepository payments;
     private final PaymentTransactionRepository transactions;
+    private final PaymentEventPublisher publisher;
     private final ObjectMapper json = new ObjectMapper();
 
     public PayPalWebhookService(PayPalWebhookVerifier verifier,
                                 PayPalWebhookEventRepository events,
                                 PaymentRepository payments,
-                                PaymentTransactionRepository transactions) {
+                                PaymentTransactionRepository transactions,
+                                PaymentEventPublisher publisher) {
         this.verifier = verifier;
         this.events = events;
         this.payments = payments;
         this.transactions = transactions;
+        this.publisher = publisher;
     }
 
     /** What the endpoint should answer, and why — for the log, not the caller. */
@@ -122,14 +128,14 @@ public class PayPalWebhookService {
                 "This webhook could not be verified.");
         }
 
-        String captureId = Optional.ofNullable(event.get("resource"))
+        String resourceId = Optional.ofNullable(event.get("resource"))
             .map(resource -> resource.get("id"))
             .filter(JsonNode::isString)
             .map(JsonNode::asString)
             .orElse(null);
 
         boolean handled = switch (eventType) {
-            case CAPTURE_COMPLETED, CAPTURE_DENIED, CAPTURE_REVERSED -> true;
+            case CAPTURE_COMPLETED, CAPTURE_DENIED, CAPTURE_REVERSED, CAPTURE_REFUNDED -> true;
             default -> false;
         };
 
@@ -144,7 +150,7 @@ public class PayPalWebhookService {
          * silently UPDATES and the other poisons this transaction so the
          * commit 500s, which PayPal would retry forever.
          */
-        if (events.claim(eventId, eventType, captureId, handled, rawBody) == 0) {
+        if (events.claim(eventId, eventType, resourceId, handled, rawBody) == 0) {
             log.info("PayPal redelivered webhook {} ({}); already processed",
                 eventId, eventType);
             return Outcome.DUPLICATE;
@@ -155,8 +161,52 @@ public class PayPalWebhookService {
             return Outcome.IGNORED;
         }
 
-        apply(eventType, captureId, eventId);
+        apply(eventType, captureIdFor(eventType, resourceId, event), eventId, event);
         return Outcome.APPLIED;
+    }
+
+    /**
+     * WHICH ID FINDS OUR PAYMENT, WHICH IS NOT ALWAYS `resource.id`.
+     *
+     * For a capture event the resource IS the capture, so its id is the one
+     * stored in `payment_transactions.provider_reference`. **For
+     * `PAYMENT.CAPTURE.REFUNDED` the resource is the REFUND**, and its id is a
+     * refund id this service has never seen; the capture is referenced by the
+     * `up` link instead, whose href ends in the capture id.
+     *
+     * Using `resource.id` for both would simply fail to find the payment, and
+     * the refund would be stored as evidence and silently never applied —
+     * which looks identical to "no webhook arrived".
+     *
+     * **THIS IS THE ONE SHAPE IN TASK-106 AND TASK-107 THAT WAS NOT MEASURED.**
+     * Every other PayPal response in these two tasks was probed against the
+     * sandbox; a refund webhook cannot be, because issuing a refund needs a
+     * settled payment and PayPal's dashboard. It follows PayPal's documented
+     * structure and is covered by tests built from that structure, which is
+     * weaker evidence than the rest of this code has and is said so here
+     * rather than left to be assumed.
+     */
+    private static String captureIdFor(String eventType, String resourceId, JsonNode event) {
+        if (!CAPTURE_REFUNDED.equals(eventType)) {
+            return resourceId;
+        }
+
+        JsonNode resource = event.get("resource");
+        JsonNode links = resource == null ? null : resource.get("links");
+        if (links == null || !links.isArray()) {
+            return null;
+        }
+
+        for (JsonNode link : links) {
+            JsonNode rel = link.get("rel");
+            JsonNode href = link.get("href");
+            if (rel != null && "up".equals(rel.asString()) && href != null && href.isString()) {
+                String url = href.asString();
+                int slash = url.lastIndexOf('/');
+                return slash >= 0 && slash < url.length() - 1 ? url.substring(slash + 1) : null;
+            }
+        }
+        return null;
     }
 
     /**
@@ -168,7 +218,8 @@ public class PayPalWebhookService {
      * taken outside this service. It is logged and the event row stays as the
      * evidence.
      */
-    private void apply(String eventType, String captureId, String eventId) {
+    private void apply(String eventType, String captureId, String eventId,
+                       JsonNode event) {
         if (captureId == null) {
             log.warn("PayPal webhook {} of type {} carries no resource id", eventId, eventType);
             return;
@@ -190,13 +241,14 @@ public class PayPalWebhookService {
         }
 
         boolean changed = switch (eventType) {
-            case CAPTURE_COMPLETED -> payment.completeCapture();
+            case CAPTURE_COMPLETED -> settle(payment);
             /*
              * DENIED and REVERSED both end as FAILED, and `fail()` refuses to
              * overwrite a CAPTURED payment — a reversal after settlement is a
-             * refund, which TASK-107 owns, not a retroactive failure.
+             * refund, not a retroactive failure.
              */
-            case CAPTURE_DENIED, CAPTURE_REVERSED -> payment.fail();
+            case CAPTURE_DENIED, CAPTURE_REVERSED -> markFailed(payment, eventType);
+            case CAPTURE_REFUNDED -> refund(payment, event);
             default -> false;
         };
 
@@ -208,6 +260,66 @@ public class PayPalWebhookService {
             log.info("PayPal webhook {} left payment {} at {}; nothing to change",
                 eventId, payment.getId(), payment.getStatus());
         }
+    }
+
+    /**
+     * The eCheck cleared. TASK-107: this is where `PaymentSucceeded` finally
+     * gets published for a payment the capture response could not confirm.
+     */
+    private boolean settle(Payment payment) {
+        if (!payment.completeCapture()) {
+            return false;
+        }
+        publisher.paymentSucceeded(payment);
+        return true;
+    }
+
+    private boolean markFailed(Payment payment, String eventType) {
+        if (!payment.fail()) {
+            return false;
+        }
+        publisher.paymentFailed(payment, eventType,
+            "PayPal reported " + eventType + " for this payment.");
+        return true;
+    }
+
+    /**
+     * A refund issued from PayPal's own dashboard — TASK-107's "refund events".
+     *
+     * **The amount comes from the WEBHOOK, not from the payment**, because
+     * PayPal allows partial refunds and more than one of them. Falling back to
+     * the full captured amount would silently turn a partial refund into a
+     * total one in the ledger and in the event.
+     *
+     * Nothing in this project ISSUES a refund; see `PaymentRefundedPayload`.
+     * This reports them.
+     */
+    private boolean refund(Payment payment, JsonNode event) {
+        JsonNode resource = event.get("resource");
+        String amount = resource == null ? null
+            : Optional.ofNullable(resource.get("amount"))
+                .map(a -> a.get("value"))
+                .filter(JsonNode::isString)
+                .map(JsonNode::asString)
+                .orElse(null);
+
+        if (amount == null) {
+            log.warn("A PayPal refund webhook carries no amount; not applying it");
+            return false;
+        }
+
+        java.math.BigDecimal refunded = new java.math.BigDecimal(amount);
+        if (!payment.refund(refunded)) {
+            log.warn("Payment {} is {} and cannot absorb a refund of {}",
+                payment.getId(), payment.getStatus(), amount);
+            return false;
+        }
+
+        String refundId = Optional.ofNullable(resource.get("id"))
+            .filter(JsonNode::isString).map(JsonNode::asString).orElse(null);
+
+        publisher.paymentRefunded(payment, refunded.toPlainString(), refundId);
+        return true;
     }
 
     private JsonNode parse(String rawBody) {
