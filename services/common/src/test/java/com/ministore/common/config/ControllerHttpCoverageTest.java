@@ -79,7 +79,8 @@ class ControllerHttpCoverageTest {
     private static final Set<String> KNOWN_GAPS = Set.of(
         // InternalAuthController removed 2026-11-29 — InternalAuthApiTest covers
         // it. This is what shrinking the list looks like.
-        "internal-identity-service/InternalUserController",
+        // InternalUserController removed 2026-12-06 — InternalUserApiTest covers
+        // it. Second of the five, and the one that cuts the dashboard's keys.
         "internal-identity-service/PermissionController",
         "internal-identity-service/ServiceTokenController",
         "catalog-service/ProductImageController");

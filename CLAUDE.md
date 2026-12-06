@@ -564,9 +564,11 @@ phases arrive (TASK-016).
   an anonymous visitor does not post `/refresh` before the first paint. `hasSession()` compares
   `=== 'true'`, which is also what makes an upgrading shopper's leftover token JSON read as no
   session.
-- **FOUR CONTROLLERS HAVE NO HTTP TEST, AND THEY ARE NAMED (v11.70, one closed in v11.71).**
-  `InternalUserController`, `PermissionController` and `ServiceTokenController` in
-  internal-identity-service, plus catalog's `ProductImageController`. `InternalAuthController`
+- **THREE CONTROLLERS HAVE NO HTTP TEST (v11.70; closed in v11.71 and v11.86).**
+  `PermissionController` and `ServiceTokenController` in internal-identity-service, plus
+  catalog's `ProductImageController`. **`InternalUserController` is covered (v11.86)** —
+  it cuts the dashboard's keys, and a `@PreAuthorize` is invisible to a service-layer
+  test by construction, because a proxy applies it and the test bypasses the proxy. `InternalAuthController`
   is covered (TASK-212) — it was first because staff login is the dashboard's only door. The first four matter most: that is the RBAC service, its
   `@PreAuthorize` rules are the dashboard's door, and an unasserted contract there means a
   refactor could open one silently. **`ControllerHttpCoverageTest` in `common` holds the
@@ -1170,7 +1172,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.85. Read the recent entries before starting a task — several record
+- Change Log is at v11.86. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
