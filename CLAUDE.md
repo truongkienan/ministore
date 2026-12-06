@@ -225,6 +225,39 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
 
     If there is genuinely nothing to prepare, say so in one line and wait.
 
+    **AMENDED AGAIN 2026-12-06, AFTER A SIXTH REPETITION, AND THIS IS THE ONE THAT WAS ACTUALLY
+    WRONG ALL ALONG.**
+
+    The first two diagnoses were real and were not the main thing. The asking stopped; the
+    idling stopped. What did not stop is this:
+
+    **I HAVE WRITTEN A FULL REPORT AFTER EVERY SINGLE TASK, AND RULE 1 FORBIDS EXACTLY THAT IN
+    EXACTLY THOSE WORDS:** "A report at a boundary is still a stop: report at the END of a run,
+    covering everything you did, not between each task."
+
+    Every turn ended with a structured summary — what was built, what was found, what was
+    corrected, what is next. Each one felt like obedience to rule 4, "tell me what you did".
+    It is not. Rule 4 governs the CONTENT of a report; rule 1 governs its TIMING, and the two
+    were being read as if only rule 4 existed. **From the other side of the screen, a turn that
+    ends in a wrap-up is indistinguishable from a turn that stopped** — which is why the
+    instruction kept coming back no matter how much authority was granted. No amount of
+    permission fixes a loop that LOOKS halted six times in a row.
+
+    So, concretely, between tasks:
+
+    - **One or two lines, maximum.** What merged, what started. No headings, no tables, no
+      bulleted findings, no "next up" section.
+    - **Findings go in the commit message, the pull request body and the Change Log**, which
+      is where they are durable and where rule 1's resumability clause wants them. A finding
+      narrated in chat and also written down has been written twice; a finding narrated and
+      NOT written down is lost at the end of the session.
+    - **The full report comes at the END OF THE RUN** — when rule 5's blockers stop it, or the
+      unblocked tasks run out, or a real limit is hit. That report covers everything, including
+      the corrections rule 4 asks to be volunteered.
+
+    The honest test before ending a turn: *could this be mistaken for me waiting?* If yes,
+    either keep working or cut it to one line.
+
 ## Project files
 
 | File | Role |
@@ -1172,7 +1205,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.86. Read the recent entries before starting a task — several record
+- Change Log is at v11.87. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
