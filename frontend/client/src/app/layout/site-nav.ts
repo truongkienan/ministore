@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter } from 'rxjs';
+import { NotificationService } from '../core/notification.service';
 import { CartService } from '../core/cart.service';
 
 /**
@@ -72,6 +73,13 @@ export class SiteNav {
    * yet" as well as for "empty".
    */
   protected readonly cartQuantity = inject(CartService).totalQuantity;
+
+  /**
+   * TASK-132. The unread badge, straight off the shared service for the same
+   * reason the cart count is: marking one read on the notifications page must
+   * move this without the nav knowing anything happened.
+   */
+  protected readonly unreadNotifications = inject(NotificationService).unread;
 
   /** Replaces Bootstrap's collapse plugin on the mobile menu. */
   protected readonly menuOpen = signal(false);

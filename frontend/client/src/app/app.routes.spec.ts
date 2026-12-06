@@ -55,17 +55,19 @@ describe('app routes', () => {
     expect(routes.length).toBeGreaterThan(5);
     expect(group, 'the guarded group was not found').toBeDefined();
     /*
-     * SEVEN SINCE TASK-129: the five signed-in pages plus PayPal's return
-     * page and its cancel redirect, both of which must be inside the guard —
-     * a capture is a request on the shopper's behalf.
+     * EIGHT SINCE TASK-132: the five original signed-in pages, PayPal's
+     * return page and cancel redirect (TASK-129), and the notifications page.
+     * All are behind the guard — a capture acts on the shopper's behalf, and
+     * notifications are the shopper's own messages.
      */
-    expect(group?.children?.length).toBe(7);
+    expect(group?.children?.length).toBe(8);
     /*
-     * FIFTEEN PAGES FROM SIXTEEN ENTRIES. TASK-129 added two routes and only
-     * one is a page: the cancel route redirects and renders nothing, so
-     * `isPage` excludes it above.
+     * SIXTEEN PAGES FROM SEVENTEEN ENTRIES. TASK-129 added two routes of
+     * which only one is a page — the cancel route redirects and renders
+     * nothing, so `isPage` excludes it — and TASK-132 added the
+     * notifications page.
      */
-    expect(pages.length).toBe(15);
+    expect(pages.length).toBe(16);
   });
 
   /**
@@ -196,6 +198,7 @@ describe('the protected set', () => {
       'checkout',
       'checkout/paypal/cancel',
       'checkout/paypal/return',
+      'notifications',
       'orders',
       'orders/:id',
       'wishlist',

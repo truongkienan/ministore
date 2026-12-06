@@ -159,6 +159,20 @@ export const PAYMENT = {
     `${API_BASE_URL}/api/v1/payments/${encodeURIComponent(orderId)}/paypal/capture`,
 } as const;
 
+/**
+ * The shopper's own notifications — TASK-132.
+ *
+ * `/me/` throughout: the customer comes from the token subject, so there is
+ * no id in any of these paths to get wrong.
+ */
+export const NOTIFICATIONS = {
+  list: `${API_BASE_URL}/api/v1/me/notifications`,
+  unreadCount: `${API_BASE_URL}/api/v1/me/notifications/unread-count`,
+  markRead: (id: string) =>
+    `${API_BASE_URL}/api/v1/me/notifications/${encodeURIComponent(id)}/read`,
+  markAllRead: `${API_BASE_URL}/api/v1/me/notifications/read`,
+} as const;
+
 export const WISHLIST = {
   get: `${API_BASE_URL}/api/v1/wishlist`,
   items: `${API_BASE_URL}/api/v1/wishlist/items`,
