@@ -317,6 +317,14 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-150 IS DONE; ORDERING IS STRUCTURAL AND GROUP NAMING WAS THE GAP (v11.96).**
+  `AbstractOutboxRelay` always keys on `aggregateId` from its single send site, so one
+  aggregate's events share a partition by construction. **Two services sharing a `group-id`
+  is the silent failure**: Kafka splits the partitions between them, each sees only SOME
+  events, and both report healthy with near-zero lag. `ConsumerGroupNamingTest` guards it.
+- **MATCH ON THE VALUE'S SHAPE, NOT ON THE ANNOTATION (v11.96).** Half the listeners write
+  `groupId = "..."` inline and half reference a constant — so matching `groupId =` would skip
+  exactly the services that factored the name out, which are the tidier ones.
 - **TASK-149 IS DONE; ALL NINE CONSUMERS WERE ALREADY IDEMPOTENT, BY FOUR MECHANISMS
   (v11.95).** Unique index, idempotency key on a business id, saga step ledger, and operations
   idempotent by nature. **There is no single pattern to grep for**, so the question is answered
@@ -1303,7 +1311,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.95. Read the recent entries before starting a task — several record
+- Change Log is at v11.96. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
