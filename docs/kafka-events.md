@@ -539,6 +539,100 @@ decisions only make sense together.
 Retention 30 days. **A non-empty DLT is an alert, not a log** — every message in one is a
 business event that never took effect.
 
+## Monitoring lag and dead-letter depth — TASK-152
+
+### Where to look today
+
+**Kafka UI** is the instrument, on `http://localhost:8081` — `kafbat/kafka-ui`, under
+docker-compose's `tools` profile, so `docker compose --profile tools up -d kafka-ui`. The cluster
+is named `ministore-local`.
+
+It serves both figures over REST, which matters because this project's automated checks cannot
+drive a browser:
+
+| What | Where |
+|---|---|
+| Dead-letter depth | `GET /api/clusters/ministore-local/topics` → `messagesCount` per topic |
+| Consumer lag, per group | `GET /api/clusters/ministore-local/consumer-groups/paged` → `consumerLag`, `state`, `members` |
+
+> **`messagesCount` is the count; `offsetMax` is a POSITION.** Summing `offsetMax` across
+> partitions overstates depth and reads as a non-empty dead-letter topic when the topic is empty
+> — retention has aged the records out while the offsets stay where they were. Measured: every
+> `.dlt` here reports `offsetMax` sums of 0–5 and `messagesCount` of 0.
+
+### Why `/actuator/metrics` is NOT exposed, and what would change that
+
+Spring Boot binds Kafka client metrics with no configuration —
+`KafkaMetricsAutoConfiguration` is auto-configured by `spring-boot-kafka`, and `micrometer-core`
+arrives with `spring-boot-starter-actuator` in `common`. Measured on a running order-service:
+**106 `kafka.*` metrics**, including
+
+- `kafka.consumer.fetch.manager.records.lag` — tagged `topic` *and* `partition`,
+- `kafka.consumer.fetch.manager.records.lag.avg` / `.lag.max`,
+- `kafka.consumer.coordinator.assigned.partitions`.
+
+They are nevertheless **not exposed over HTTP**, and that is deliberate.
+`management.endpoints.web.exposure.include` is `health,info` in all eleven services, and
+`/actuator/**` is `permitAll()` in all eleven — open on purpose, so `start-all.sh` can see a
+service come up. Adding `metrics` to that list would publish topic names, consumer group ids,
+request rates, datasource details and JVM internals on an **unauthenticated** port. That is the
+same class of disclosure v11.63 removed from the 401 challenge, and it is not worth paying for
+observability that Kafka UI already provides.
+
+**Reversal trigger:** Phase 16/17 introduces the monitoring stack. When it does, actuator metrics
+move to a separate management port bound to the loopback address, or behind a scraping sidecar —
+not onto the open service port. A Prometheus registry (`micrometer-registry-prometheus`) belongs
+with that work, not before it; nothing scrapes today, so adding it to all eleven services would
+be weight with no reader.
+
+### Two ways lag monitoring reports healthy while nothing is working
+
+**`lag.max` is `NaN` when a consumer has fetched nothing.** Measured, and `/actuator/metrics`
+renders it as the string `"NaN"`. Every comparison against NaN is false, so a rule of
+`lag.max > 1000` never fires — and neither does `lag.max < 1000`. An alert must treat a
+non-numeric lag as unknown, not as healthy.
+
+**The per-topic lag metric does not exist until a fetch returns records, and the endpoint answers
+404 rather than zero.** Measured on the same service twice: moments after startup, with all nine
+partitions assigned across two groups, the only lag meter registered was
+`kafka.consumer.fetch.manager.records.lag.max` — `records.lag` and `records.lag.avg` were
+**absent**, and `GET /actuator/metrics/kafka.consumer.fetch.manager.records.lag` returned **404**.
+On a consumer that had been running a while, all three existed and `records.lag` carried `topic`
+and `partition` tags. The `kafka.*` count itself grew from **89** to **106** as the consumer did
+work.
+
+So the metric set is not a fixed schema to build a dashboard against: it is whatever the client
+has had cause to report. A scraper polling immediately after a deployment finds nothing, and
+nothing is not healthy.
+
+**A consumer that never starts has no lag metric at all.** Lag is reported per *assigned*
+partition, so a listener that is switched off, crashed at startup, or gated behind a property
+contributes nothing — and **absent is indistinguishable from zero** on any dashboard. This is not
+hypothetical: TASK-152 found `order-service`'s `PaymentEventListener` gated on
+`ministore.payment-events.enabled`, defaulting to `false` and set nowhere, so it had been off
+since TASK-099. Kafka is the only route from payment-service to order-service, so every
+`PaymentSucceeded` went into a topic nobody was reading and paid orders stayed at PENDING.
+`ListenerGateTest` in `common` now asserts that a fail-closed gate is set explicitly.
+
+### What counts as alertable
+
+| Condition | Why it is an alert rather than a log |
+|---|---|
+| **Any `.dlt` with `messagesCount > 0`** | Each record is a business event that never took effect. Nothing retries it; replay is manual. |
+| **A consumer group whose `members` is 0 while its topic is receiving** | The consumer is gone. Lag will grow silently and no lag *threshold* catches a consumer that never fetched. |
+| **A group's `consumerLag` rising monotonically across three consecutive checks** | A single reading is traffic; a trend is a consumer that cannot keep up. |
+| **A group in state other than `STABLE` or `EMPTY` for more than a few minutes** | Continuous rebalancing. `kafka.consumer.coordinator.failed.rebalance.rate.per.hour` is the corroborating metric. |
+| **A non-numeric (`NaN`) lag on a group with assigned partitions** | Unknown, not healthy. See above. |
+
+`EMPTY` is normal here, incidentally: with no services running, all seven groups that have ever
+run report `state=EMPTY, members=0`. It means "the group exists and nobody is in it" — which is
+only an alert when the topic is actually receiving.
+
+**Nothing pages anyone today**, and that remains true after this task. The recoverer's ERROR log
+line is still the only active signal, as TASK-203 recorded. What TASK-152 adds is a definition of
+what to alert on and a measured account of where the figures come from, so that the Phase 16/17
+work has something to implement rather than a sentence saying a non-empty DLT matters.
+
 Replay is manual and deliberate: fix the defect, then republish the messages to the source topic.
 Consumer idempotency is what makes replay safe.
 

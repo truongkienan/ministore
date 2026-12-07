@@ -317,6 +317,27 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-152 IS DONE, AND IT FOUND A CONSUMER SWITCHED OFF SINCE TASK-099 (v11.98).**
+  order-service's `PaymentEventListener` is gated on `ministore.payment-events.enabled`,
+  defaulting to **false** and set NOWHERE - its javadoc said "Phase 10 sets it true" and Phase 10
+  finished at TASK-109. **Kafka is the only route from payment-service to order-service**, so
+  every `PaymentSucceeded` went to a topic nobody read and paid orders stayed PENDING. Verified
+  live: that consumer appeared ZERO times in the startup log before the fix, six partitions after.
+- **A LISTENER METHOD TEST CANNOT SEE `autoStartup` (v11.98).** All 252 order-service tests call
+  `payments.onPaymentEvent(...)` directly, which bypasses the gate - the gate is configuration,
+  the tests are logic, and nothing compared them. `ListenerGateTest` does now. **Fail-closed vs
+  fail-safe is the lesson**: the outbox relays use `matchIfMissing = true`, so absent config
+  leaves them ON; a `:false` default silently disables a consumer.
+- **A DISABLED CONSUMER HAS NO LAG METRIC AT ALL, SO ABSENT READS AS ZERO (v11.98).** Measured:
+  `records.lag` is **404** until a fetch returns records, `lag.max` reads **`NaN`** before then
+  (and every NaN comparison is false), and `kafka.*` grew 89 -> 106 as the consumer worked. Also
+  **`messagesCount` is DLT depth; `offsetMax` is a POSITION** - summing it reports a non-empty
+  DLT when retention has emptied it. Alert on a group's `members`, not only on a lag threshold.
+- **`/actuator/metrics` STAYS CLOSED, DELIBERATELY (v11.98).** `/actuator/**` is `permitAll()` in
+  all eleven services so `start-all.sh` can probe health, so exposing `metrics` would publish
+  topics, groups, rates and datasource details unauthenticated. Lag and DLT depth come from
+  **Kafka UI's REST API** - port 8081, `tools` profile, cluster `ministore-local`. Reversal
+  trigger: Phase 16/17 moves actuator to a loopback management port.
 - **TASK-151 IS DONE; THE MECHANISM EXISTED AND THE ELEVENTH SERVICE WAS OUTSIDE IT (v11.97).**
   TASK-203 built the retry ladder and DLT parking for ten services; notification-service arrived
   five tasks later consuming two topics and declaring NEITHER dead-letter topic. **It worked by
@@ -1326,7 +1347,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.97. Read the recent entries before starting a task — several record
+- Change Log is at v11.98. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
