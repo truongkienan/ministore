@@ -8,12 +8,16 @@
 
 ## Topics
 
-Five topics, one per aggregate. Not one per event type — Kafka guarantees ordering only
+**Six** topics, one per aggregate. Not one per event type — Kafka guarantees ordering only
 *within a partition*, so every event about the same order must share a topic and a key.
+
+> This line read "Five topics" above a table of six until TASK-152 — `audit-events` arrived
+> later and only the table was updated. The same drift had put five dead-letter topics in the
+> section below, where there are six.
 
 | Topic | Key | Producer | Consumers | Partitions | Retention |
 |---|---|---|---|---|---|
-| `customer-events` | `customerId` | `customer-auth-service` | `customer-service`, `notification-service` | 3 | 7 days |
+| `customer-events` | `customerId` | `customer-auth-service` | `customer-service` | 3 | 7 days |
 | `product-events` | `productId` | `catalog-service` | `inventory-service` | 3 | 7 days |
 | `inventory-events` | `variantId` | `inventory-service` | `order-service` | 3 | 7 days |
 | `order-events` | `orderId` | `order-service` | `inventory-service`, `payment-service`, `notification-service`, `cart-service` | 6 | 30 days |
@@ -447,8 +451,12 @@ carries one service's group into another splits the stream: each sees only some 
 nothing errors, and both report healthy with near-zero lag. `ConsumerGroupNamingTest` in `common`
 asserts that a group's service half is the service declaring it — see TASK-150.
 
-> **TASK-151 removed a row from this table that named a group nothing declares.** It read
-> `notification-service.customer-events`, specified in TASK-008 and never built:
+> **TASK-151 removed a row from this table that named a group nothing declares, and TASK-152
+> had to finish the job.** The topics table above still listed `notification-service` as a
+> `customer-events` consumer, so the two tables contradicted each other — removing a group row
+> without correcting the consumer list left exactly the half-truth this document is supposed to
+> settle. The row read `notification-service.customer-events`, specified in TASK-008 and never
+> built:
 > `DomainEventListener` subscribes to `order-events` and `payment-events` only, and its handled
 > set is the five order events plus `PaymentSucceeded` and `PaymentFailed`. A welcome email on
 > `CustomerRegistered` would be a reasonable feature and is not one this system has. The table
