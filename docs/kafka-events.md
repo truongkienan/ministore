@@ -427,7 +427,6 @@ One group per service-and-topic pair, named `{service}.{topic}`.
 | Group | Topic | Service |
 |---|---|---|
 | `customer-service.customer-events` | `customer-events` | `customer-service` |
-| `notification-service.customer-events` | `customer-events` | `notification-service` |
 | `inventory-service.product-events` | `product-events` | `inventory-service` |
 | `order-service.inventory-events` | `inventory-events` | `order-service` |
 | `inventory-service.order-events` | `order-events` | `inventory-service` |
@@ -441,6 +440,19 @@ One group per service-and-topic pair, named `{service}.{topic}`.
 Separate groups mean each service keeps its own offset and its own copy of the stream. If
 `notification-service` falls an hour behind, `inventory-service` is unaffected — they are not
 competing for the same messages.
+
+**Two services sharing a `group-id` is the failure this convention exists to prevent, and it is
+silent.** Kafka divides a topic's partitions between the members of a group, so a copy-paste that
+carries one service's group into another splits the stream: each sees only some of the events,
+nothing errors, and both report healthy with near-zero lag. `ConsumerGroupNamingTest` in `common`
+asserts that a group's service half is the service declaring it — see TASK-150.
+
+> **TASK-151 removed a row from this table that named a group nothing declares.** It read
+> `notification-service.customer-events`, specified in TASK-008 and never built:
+> `DomainEventListener` subscribes to `order-events` and `payment-events` only, and its handled
+> set is the five order events plus `PaymentSucceeded` and `PaymentFailed`. A welcome email on
+> `CustomerRegistered` would be a reasonable feature and is not one this system has. The table
+> now lists groups that exist.
 
 ## Ordering guarantees
 
@@ -486,11 +498,43 @@ behind it.
 
 ## Dead-letter topics
 
-One per source topic: `customer-events.dlt`, `product-events.dlt`, `inventory-events.dlt`,
-`order-events.dlt`, `payment-events.dlt`.
+One per source topic — **six, not the five this section used to list.** `audit-events.dlt` was
+missing from it, while `internal-identity-service` has declared it since TASK-203; Change Log
+v11.0 even records a defect about that exact topic failing to be created. Corrected by TASK-151.
+
+| Dead-letter topic | Declared by | Because it consumes |
+|---|---|---|
+| `customer-events.dlt` | `customer-service` | `customer-events` |
+| `product-events.dlt` | `inventory-service` | `product-events` |
+| `inventory-events.dlt` | `order-service` | `inventory-events` |
+| `order-events.dlt` | `cart-service`, `inventory-service`, `payment-service`, `notification-service` | `order-events` |
+| `payment-events.dlt` | `order-service`, `notification-service` | `payment-events` |
+| `audit-events.dlt` | `internal-identity-service` | `audit-events` |
+
+**The CONSUMER declares its own parking space, never the producer.** `{topic}.dlt` cannot say
+which consumer failed, so it belongs to whoever failed — which is why `order-events.dlt` has four
+declarers and that is correct rather than duplication. The broker runs with
+`auto.create.topics.enable=false`, so a declaration is the only thing that makes the topic exist;
+co-declarers must agree on partitions and replicas, which `TopicDeclarationTest` asserts because
+Kafka never shrinks a topic and whichever service wins the startup race wins permanently.
+
+**An undeclared destination makes the recoverer's own publish fail, and the record it was parking
+is dropped instead** — the one mechanism against silent loss becoming another source of it.
+`DeadLetterTopicCoverageTest` in `common` asserts that every consumed topic has its DLT declared
+by the consumer, because no test inside a service can see what another service failed to declare.
+TASK-151 added it after finding `notification-service` — the eleventh service, built five tasks
+after the error handler — consuming two topics and declaring neither DLT. Its parking worked
+anyway, because three other services declare `order-events.dlt` and `order-service` declares
+`payment-events.dlt`: **the rule was being satisfied by coincidence.**
 
 Each dead-lettered message keeps the original envelope and adds headers recording the failing
 consumer group, exception class, message, stack trace, and timestamp.
+
+Dead-letter topics have **one partition** against their sources' three or six, being sized for
+human inspection rather than throughput. That is why the recoverer resolves to partition **-1**
+rather than preserving the source partition: a record from `order-events` partition 4 has nowhere
+to go in a one-partition topic, and Spring's default resolver would attempt exactly that. The two
+decisions only make sense together.
 
 Retention 30 days. **A non-empty DLT is an alert, not a log** — every message in one is a
 business event that never took effect.

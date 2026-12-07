@@ -317,6 +317,21 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-151 IS DONE; THE MECHANISM EXISTED AND THE ELEVENTH SERVICE WAS OUTSIDE IT (v11.97).**
+  TASK-203 built the retry ladder and DLT parking for ten services; notification-service arrived
+  five tasks later consuming two topics and declaring NEITHER dead-letter topic. **It worked by
+  coincidence** - three other services declare `order-events.dlt` and order-service declares
+  `payment-events.dlt`. With `auto.create.topics.enable=false`, an undeclared destination makes
+  the recoverer's own publish FAIL and the record it was parking is lost.
+  `DeadLetterTopicCoverageTest` guards it; **the consumer declares its own parking space.**
+- **A GROUP NAME IN PROSE IS NOT A CONSUMER (v11.97).** TASK-150's scan matched the bare
+  `<service>.<topic>` shape anywhere, and a comment saying a group **does not exist** was read as
+  declaring one - failing a correct service. Match a quoted Java literal or a `group-id:` yaml
+  value; `ConsumerGroups` is the shared scanner. **A guard that cries wolf gets switched off.**
+- **`shell=True` WITH `./mvnw` MEANS MAVEN NEVER RUNS, AND EVERY PROBE REPORTS CAUGHT (v11.97).**
+  cmd.exe cannot execute that path, so all four verdicts were worthless. **Only the clean-tree
+  sanity check saw it** - the third time that step has found a real defect. Read Maven's own
+  `Tests run:` line and RAISE when it is absent; never infer a verdict from the exit code alone.
 - **TASK-150 IS DONE; ORDERING IS STRUCTURAL AND GROUP NAMING WAS THE GAP (v11.96).**
   `AbstractOutboxRelay` always keys on `aggregateId` from its single send site, so one
   aggregate's events share a partition by construction. **Two services sharing a `group-id`
@@ -1311,7 +1326,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.96. Read the recent entries before starting a task — several record
+- Change Log is at v11.97. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
