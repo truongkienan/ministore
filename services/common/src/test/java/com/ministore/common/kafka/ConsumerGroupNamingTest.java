@@ -4,15 +4,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -44,6 +40,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * shape finds both, because a constant's value is still a literal somewhere
  * in the same service.
  *
+ * ---------------------------------------------------------------------------
+ * THE SCAN MOVED TO `ConsumerGroups` IN TASK-151, AND NARROWED.
+ * ---------------------------------------------------------------------------
+ * Matching the bare shape anywhere in a file also matches PROSE. There are two
+ * such mentions in this repository — comments in inventory-service naming
+ * groups, one of them stating that a group deliberately does NOT exist — and
+ * TASK-151's dead-letter guard read one as a declaration and failed on a
+ * correct service. Both tests now match a quoted Java literal or a `group-id:`
+ * yaml value: the syntactic positions that MEAN "this service joins this
+ * group". This test did not fail on those two comments only because they
+ * happened to name their own service, so the fragility was latent here and
+ * active there.
+ *
  * `common` cannot see other modules on its test classpath, which is why this
  * reads source text — the same reason `RouteCoverageTest` reads configuration.
  */
@@ -55,41 +64,11 @@ class ConsumerGroupNamingTest {
         "customer-events", "product-events", "inventory-events",
         "order-events", "payment-events", "audit-events");
 
-    /** `cart-service.order-events` and friends, wherever they appear. */
-    private static final Pattern GROUP = Pattern.compile(
-        "\\b([a-z-]+-service)\\.([a-z-]+-events)\\b");
+    private static final Path SERVICES = Path.of("..");
 
-    private static Path repositoryRoot() {
-        return Path.of("").toAbsolutePath().getParent().getParent();
-    }
-
-    /** Every `service -> group name` pairing found in that service's own sources. */
-    private static List<String[]> declaredGroups() throws IOException {
-        List<String[]> found = new ArrayList<>();
-
-        try (Stream<Path> tree = Files.walk(repositoryRoot().resolve("services"))) {
-            List<Path> sources = tree
-                .filter(Files::isRegularFile)
-                .filter(path -> {
-                    String p = path.toString().replace('\\', '/');
-                    return (p.endsWith(".java") || p.endsWith(".yml"))
-                        && p.contains("/src/main/")
-                        && !p.contains("/target/");
-                })
-                .toList();
-
-            for (Path source : sources) {
-                String p = source.toString().replace('\\', '/');
-                String owner = p.split("/services/")[1].split("/")[0];
-
-                Matcher matcher = GROUP.matcher(Files.readString(source));
-                while (matcher.find()) {
-                    found.add(new String[]{owner, matcher.group(0),
-                        matcher.group(1), matcher.group(2)});
-                }
-            }
-        }
-        return found;
+    /** Every `service -> group name` pairing declared in that service's own sources. */
+    private static List<ConsumerGroups.Declared> declaredGroups() throws IOException {
+        return ConsumerGroups.scan(SERVICES);
     }
 
     /**
@@ -104,9 +83,10 @@ class ConsumerGroupNamingTest {
     void everyGroupIsNamedForTheServiceThatDeclaresIt() throws IOException {
         List<String> mismatched = new ArrayList<>();
 
-        for (String[] group : declaredGroups()) {
-            if (!group[0].equals(group[2])) {
-                mismatched.add("%s declares \"%s\"".formatted(group[0], group[1]));
+        for (ConsumerGroups.Declared group : declaredGroups()) {
+            if (!group.declaringService().equals(group.namedService())) {
+                mismatched.add("%s declares \"%s\""
+                    .formatted(group.declaringService(), group.group()));
             }
         }
 
@@ -124,9 +104,9 @@ class ConsumerGroupNamingTest {
     void everyGroupNamesARealTopic() throws IOException {
         List<String> unknown = new ArrayList<>();
 
-        for (String[] group : declaredGroups()) {
-            if (!TOPICS.contains(group[3])) {
-                unknown.add(group[1]);
+        for (ConsumerGroups.Declared group : declaredGroups()) {
+            if (!TOPICS.contains(group.topic())) {
+                unknown.add(group.group());
             }
         }
 
