@@ -175,9 +175,13 @@ customer-service's REST responses through four hand-written records under `clien
 carry `@JsonIgnoreProperties(ignoreUnknown = true)`, so an ADDED producer field is correctly
 ignored and a RENAMED one arrives as null with nothing raised.
 
-**It is a Java test and not an Angular spec** because TASK-162 asks that a breaking change fail
-a build, and neither Angular suite is run by Maven or by CI. A spec under `frontend/` would be
-the natural home and would fail nothing.
+**It is a Java test and not an Angular spec**, for one durable reason and one contingent one.
+The durable one: an Angular spec cannot see the Java side of the contract at all — the DTOs are
+not on its module graph and jsdom has no access to `services/`. The contingent one, true as of
+TASK-162: the task asks that a breaking change fail a build, and neither Angular suite is run by
+Maven or by CI yet, so a spec under `frontend/` would be the natural home and would fail
+nothing. **TASK-163 changes the second and not the first**, so this test does not move when it
+lands.
 
 **gRPC, `GrpcRegistrationTest`.** `ContractShapeTest` already pins the field numbers, types,
 repeated-ness, exact field counts, both service names and both full method paths — the wire

@@ -45,12 +45,20 @@ import static org.assertj.core.api.Assertions.assertThat;
  * ---------------------------------------------------------------------------
  * WHY THIS IS A JAVA TEST AND NOT AN ANGULAR SPEC.
  * ---------------------------------------------------------------------------
- * TASK-162 asks that a breaking change "fails a build rather than a page", and
- * **neither Angular suite is run by Maven or by CI today** — see docs/testing.md.
- * A spec under frontend/ would be the natural home and would not fail anything.
- * This is the same reasoning that puts RouteCoverageTest, ServicePortTest and
- * OutboxPairingTest where they are: the property belongs to no single module,
- * and `common` is the module every other one builds after.
+ * **An Angular spec cannot see the Java side of the contract**, which is the
+ * durable half of the reason: the DTOs are not on its module graph, and jsdom
+ * has no access to `services/`. That alone decides it, and it stays true
+ * whatever CI learns to run.
+ *
+ * The contingent half, true as of TASK-162: TASK-162 asks that a breaking
+ * change "fails a build rather than a page", and **neither Angular suite is
+ * run by Maven or by CI yet** — see docs/testing.md. TASK-163 is the task that
+ * changes that, and it does not move this test, because the first reason is
+ * unaffected.
+ *
+ * This is also the same reasoning that puts RouteCoverageTest, ServicePortTest
+ * and OutboxPairingTest where they are: the property belongs to no single
+ * module, and `common` is the module every other one builds after.
  *
  * Source text rather than reflection, for the reason those tests record:
  * `common` cannot see the other modules on its test classpath, and it
