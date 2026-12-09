@@ -33,6 +33,29 @@ Kafka only needs to hold events long enough for a consumer to recover from an ou
 payment get 30 days because reprocessing them has financial consequences and deserves a wider
 window.
 
+> **THE RETENTION COLUMN IS AN INTENTION, NOT THE RUNNING CONFIGURATION — MEASURED BY TASK-153
+> AGAINST A LIVE BROKER.** Nothing sets it. **No `NewTopic` declaration in this project calls
+> `.config(...)` at all**, so every topic takes the broker default, and that default is
+> `log.retention.hours=168` — **seven days, for all twelve topics.** `kafka-configs.sh
+> --describe` returns an empty dynamic-config set for `order-events` and `audit-events`; the
+> three topics the column says should keep 7 days are correct only by coincidence.
+>
+> Two of these matter operationally rather than cosmetically. **`audit-events` is the audit
+> trail** and the column claims 365 days; `internal-identity-service`'s own `KafkaConfig`
+> javadoc even contrasts "audit-events' 365 days" with a parked record's shorter window. And
+> **every `.dlt` is also seven days**, while the dead-letter section below says 30 — so a parked
+> business event, which TASK-152 made an alertable condition precisely because it never took
+> effect, is **deleted a week later** whether or not anyone looked at it.
+>
+> Fixing this is a change to the running system rather than to this document, and it is not a
+> one-line one: Kafka applies a `NewTopic` config **only at creation**, so adding `.config(...)`
+> would correct a fresh environment while leaving these twelve topics exactly as they are — an
+> explicit `kafka-configs.sh --alter` is needed for the existing ones. That is the same
+> "whichever declaration wins the race wins permanently" property `TopicDeclarationTest` guards.
+> **TASK-214 is raised for it.** The column is left stating the intention, with this note, rather
+> than rewritten to say "7 days" everywhere — because the reasoning behind 30 and 365 is sound
+> and discarding it to make a table true would be the wrong correction.
+
 **Partition counts are chosen deliberately.** Kafka can increase them later but never decrease,
 and increasing changes the key-to-partition mapping — which silently breaks ordering for keys
 already in flight. Six partitions on the busy topics leaves room to scale consumers without
@@ -653,18 +676,46 @@ on the same message.
 The rule: **rely on a database constraint, not on remembering.** An in-memory "have I seen this?"
 set does not survive a restart and is not shared across replicas.
 
-| Consumer | What makes it idempotent |
-|---|---|
-| `customer-service` ← `CustomerRegistered` | Profile insert keyed by `customerId`; a duplicate violates the primary key |
-| `inventory-service` ← `ProductCreated` | `inventories` primary key `(variant_id, warehouse_id)` |
-| `inventory-service` ← `OrderCreated` | `UNIQUE (reference_type, reference_id, type)` on `inventory_transactions` — a second reservation for the same order cannot insert |
-| `payment-service` ← `OrderCreated` | `UNIQUE (order_id)` on `payments` |
-| `order-service` ← `PaymentSucceeded` | Status transitions are guarded; PAID → PAID is a no-op |
-| `notification-service` ← any | Unique index on `sourceEventId`, which stores the envelope's `eventId` |
-| `internal-identity-service` ← `OrderStatusChanged` | Unique index on `audit_logs.source_event_id`, the same pattern — added by TASK-096's V4 |
+**All nine consumers are idempotent, by FOUR different mechanisms — not one.** This table was
+rewritten by TASK-153 from `ConsumerIdempotencyTest`'s registry in `common`, which is the
+verified source: TASK-149 answered the question per listener by reading the code, and
+`DocumentedIdempotencyTest` now fails if this table and that registry disagree.
 
-Every one of these constraints was specified in TASK-006 before this catalog existed. They were
-put there for exactly this.
+| Consumer | Mechanism | What makes it idempotent |
+|---|---|---|
+| `cart-service` ← `order-events` | natural | Clearing a cart is a Redis `DEL`, and deleting a missing key is a no-op |
+| `customer-service` ← `customer-events` | natural | `createIfAbsent`, which is the guard in the method name |
+| `inventory-service` ← `product-events` | natural | `ensureStockRows` creates only what is absent, so a replay adds nothing |
+| `inventory-service` ← `order-events` | unique index | On `inventory_transactions`, **scoped to `reference_type = 'ORDER'`** since V4 — a partial index, because a second manual receipt of the same variant must stay legal |
+| `internal-identity-service` ← `audit-events` | unique index | `uq_audit_logs_source_event` on the Kafka event id |
+| `notification-service` ← `order-events`, `payment-events` | unique index | **`(sourceEventId, channel)`** plus a caught `DuplicateKeyException` — widened by TASK-114, because one event now produces an in-app AND an email document |
+| `order-service` ← `inventory-events` | saga step ledger | `alreadyRecorded(envelope)` against `order_saga_steps`, whose unique constraint uses `NULLS NOT DISTINCT` so two nulls collide (TASK-096) |
+| `order-service` ← `payment-events` | saga step ledger | The same `alreadyRecorded` guard on `order_saga_steps` |
+| `payment-service` ← `order-events` | idempotency key | Derived from the **order** id, not the event id — TASK-097 found the same order arriving under a different `eventId` |
+
+**The variety is the point.** There is no single pattern to grep for, so "is this consumer
+idempotent?" cannot be answered mechanically — it has to be answered per listener and written
+down, which is what the registry does and what this table mirrors.
+
+> **THREE ROWS OF THE PREVIOUS VERSION WERE WRONG, AND THEY WERE WRONG IN A PARTICULAR WAY.**
+> It claimed `order-service` ← `PaymentSucceeded` was safe because "status transitions are
+> guarded; PAID → PAID is a no-op", that `customer-service` relied on "a duplicate violates the
+> primary key", and that `inventory-service` ← `ProductCreated` relied on the `inventories`
+> primary key. All three are plausible, all three are what you would assume from the schema, and
+> none is what the code does — the real mechanisms are a saga step ledger, `createIfAbsent` and
+> `ensureStockRows`, none of which ever attempts the insert that would violate anything.
+>
+> Change Log v11.95 records the same three mistakes being made independently in
+> `ConsumerIdempotencyTest`'s first draft, written from inference, where **all three tests
+> passed** — a registry only checks that a line exists, never that it is true. Reading the code
+> gave different answers both times. Two rows were also simply stale: the partial index arrived
+> in V4 and the compound notification index in TASK-114. And two listeners were **missing
+> entirely**, cart-service's and order-service's inventory consumer, so the table described seven
+> of nine.
+
+The constraint-backed rows were specified in TASK-006, before this catalog existed. The point
+stands for them: **rely on a database constraint, not on remembering.** The natural and
+ledger-based rows are the ones that needed reading rather than assuming.
 
 ## The outbox relay
 

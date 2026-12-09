@@ -317,6 +317,18 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-153 IS DONE; THE IDEMPOTENCY TABLE HAD 7 ROWS FOR 9 CONSUMERS, 3 OF THEM FALSE
+  (v11.99).** It credited "status transitions are guarded; PAID -> PAID is a no-op" and two
+  primary-key violations. **All three are what the SCHEMA suggests and none is what the code
+  does** - saga step ledger, `createIfAbsent`, `ensureStockRows`. v11.95 records the identical
+  three inferences being made in `ConsumerIdempotencyTest`'s first draft, where all three tests
+  passed. The table now mirrors that registry; `DocumentedIdempotencyTest` guards coverage.
+- **KAFKA RETENTION IS DOCUMENTED AND NOT CONFIGURED (v11.99, measured live).** **No `NewTopic`
+  here calls `.config(...)`**, so `log.retention.hours=168` applies to all twelve topics -
+  **7 days**, against a documented 30 for order/payment, 365 for audit and 30 for every `.dlt`.
+  So **a parked DLT record is deleted after a week**, the very records TASK-152 made alertable.
+  **TASK-214 raised**: a `NewTopic` config applies only at CREATION, so existing topics need an
+  explicit `--alter` - a change to the running system, not a documentation fix.
 - **TASK-152 IS DONE, AND IT FOUND A CONSUMER SWITCHED OFF SINCE TASK-099 (v11.98).**
   order-service's `PaymentEventListener` is gated on `ministore.payment-events.enabled`,
   defaulting to **false** and set NOWHERE - its javadoc said "Phase 10 sets it true" and Phase 10
@@ -1347,7 +1359,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.98. Read the recent entries before starting a task — several record
+- Change Log is at v11.99. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
