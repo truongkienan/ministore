@@ -264,6 +264,74 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   and the `X-User-*` strip must move into `common` so that it runs in every service rather
   than only at the edge.
 
+- **One image shape for all eleven services, built from the module it lives in** (TASK-164).
+  A multi-stage Dockerfile per service: `maven:3.9.16-eclipse-temurin-17` to build, then
+  `eclipse-temurin:17-jre-alpine` to run as a non-root numeric UID with container-aware heap
+  sizing. The eleven files differ only in the module path and the ports, and
+  `DockerfileConsistencyTest` fails if they drift.
+
+  Rationale, decision by decision, because each alternative fails quietly rather than loudly:
+
+  **`-pl <module> -am`, not the whole reactor.** Also-make builds the parent, `contracts`,
+  `common` and the one service — four modules of fourteen. Building everything in each of
+  eleven images multiplies the slowest step by eleven for no benefit, and this is already
+  the project's own convention in CLAUDE.md's Local commands table.
+
+  **Maven pinned to 3.9.16, matching `.mvn/wrapper`.** `maven:3.9` floats, so an image would
+  silently build with a different Maven than CI and a developer machine. Using `./mvnw`
+  instead would honour the pin and re-download the distribution on every build for the same
+  result.
+
+  **`-DskipTests`.** The suite needs PostgreSQL, Redis, Kafka and MongoDB through
+  Testcontainers, which would mean a Docker daemon inside the build. CI runs it in its own
+  job (TASK-163) where those containers exist. An image build that cannot run the tests
+  should not appear to.
+
+  **A JRE, not a JDK, and alpine.** No compiler in production. Alpine matches the house style
+  — `infra/docker-compose.yml` pins `postgres:17-alpine` and `redis:8-alpine` — and is pinned
+  by tag for the same reason every image there is. Accepted cost: musl rather than glibc, so a
+  native library with a glibc assumption would fail at runtime rather than at build time.
+  Reversal trigger: any native dependency, or a JVM crash that differs between alpine and
+  jammy; `eclipse-temurin:17-jre-jammy` is the swap.
+
+  **A numeric UID, 10001, not just a name.** Phase 17's `runAsNonRoot` checks the UID and
+  will not resolve a name out of the image.
+
+  **`-XX:MaxRAMPercentage=75.0`.** `UseContainerSupport` is already the default in 17, so the
+  JVM reads the cgroup limit rather than the host's RAM. What it does not do by default is
+  leave room outside the heap: the default 25% heaps 256 MB in a 1 GB container and spends
+  its life in GC. Nothing fails — it is merely slow, which is the hardest kind of defect to
+  attribute. `-XX:+ExitOnOutOfMemoryError` so an orchestrator restarts a process that can no
+  longer make progress, instead of one thread dying while the service stays "up" and fails
+  every request.
+
+  **`ENTRYPOINT ["sh", "-c", "exec java ..."]`.** Shell form so `$JAVA_OPTS` expands, and
+  `exec` so java becomes PID 1 and receives SIGTERM directly. Without `exec` the shell is
+  PID 1, swallows the signal, and the container is SIGKILLed after the grace period.
+  Measured on api-gateway: `docker stop` returns in **1s** and the log reads "Commencing
+  graceful shutdown" then "Graceful shutdown complete".
+
+  **A `.dockerignore`, which is not optional at this size.** Docker sends the entire build
+  context to the daemon before the build starts, once per image. Measured before the file
+  existed: **1.9 GB**, of which `services/*/target` was 1.1 GB against **4.3 MB** of actual
+  Java source, plus 589 MB of `node_modules`, 145 MB of `frontend/` that no backend image
+  needs, and 29 MB of `.git`. With the file, **4.0 MB** — and eleven builds each pay it. The
+  build works either way, which is precisely why the cost is invisible. It is a deny-list
+  rather than an allow-list on purpose: `*` plus `!pom.xml` is tighter and silently omits a
+  new module's sources the day someone adds one.
+
+  **Secrets are mounted, never baked.** `infra/.env` and `infra/keys/` are excluded by the
+  `.dockerignore` as well as by `.gitignore`, because git-ignoring a file does not stop a
+  build context from copying it. api-gateway was verified by mounting its public key
+  read-only at runtime and passing the path by environment variable — which is how it should
+  work in a cluster too (rule 6).
+
+  Accepted cost of the whole shape: eleven near-identical files rather than one
+  parameterised build. The task asks for a Dockerfile per service, and a single shared one
+  would need a build argument that nothing checks — so the duplication is real and
+  `DockerfileConsistencyTest` is what makes it safe, the same trade `ServicePortTest` already
+  makes for ports.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for

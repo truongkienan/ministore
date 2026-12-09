@@ -131,6 +131,7 @@ hand, where divergence is silent:
 | `GatewayBypassTest` | No service outside api-gateway reads an `X-User-*` header | The strip is in the gateway, one hop from what it protects |
 | `RestContractTest` | Every field the Angular apps declare exists on the Java DTO they read it from | Three chained-call wire types nothing had paired |
 | `GrpcRegistrationTest` | Every rpc is implemented, and every implementation carries `@GrpcService` | A plain `@Service` keeps the bean and serves nothing |
+| `DockerfileConsistencyTest` | Eleven Dockerfiles stay one shape, and `EXPOSE` agrees with the launcher | `EXPOSE` is a fourth hand-written copy of every port |
 
 The table is the shape of the layer rather than a full inventory — the `RouteCoverageTest`
 family has grown with most phases since, and `services/common/src/test` is the list.
@@ -232,6 +233,54 @@ tell a working signature check from an absent one however green it is. Measured 
 deleting the audience validator from order-service left 257 of its tests green, and from
 payment-service 103 of its own.
 
+## A port is written by hand in four places — TASK-164
+
+`ServicePortTest` guards three: the service's `application.yml` default, `start-all.sh`'s
+SERVICES array, and the parent pom's module list. Its own javadoc records why that matters —
+**two services on one port is loud**, because the second fails to bind, while **the files
+merely disagreeing is quiet.**
+
+A Dockerfile's `EXPOSE` is the fourth, and the quietest of the four: `EXPOSE` is documentation
+that Compose and Kubernetes read, so a wrong number publishes or probes a port nothing listens
+on while the service inside is perfectly healthy. v11.42 records that `ServicePortTest`'s own
+first version covered two of its three files and a break probe found the third — so adding
+eleven files to that invariant without extending the guard would have walked straight back into
+it. `DockerfileConsistencyTest` closes it, and also covers the gRPC ports, which **no other
+guard sees at all**: `start-all.sh` waits on HTTP health only, so catalog's 9094 and inventory's
+9095 are invisible to it.
+
+It asserts shape as well as ports, because every requirement in that file is **silently absent
+rather than broken** — the image builds, the service starts, and it runs as root, or heaps a
+quarter of its container, or is SIGKILLed on every deploy:
+
+| Line | What its absence costs |
+|---|---|
+| `FROM eclipse-temurin:17-jre-alpine` | a compiler shipped to production |
+| `USER 10001:10001` | runs as root; Phase 17's `runAsNonRoot` then refuses the pod |
+| `-XX:MaxRAMPercentage=75.0` | the default 25% heaps 256 MB in a 1 GB container |
+| `-XX:+ExitOnOutOfMemoryError` | one dead thread behind a healthy-looking service |
+| `exec java $JAVA_OPTS` | the shell is PID 1 and swallows SIGTERM |
+| `-am -DskipTests package` | all fourteen modules built, eleven times over |
+
+**Source text, not a Docker build**, deliberately: it must fail in the ordinary Maven build on
+a machine with no Docker daemon, in milliseconds. It runs in 0.5s.
+
+### What a passing build does not prove, and how TASK-164 checked instead
+
+`docker build` succeeding says nothing about *which* service is inside. Each image was verified
+by reading `Start-Class` out of `/app/app.jar`'s manifest — `unzip` is present in the alpine
+JRE — and all eleven hold their own application class. That matters because copy-paste between
+eleven near-identical files makes "builds the wrong module" the likeliest error of the lot, and
+such an image would build and run perfectly as the wrong service.
+
+The runtime claims were measured on api-gateway rather than reasoned about: `uid=10001` from
+`id` inside the container, `java -XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError` read
+from `/proc/1/cmdline` (so `exec` demonstrably made java PID 1), `Started
+ApiGatewayApplication in 8.652 seconds`, `/actuator/health` **UP** over the published port, and
+`docker stop` returning in **1s** with "Graceful shutdown complete" — where a swallowed SIGTERM
+would have waited the full grace period. Its key was mounted read-only at runtime and its path
+passed by environment variable, never baked into the image.
+
 ## What CI runs — TASK-163
 
 `.github/workflows/build.yml`, on **every push** and every pull request.
@@ -240,9 +289,15 @@ Three jobs, in parallel:
 
 | Job | What it runs | Roughly |
 |---|---|---|
-| `backend (Maven)` | `./mvnw -B verify` over all fourteen modules | 11–13 min |
-| `frontend (client)` | `npm ci`, `npm test`, `npm run build` | 2 min |
-| `frontend (dashboard)` | the same | 2 min |
+| `backend (Maven)` | `./mvnw -B verify` over all fourteen modules | 12–13 min |
+| `frontend (client)` | `npm ci`, `npm test`, `npm run build` | 40s |
+| `frontend (dashboard)` | the same | 40s – 1.5 min |
+
+Measured on the run that validated the workflow, TASK-163's own (`48345247214` and
+`48345265767`): backend 12m14s and 12m55s, client 39s both times, dashboard 42s and 1m28s —
+the dashboard spread is the npm cache, cold on the first of the two runs. **Six checks appear
+per commit**, three jobs across the two suites, which is what the duplicate-run decision below
+looks like in `gh pr checks`.
 
 **The two Angular suites were outside CI until this task**, which is why four tasks' worth of
 frontend defects were found by reading rather than by a red build (v11.58 is the sharpest:

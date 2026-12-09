@@ -317,6 +317,44 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-164 IS DONE AND PHASE 16's FRONTIER IS TASK-165 (v12.8).** Eleven multi-stage
+  Dockerfiles, one `.dockerignore`, and `DockerfileConsistencyTest` (6 tests, 0.5s, no Docker
+  daemon). All eleven images build in 30-75s and are 106-167 MB.
+- **`docker build` SUCCEEDING SAYS NOTHING ABOUT WHICH SERVICE IS INSIDE (v12.8).** Verified by
+  reading `Start-Class` from `/app/app.jar`'s manifest - **`unzip` is present in the alpine
+  JRE** - and all eleven hold their own application class. Copy-paste between eleven
+  near-identical files makes "builds the wrong module" the likeliest error here, and such an
+  image **runs perfectly as the wrong service**. Note `docker images` reported 342 MB where
+  `docker image inspect` says 106 MB for the same image: the former sums the multi-platform
+  manifest.
+- **THERE WAS NO `.dockerignore` AND THE CONTEXT WAS 1.9 GB (v12.8, measured both ways).**
+  `services/*/target` was 1.1 GB against **4.3 MB** of Java source, plus 589 MB of
+  `node_modules`, 145 MB of `frontend/` no backend image needs, and 29 MB of `.git`. Docker
+  sends the whole context to the daemon before the build starts, **once per image** - eleven
+  times. With the file: **4.0 MB.** **The build works either way, which is why the cost is
+  invisible.** Secrets are excluded there as well as in `.gitignore`, because **git-ignoring a
+  file does not stop a build context from copying it.**
+- **A PORT IS NOW WRITTEN BY HAND IN FOUR PLACES, AND `EXPOSE` IS THE QUIETEST (v12.8).**
+  `ServicePortTest` guards three; `EXPOSE` is documentation Compose and Kubernetes read, so a
+  wrong number publishes or probes a port nothing listens on **while the service inside is
+  perfectly healthy.** `DockerfileConsistencyTest` also covers the **gRPC ports, which no other
+  guard sees at all** - `start-all.sh` waits on HTTP health only, so catalog's 9094 and
+  inventory's 9095 are invisible to it.
+- **EVERY REQUIREMENT IN A DOCKERFILE IS SILENTLY ABSENT RATHER THAN BROKEN (v12.8).** A missing
+  `USER` runs as root, a JDK runtime ships a compiler, a missing `MaxRAMPercentage` leaves the
+  default 25% so a 1 GB container heaps 256 MB and lives in GC, and `ENTRYPOINT` without `exec`
+  leaves the shell as PID 1 to swallow SIGTERM. **Measured: with `exec`, `docker stop` returns
+  in 1s and the log says "Graceful shutdown complete".** In every case the image builds and the
+  service starts.
+- **`git checkout --` CANNOT RESTORE AN UNTRACKED FILE, AND ONLY THE CLEAN-TREE SANITY CHECK
+  CAUGHT IT (v12.8).** The eleven Dockerfiles were new, so every probe edit persisted and
+  accumulated; the sanity check came back **4 failures on a supposedly clean tree.** Re-run with
+  a copy-based restore: 6 of 6 caught. **Fourth time that step has found a real defect** -
+  v11.42, v11.57, v11.97 - and it is now the highest-yield line in the probe harness.
+- **MAVEN IS PINNED TO 3.9.16 IN THE IMAGES BECAUSE THAT IS WHAT `.mvn/wrapper` PINS (v12.8).**
+  `maven:3.9` floats and would build with a different Maven than CI; `./mvnw` would honour the
+  pin and re-download the distribution every build for the same result. `-pl <module> -am`
+  builds four modules of fourteen, not all of them.
 - **TASK-163 IS DONE AND PHASE 15's FRONTIER IS TASK-164 (v12.7).** `.github/workflows/build.yml`
   runs three parallel jobs on **every push** and every pull request: backend Maven (11-13 min),
   `frontend (client)` and `frontend (dashboard)` (~2 min each).
@@ -1531,7 +1569,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.7. Read the recent entries before starting a task — several record
+- Change Log is at v12.8. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
