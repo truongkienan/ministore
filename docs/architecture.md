@@ -229,6 +229,41 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   slice; or needing to replay state transitions to diagnose a defect, which is the one thing a
   store gives that signals do not.
 
+- **The API gateway is a router, not an authentication boundary** (TASK-161, confirming
+  Q-003 and TASK-007). Every service is a resource server in its own right and validates
+  the bearer token itself, so a request arriving straight at a service port is refused for
+  exactly the same reasons a routed one is. Nothing downstream is granted anything by the
+  fact that a request came through the gateway.
+
+  Rationale: the alternative — the gateway authenticating once and asserting identity to
+  the services behind it — makes every service's security depend on being unreachable, and
+  "unreachable" is a deployment property that is true in a cluster and false on a developer
+  machine. It also makes the service-to-service calls of TASK-097's saga a special case,
+  since those originate inside the mesh and never pass the edge at all.
+
+  **What the gateway uniquely contributes, and therefore what a direct call does bypass:**
+  CORS (including the `X-Cart-Token` exposure TASK-088 needs), route exposure — `/actuator/**`
+  is `permitAll()` in all eleven services and the gateway routes none of it — and
+  `IdentityHeaderStrippingFilter`, which makes inbound `X-User-*` headers invisible
+  downstream. Only the last is a security property, and **it is load-bearing only if a
+  service reads such a header**: the filter is a `@Component` in the gateway, so a request
+  that never reaches the gateway is never stripped. No service reads one today, and
+  `GatewayBypassTest` in `common` now enforces that, because the filter's presence is
+  precisely what makes the habit easy to stop checking.
+
+  Accepted cost: a caller already inside the network can reach any service's
+  `/actuator/health` directly, and can reach its API with a valid token without passing the
+  gateway — so gateway-level CORS, and any future edge rate limiting, do not apply to such
+  a caller. Restricting who can dial a service port is Phase 17's NetworkPolicy (Q-008,
+  TASK-173), not a test in this repository: a test asserting that port 8094 refuses
+  connections would be asserting the developer machine's firewall.
+
+  Reversal trigger: the first time a service genuinely needs to know that a request came
+  through the gateway — per-service rate limiting, or any gateway-issued assertion — the
+  mechanism has to be one a direct caller cannot forge (mTLS, or a signed gateway header),
+  and the `X-User-*` strip must move into `common` so that it runs in every service rather
+  than only at the edge.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for

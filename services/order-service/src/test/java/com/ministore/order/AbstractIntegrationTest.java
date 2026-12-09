@@ -242,6 +242,67 @@ public abstract class AbstractIntegrationTest {
             subject, null, List.of(perms));
     }
 
+    // ------------------------------------------------ bad tokens, TASK-161
+
+    /**
+     * The TRUSTED key pairs, so a test can mint a token whose signature this
+     * service verifies and which is then refused for another reason — TASK-161.
+     *
+     * The three helpers above fix the issuer, the audience and a 300-second
+     * expiry, which is right for every test that wants a working token and
+     * leaves the negative cases inexpressible. Generating a foreign pair inside
+     * the test cannot stand in: such a token fails at the SIGNATURE, so the
+     * claim under test is never reached and an expiry test would pass without
+     * the expiry validator existing at all.
+     *
+     * Exposed rather than wrapped in six more helpers because the interesting
+     * axis differs per failure mode. Nothing outside a negative-path test has a
+     * reason to touch them.
+     */
+    protected static KeyPair customerTokenKeyPair() {
+        return customerKeyPair;
+    }
+
+    /** The internal issuer's pair — a DIFFERENT one; see tokenKeys above. */
+    protected static KeyPair internalTokenKeyPair() {
+        return internalKeyPair;
+    }
+
+    /**
+     * A token with full control of key, issuer, audience and expiry.
+     *
+     * typ=access throughout, and that is deliberate rather than incidental: typ
+     * decides which claim authorities are read from and plays no part in
+     * DECODING, so leaving it out would turn a decoder refusal (401) into a
+     * successful decode with no authorities (403) and confuse what each case
+     * here proves.
+     *
+     * issuedAt is derived rather than taken, because a token claiming to be
+     * issued after it expired is a different defect from an expired one and
+     * NimbusJwtDecoder would be entitled to reject it for that instead.
+     */
+    protected static String mintToken(KeyPair pair,
+                                      String issuer,
+                                      String audience,
+                                      Instant expiresAt) throws Exception {
+        Instant now = Instant.now();
+        Instant issuedAt = expiresAt.isBefore(now) ? expiresAt.minusSeconds(60) : now;
+
+        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+            .subject(UUID.randomUUID().toString())
+            .issuer(issuer)
+            .audience(audience)
+            .issueTime(Date.from(issuedAt))
+            .expirationTime(Date.from(expiresAt))
+            .claim("typ", "access")
+            .build();
+
+        SignedJWT jwt = new SignedJWT(
+            new JWSHeader.Builder(JWSAlgorithm.RS256).build(), claims);
+        jwt.sign(new RSASSASigner(pair.getPrivate()));
+        return jwt.serialize();
+    }
+
     private static String sign(KeyPair pair,
                                String issuer,
                                String audience,

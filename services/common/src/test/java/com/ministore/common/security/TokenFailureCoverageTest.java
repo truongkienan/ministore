@@ -51,6 +51,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Covering a service means deleting its line — and the per-service test should
  * assert the four modes those two existing classes do: expired, tampered
  * signature, wrong audience, wrong issuer or key.
+ *
+ * `OrderTokenTest` is the fullest model and goes one step further: it drives the
+ * bad tokens through MockMvc rather than calling `decode(...)`, so it asserts
+ * the STATUS TASK-161 asks for, proves the decoder is wired to the chain it
+ * belongs to, and can assert that the 401 leaks nothing. A direct `decode(...)`
+ * call cannot do the middle one — a chain built with the wrong decoder bean
+ * satisfies a decoder-level test on both sides.
  */
 @DisplayName("every bearer-token chain proves it refuses a bad token")
 class TokenFailureCoverageTest {
@@ -61,24 +68,35 @@ class TokenFailureCoverageTest {
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");
 
     /**
-     * Services with a resource-server chain and no token-failure test, as of
-     * TASK-161.
+     * Services with a resource-server chain and no token-failure test.
      *
-     * order-service is the one to do first: it carries BOTH token domains, so
-     * a decoder mistake there is reachable from the storefront and the
-     * dashboard. api-gateway is the odd one out — it decodes to route, and
-     * what a bad token should do there may be "pass it through and let the
-     * service refuse", which is a design question rather than a missing test.
+     * SIX AT TASK-161, FIVE NOW: order-service came off the list when
+     * `OrderTokenTest` arrived, and it was first for the reason recorded there —
+     * it carries BOTH token domains, so a decoder mistake is reachable from the
+     * storefront and the dashboard, and its internal chain accepts two
+     * audiences by design where every other chain accepts one.
+     *
+     * api-gateway is the odd one out and should stay last: it decodes in order
+     * to route, and what a bad token ought to do there may be "pass it through
+     * and let the service refuse" — a design question rather than a missing
+     * test.
      */
     private static final Set<String> KNOWN_GAPS = Set.of(
         "api-gateway",
         "catalog-service",
         "inventory-service",
         "notification-service",
-        "order-service",
         "payment-service");
 
-    /** The size of KNOWN_GAPS when TASK-161 wrote it down. */
+    /**
+     * The size of KNOWN_GAPS when TASK-161 wrote it down.
+     *
+     * Deliberately NOT lowered to the current five. The claim is "may only
+     * shrink", and a ceiling re-tightened to whatever the list happens to hold
+     * turns every covering commit into a two-line edit where the second line is
+     * the one that matters — easy to forget, and silent when forgotten. Six is a
+     * fact about TASK-161 and does not change.
+     */
     private static final int GAPS_AT_TASK_161 = 6;
 
     /** A test method name that only a real decoder test would carry. */
