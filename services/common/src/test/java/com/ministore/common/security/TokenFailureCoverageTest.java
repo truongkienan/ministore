@@ -44,11 +44,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * arriving with nobody having written one, which no test inside a service can
  * see.
  *
- * `KNOWN_GAPS` **may only shrink**, enforced below. Without that, the response
- * to a failing coverage test is to add a line, which converts the guard into
- * documentation of its own defeat.
+ * `KNOWN_GAPS` is **empty** as of TASK-161 and must stay so, enforced below.
+ * Without that, the response to a failing coverage test is to add a line, which
+ * converts the guard into documentation of its own defeat.
  *
- * Covering a service means deleting its line — and the per-service test should
+ * Covering a service meant deleting its line — and the per-service test should
  * assert the four modes those two existing classes do: expired, tampered
  * signature, wrong audience, wrong issuer or key.
  *
@@ -70,32 +70,36 @@ class TokenFailureCoverageTest {
     /**
      * Services with a resource-server chain and no token-failure test.
      *
-     * SIX AT TASK-161, FIVE NOW: order-service came off the list when
-     * `OrderTokenTest` arrived, and it was first for the reason recorded there —
-     * it carries BOTH token domains, so a decoder mistake is reachable from the
-     * storefront and the dashboard, and its internal chain accepts two
-     * audiences by design where every other chain accepts one.
+     * **EMPTY. SIX AT TASK-161, NONE NOW — all nine chains are covered.**
+     * order-service, then catalog, inventory, notification and payment, and
+     * api-gateway last.
      *
-     * api-gateway is the odd one out and should stay last: it decodes in order
-     * to route, and what a bad token ought to do there may be "pass it through
-     * and let the service refuse" — a design question rather than a missing
-     * test.
+     * api-gateway was listed last because this comment used to say its case was
+     * "a design question rather than a missing test" — whether a bad token
+     * should be passed through for the service to refuse. **That was wrong, and
+     * `SecurityConfig` had said so since TASK-007:** "the duplication is
+     * deliberate... network position is not authentication." The gateway refuses
+     * AND the service refuses. What actually made it look awkward was that
+     * `spring-boot-webmvc-test` is declared per service and api-gateway did not
+     * have it, so the test could not COMPILE before it could fail — v12.1's
+     * finding about `spring-kafka-test`, repeating exactly.
+     *
+     * The set is kept, rather than deleted with the tests that made it empty,
+     * because its job now is to be empty: `theGapListIsEmpty` below is what a
+     * tenth chain has to answer to.
      */
-    private static final Set<String> KNOWN_GAPS = Set.of(
-        "api-gateway",
-        "catalog-service",
-        "inventory-service",
-        "notification-service",
-        "payment-service");
+    private static final Set<String> KNOWN_GAPS = Set.of();
 
     /**
-     * The size of KNOWN_GAPS when TASK-161 wrote it down.
+     * The size of KNOWN_GAPS when TASK-161 wrote it down. Kept as the record of
+     * what was owed; nothing asserts against it any more.
      *
-     * Deliberately NOT lowered to the current five. The claim is "may only
-     * shrink", and a ceiling re-tightened to whatever the list happens to hold
-     * turns every covering commit into a two-line edit where the second line is
-     * the one that matters — easy to forget, and silent when forgotten. Six is a
-     * fact about TASK-161 and does not change.
+     * An earlier version of this comment argued against lowering the ceiling as
+     * the list shrank, on the grounds that a moving ceiling makes each covering
+     * commit a two-line edit whose second line is the one that matters. That was
+     * right while the list had entries in it and is moot now: the list is EMPTY,
+     * so the assertion is `isEmpty()` rather than a ceiling, and there is no
+     * second line left to forget.
      */
     private static final int GAPS_AT_TASK_161 = 6;
 
@@ -232,16 +236,29 @@ class TokenFailureCoverageTest {
             .isEmpty();
     }
 
-    /** THE GAP LIST MAY ONLY SHRINK. */
+    /**
+     * THE GAP LIST IS EMPTY, AND THAT IS NOW THE ASSERTION.
+     *
+     * It held six entries at TASK-161 and holds none. So the rule is no longer
+     * "may only shrink" but "must stay empty": a tenth bearer-token chain owes a
+     * test that its decoder refuses a bad token, and adding a line here instead
+     * converts this guard into documentation of its own defeat.
+     *
+     * The failure message says what to write, because the thing that makes a
+     * coverage guard get switched off is being told only that it is unhappy.
+     */
     @Test
-    void theKnownGapListOnlyShrinks() {
+    void theGapListIsEmpty() {
         assertThat(KNOWN_GAPS)
             .as("""
-                KNOWN_GAPS grew. A new bearer-token chain needs a test that its \
-                decoder refuses a bad token, not a new line here - and TASK-161's \
-                expected result is that every negative security case returns the \
-                correct status.""")
-            .hasSizeLessThanOrEqualTo(GAPS_AT_TASK_161);
+                KNOWN_GAPS is no longer empty. All nine chains were covered at \
+                TASK-161, so a new entry means a chain arrived without a test \
+                rather than that the list is out of date. Write one: mint a token \
+                with the service's own trusted key, present it over HTTP, and \
+                assert 401 for expired, tampered, wrong-audience, wrong-issuer, \
+                foreign-key and malformed. GatewayTokenTest is the cheapest model \
+                and PaymentTokenTest the one with no 200 to use as a control.""")
+            .isEmpty();
     }
 
     /** The scans found both sides, so nothing above compared empty sets. */
@@ -252,9 +269,11 @@ class TokenFailureCoverageTest {
             .hasSizeGreaterThanOrEqualTo(9);
         assertThat(withTokenFailureTest())
             .as("""
-                no token-failure tests found at all - cart-service, \
-                customer-service and internal-identity-service have them, so the \
-                marker names have changed and this guard has stopped checking.""")
-            .hasSizeGreaterThanOrEqualTo(3);
+                fewer than nine services have a token-failure test. Since \
+                TASK-161 every chain has one, so this means either a test was \
+                deleted or the marker method names changed and this guard has \
+                quietly stopped checking - which is the failure mode it exists to \
+                prevent in others.""")
+            .hasSizeGreaterThanOrEqualTo(9);
     }
 }

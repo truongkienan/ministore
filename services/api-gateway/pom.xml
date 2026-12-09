@@ -32,6 +32,27 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+
+    <!--
+      TASK-161. MockMvc, for GatewayTokenTest.
+
+      Boot 4 splits test auto-configuration into per-slice modules, and
+      @AutoConfigureMockMvc lives in this one - spring-boot-starter-test does
+      NOT bring it. Ten of the eleven services declare it; api-gateway did not,
+      because until now its only test was RouteCoverageTest, which reads the
+      route yaml as text and deliberately starts no context.
+
+      That is v12.1's finding repeating itself exactly: spring-kafka-test is
+      declared per service too, and the missing declaration meant payment-
+      service's relay test "failed to COMPILE before it could fail to pass".
+      Here it is why api-gateway looked like the awkward chain to cover - a
+      compile error reads as a bigger obstacle than a missing dependency is.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>

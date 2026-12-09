@@ -9,12 +9,20 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
 import java.util.UUID;
 
 /**
@@ -64,21 +72,86 @@ public abstract class AbstractIntegrationTest {
     private static Path customerKeyPath;
 
     /**
-     * The storefront issuer's public key, for `customerJwtDecoder`.
+     * The issuer and audience the decoder is configured with, as CONSTANTS.
      *
-     * The tests sign nothing — `PayPalApiTest` uses `jwt()`, which bypasses the
-     * decoder entirely — but the BEAN still has to build, and it cannot without
-     * a readable PEM. So this exists to let the context start, not to validate
-     * a token.
+     * They were inline literals, which is fine while nothing signs a token and
+     * wrong the moment something does: a token minted with a different spelling
+     * than the decoder was configured with fails as an invalid issuer, which
+     * looks exactly like the defect such a test is hunting. Same reason
+     * order-service's base class names them — see its TASK-096 comment.
      */
+    protected static final String CUSTOMER_ISSUER = "http://localhost:8091";
+    protected static final String CUSTOMER_AUDIENCE = "ministore-client";
+
+    /**
+     * The PRIVATE half, retained — TASK-161. It used to be discarded the moment
+     * the public PEM was written, and the comment here said why that was fine:
+     * "the tests sign nothing — PayPalApiTest uses jwt(), which bypasses the
+     * decoder entirely — so this exists to let the context start, not to
+     * validate a token."
+     *
+     * That was accurate and it is exactly the gap. order-service's base class
+     * carries the same correction from TASK-096, in stronger terms: **that
+     * discard is why no test in this project had ever exercised a real token.**
+     * `jwt()` installs an already-authenticated token and never calls the
+     * decoder, so a suite built on it cannot tell a working signature check from
+     * an absent one.
+     *
+     * `PaymentTokenTest` signs with this. Everything else in the module still
+     * uses `jwt()`, deliberately: those tests are about ownership and state, and
+     * a real token would add a signing step to each without adding an assertion.
+     */
+    private static KeyPair customerKeyPair;
+
     @DynamicPropertySource
     static void customerTokenKey(DynamicPropertyRegistry registry) throws Exception {
         if (customerKeyPath == null) {
-            customerKeyPath = writePublicKeyPem(generate());
+            customerKeyPair = generate();
+            customerKeyPath = writePublicKeyPem(customerKeyPair);
         }
-        registry.add("ministore.customer-token.issuer", () -> "http://localhost:8091");
-        registry.add("ministore.customer-token.audience", () -> "ministore-client");
+        registry.add("ministore.customer-token.issuer", () -> CUSTOMER_ISSUER);
+        registry.add("ministore.customer-token.audience", () -> CUSTOMER_AUDIENCE);
         registry.add("ministore.customer-token.public-key-path", () -> customerKeyPath.toString());
+    }
+
+    // --------------------------------------------- real tokens, TASK-161
+
+    /** The pair the decoder trusts, for a token that must fail elsewhere. */
+    protected static KeyPair customerTokenKeyPair() {
+        return customerKeyPair;
+    }
+
+    /**
+     * A token with full control of key, issuer, audience and expiry.
+     *
+     * The negative cases need claims signed by the TRUSTED key: a foreign pair
+     * generated in the test fails at the signature, so the expiry or audience
+     * under test is never examined and the assertion would hold with no
+     * validator configured at all.
+     *
+     * typ=access throughout. It decides which claim authorities come from and
+     * plays no part in decoding, and this service reads no authorities anyway —
+     * a customer token carries none, and ownership is checked in the controller.
+     */
+    protected static String mintToken(KeyPair pair, String issuer, String audience,
+                                      Instant expiresAt) throws Exception {
+        Instant now = Instant.now();
+        Instant issuedAt = expiresAt.isBefore(now) ? expiresAt.minusSeconds(60) : now;
+
+        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+            .subject(UUID.randomUUID().toString())
+            .issuer(issuer)
+            .audience(audience)
+            .issueTime(Date.from(issuedAt))
+            .expirationTime(Date.from(expiresAt))
+            .jwtID(UUID.randomUUID().toString())
+            .claim("typ", "access")
+            .build();
+
+        SignedJWT jwt = new SignedJWT(
+            new JWSHeader.Builder(JWSAlgorithm.RS256).build(), claims);
+        jwt.sign(new RSASSASigner(pair.getPrivate()));
+        return jwt.serialize();
     }
 
     private static KeyPair generate() throws Exception {
