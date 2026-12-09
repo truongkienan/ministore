@@ -317,6 +317,14 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-160 IS DONE; TTL WAS CONFIGURED AND NOTHING ASSERTED IT (v12.2).** Delete
+  `.entryTtl(...)` and `defaultCacheConfig()` applies **no expiry at all** - keys persist for the
+  life of the Redis instance, nothing errors, every existing cache test stays green.
+  `CacheTtlTest` reads the TTL back with `getExpire` from the SERVER, because the gap is between
+  configuration and key: `withCacheConfiguration` applies per cache NAME. Probed both modes.
+- **REFRESH TOKENS ARE IN POSTGRESQL, NOT REDIS (v12.2).** `refresh_tokens` is a migrated table
+  in customer-auth-service AND internal-identity-service, so TASK-160's fourth bullet describes
+  a system this is not. Already verified against PostgreSQL by `RefreshCookieTest`.
 - **TASK-159 IS DONE; THE TWO PRODUCERS WITH NO RELAY TEST NOW HAVE ONE (v12.1).**
   v11.94 recorded the gap rather than assuming it away, and was right to. **`spring-kafka-test`
   is declared PER SERVICE, not in the parent** - which is why the gap survived five phases: the
@@ -1382,7 +1390,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.1. Read the recent entries before starting a task — several record
+- Change Log is at v12.2. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
