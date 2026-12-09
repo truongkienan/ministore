@@ -317,6 +317,19 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-154 IS DONE AND PHASE 14 IS COMPLETE (v12.0).** `EventFlowIntegrationTest` drives
+  order-service's consumer through a REAL broker: a poisoned message parked in the DLT with its
+  original bytes, a good message behind it on the SAME partition still processed, keyed ordering,
+  and a redelivery taking effect once. Every other consumer test here calls the listener METHOD,
+  which exercises nothing between producer and handler - how TASK-152's defect hid.
+- **ORDER-SERVICE'S SUITE RUNS WITH KAFKA LISTENERS OFF (v12.0).**
+  `spring.kafka.listener.auto-startup=false` in `AbstractIntegrationTest`'s
+  `@DynamicPropertySource`, **which a subclass cannot override** - that registers ahead of
+  `@TestPropertySource`. Start the container by hand in `@BeforeEach` instead.
+- **AN ASSERTION INSIDE A POLLING LOOP IS ONLY AS STRONG AS THE WINDOW AROUND IT (v12.0).** My
+  DLT check polled 5s while the retry ladder is 1s+2s+4s, so parking lands at ~7s: the loop body
+  never ran and the assertion was **never evaluated**, reading exactly like a pass. A probe said
+  UNCAUGHT twice and I guessed wrong twice before reading it. Collect, then assert.
 - **TASK-153 IS DONE; THE IDEMPOTENCY TABLE HAD 7 ROWS FOR 9 CONSUMERS, 3 OF THEM FALSE
   (v11.99).** It credited "status transitions are guarded; PAID -> PAID is a no-op" and two
   primary-key violations. **All three are what the SCHEMA suggests and none is what the code
@@ -1359,7 +1372,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v11.99. Read the recent entries before starting a task — several record
+- Change Log is at v12.0. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
