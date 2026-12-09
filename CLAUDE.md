@@ -317,6 +317,16 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-159 IS DONE; THE TWO PRODUCERS WITH NO RELAY TEST NOW HAVE ONE (v12.1).**
+  v11.94 recorded the gap rather than assuming it away, and was right to. **`spring-kafka-test`
+  is declared PER SERVICE, not in the parent** - which is why the gap survived five phases: the
+  new payment-service test failed to COMPILE before it could fail to pass. `BrokerCoverageTest`
+  guards it, and lists the six still-uncovered CONSUMERS in a set that **may only shrink**.
+- **A COMMENT EXPLAINING WHY A MECHANISM WORKS IS AS LIKELY TO BE INFERRED AS A TEST ASSERTION,
+  AND NOTHING CHECKS IT (v12.1).** I wrote in three files that `@EnableScheduling` is what makes
+  the relay fire, quoting `KafkaConfig`'s javadoc. **Commenting it out of payment-service - its
+  only occurrence, absent from `common` - left both relay tests GREEN, measured twice.** The
+  production javadoc is left alone: "unnecessary in five services" is not one probe's conclusion.
 - **TASK-154 IS DONE AND PHASE 14 IS COMPLETE (v12.0).** `EventFlowIntegrationTest` drives
   order-service's consumer through a REAL broker: a poisoned message parked in the DLT with its
   original bytes, a good message behind it on the SAME partition still processed, keyed ordering,
@@ -1372,7 +1382,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.0. Read the recent entries before starting a task — several record
+- Change Log is at v12.1. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -83,7 +83,18 @@
       <artifactId>spring-boot-security-test</artifactId>
       <scope>test</scope>
     </dependency>
-  </dependencies>
+  
+    <!-- An embedded KRaft broker for OutboxRelayTest - TASK-159.
+         Declared per service rather than in the parent, which is why the three
+         services that had a relay test had this and the two that did not,
+         did not. A Kafka container would add ~20s to a suite that runs on
+         every push; the embedded broker starts in about one. -->
+    <dependency>
+      <groupId>org.springframework.kafka</groupId>
+      <artifactId>spring-kafka-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+</dependencies>
 
   <build>
     <plugins>
