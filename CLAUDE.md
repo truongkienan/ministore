@@ -317,6 +317,34 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-161 IS STILL IN PROGRESS, AND TWO MORE OF ITS SIX CASES ARE CLOSED (v12.4).**
+  order-service's two decoders are covered by `OrderTokenTest` (15 tests, module at 272), and
+  the gateway-bypass clause is **decided** in `docs/architecture.md` rather than deferred.
+  **What remains is FIVE chains** on `TokenFailureCoverageTest`'s gap list: api-gateway,
+  catalog-service, inventory-service, notification-service, payment-service. **api-gateway
+  stays last** - it decodes in order to route, and what a bad token ought to do there is a
+  design question.
+- **TEST THE TOKEN OVER HTTP, NOT THROUGH `decode(...)` (v12.4).** A decoder-level test
+  cannot see that the decoder is wired to the chain it belongs to: **a chain built with the
+  wrong decoder bean satisfies one on both sides.** Through MockMvc you also get the STATUS
+  TASK-161 asks for and can assert the 401 leaks nothing.
+- **A WELL-FORMED TOKEN IS ALL 257 OTHER order-service TESTS EVER MINT (v12.4, measured).**
+  Deleting `new JwtAudienceValidator(...)` from `customerJwtDecoder` leaves the whole module
+  green but for the one new test - `InternalOrderApiTest` included, which does present real
+  signed tokens. **Real tokens are not the same as bad tokens.**
+- **AN EXPIRED TOKEN ON AN INTERNAL CHAIN FAILS AS 403, NOT 200 (v12.4, measured).** It
+  decodes, carries typ=access with no `perms`, and `@PreAuthorize` refuses it. So **"not 200"
+  is not an assertion** - a dropped expiry validator reads as a pass on that chain and a
+  failure on the customer one. Assert the exact status.
+- **THE X-User-* STRIP IS ONE HOP FROM WHAT IT PROTECTS (v12.4).**
+  `IdentityHeaderStrippingFilter` is a `@Component` in **api-gateway**, so a direct call to a
+  service port is never stripped. **The protection is that no service READS such a header**,
+  not the strip - and the strip's existence is what makes that easy to stop checking.
+  `GatewayBypassTest` in `common` guards it; `x-user` appears nowhere outside the gateway today.
+- **I WROTE AN ASSERTION THAT COULD NEVER FIRE, AND ONLY THE PROBE SHOWED IT (v12.4).**
+  `doesNotContain("8098")` on a 401 challenge: under MockMvc the leaked URL is
+  `http://localhost/...` with **no port**, so the clause was protection that was not there.
+  Deleted, with a note. **Probe the instrument, not only the mechanism** - v11.41's lesson again.
 - **TASK-161 IS IN PROGRESS, NOT DONE (v12.3).** The "leaks no data" half is closed:
   `BearerChallengeCoverageTest` asserts all nine resource-server chains pass
   `BearerChallenge.withoutResourceMetadata()`, the leak v11.63 fixed and predicted would recur
@@ -1400,7 +1428,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.3. Read the recent entries before starting a task — several record
+- Change Log is at v12.4. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
