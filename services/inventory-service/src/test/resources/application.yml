@@ -68,7 +68,23 @@ spring:
 ministore:
   internal-token:
     issuer: https://auth.test.local/internal
-    audience: ministore-internal-test
+    # TASK-161. Two changes, both of which TASK-197 Stage 2 made to
+    # catalog-service's test yml and not to this one.
+    #
+    # service-audience was ABSENT, so InternalTokenProperties.serviceAudience()
+    # bound to null in every test here and AnyAudienceValidator was constructed
+    # with one audience instead of two. It drops nulls by design - "a service can
+    # pass an optional audience without guarding it" - so nothing failed, every
+    # test stayed green, and no test on this service could exercise the service
+    # token path that TASK-197 added it for. Production is unaffected: the main
+    # yml reads INTERNAL_AUTH_INTERNAL_AUDIENCE from the environment.
+    #
+    # And the dashboard slot is renamed for the reason catalog's comment gives:
+    # ministore-internal-test is the SERVICE audience's value everywhere else, so
+    # a test asserting "the dashboard token is accepted" against a value reading
+    # "internal" would be actively misleading. No test referenced the old value.
+    audience: ministore-dashboard-test
+    service-audience: ministore-internal-test
     public-key-path: set-by-AbstractIntegrationTest
 
   outbox:

@@ -317,13 +317,43 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **TASK-161 IS STILL IN PROGRESS, AND TWO MORE OF ITS SIX CASES ARE CLOSED (v12.4).**
-  order-service's two decoders are covered by `OrderTokenTest` (15 tests, module at 272), and
-  the gateway-bypass clause is **decided** in `docs/architecture.md` rather than deferred.
-  **What remains is FIVE chains** on `TokenFailureCoverageTest`'s gap list: api-gateway,
-  catalog-service, inventory-service, notification-service, payment-service. **api-gateway
-  stays last** - it decodes in order to route, and what a bad token ought to do there is a
-  design question.
+- **TASK-161 IS DONE AND PHASE 15's FRONTIER IS TASK-162 (v12.5).** All NINE bearer-token
+  chains prove they refuse expired, tampered, wrong-audience, wrong-issuer, foreign-key and
+  malformed tokens, over HTTP. **`TokenFailureCoverageTest`'s `KNOWN_GAPS` IS EMPTY**, and the
+  assertion is now `theGapListIsEmpty` rather than "may only shrink" - a tenth chain owes a
+  test, not a line. The gateway-bypass clause is **decided** in `docs/architecture.md`.
+- **A MISSING TEST DEPENDENCY MASQUERADED AS A DESIGN QUESTION FOR A WHOLE TASK (v12.5).**
+  api-gateway was listed last because "what a bad token should do there may be pass it
+  through" - but its `SecurityConfig` had answered that since TASK-007: "network position is
+  not authentication." What made it look awkward is that **`spring-boot-webmvc-test` is
+  declared PER SERVICE** and api-gateway was the one without it, so the test **could not
+  COMPILE before it could fail** - v12.1's `spring-kafka-test` finding exactly. It is now the
+  cheapest `@SpringBootTest` here: no datastore, 10 tests in 10.7s.
+- **THE GATEWAY HOLDS ONLY THE INTERNAL KEY, SO WIDENING ITS MATCHER WOULD 401 THE WHOLE
+  STOREFRONT (v12.5, probed).** `internalApiChain` matches `/api/v1/internal/**` and
+  `/api/v1/admin/**`; everything else is `permitAll` and the token travels on. Widen it and
+  every shopper request is refused at the edge **with a valid token in hand**, for a signature
+  the gateway cannot check. `RouteCoverageTest` cannot see it - it reads the route yaml, not
+  the filter chains.
+- **`AnyAudienceValidator` DROPS A NULL AUDIENCE SILENTLY, AND inventory-service's TEST YML
+  RELIED ON THAT WITHOUT KNOWING (v12.5).** `service-audience` was absent from that yml, so
+  `serviceAudience()` bound to null and the validator was built with ONE audience - nothing
+  failed, and **no test there could exercise TASK-197's service-token path at all.** catalog's
+  yml was updated by that task; inventory's was not. **A SILENT instance of the shadowing trap
+  TASK-213 covers**, where v11.75 and v11.77 were loud context-load failures.
+- **EVERY DOWNSTREAM URI IN THE GATEWAY'S YAML DEFAULTS TO A REAL LOCALHOST PORT, AND A
+  GATEWAY TEST IS ENVIRONMENT-DEPENDENT WITHOUT PINNING THEM (v12.5).** My own
+  `GatewayTokenTest` control asserts "not 401" - and with the development stack up, a request
+  past the filter chain is PROXIED, internal-identity-service decodes the token with ITS key,
+  and answers 401. **It would have passed in CI forever and failed the first time anyone ran
+  it with the stack running.** All ten `*_URI` properties go to port 1, the convention
+  order-service's harness already records, and a `@BeforeEach` asserts the RESOLVED values -
+  because in CI nothing listens anyway, so a registration that silently did not take would be
+  invisible there. Probed: remove one and all 10 tests go red.
+- **A BACKGROUND TASK'S "exit code 0" NOTICE CAN BELONG TO THE WRAPPER, NOT THE COMMAND
+  (v12.5).** A probe run reported success while Maven had reported BUILD FAILURE with 2
+  failures; the notice reflected the trailing `echo`. **Write the real exit to a file and read
+  the tool's own output** - v11.97's rule, one layer up.
 - **TEST THE TOKEN OVER HTTP, NOT THROUGH `decode(...)` (v12.4).** A decoder-level test
   cannot see that the decoder is wired to the chain it belongs to: **a chain built with the
   wrong decoder bean satisfies one on both sides.** Through MockMvc you also get the STATUS
@@ -1428,7 +1458,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.4. Read the recent entries before starting a task — several record
+- Change Log is at v12.5. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

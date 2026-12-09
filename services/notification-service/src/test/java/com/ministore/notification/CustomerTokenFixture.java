@@ -85,21 +85,56 @@ final class CustomerTokenFixture {
     }
 
     static String tokenFor(UUID subject, String issuer, String audience) {
+        return tokenFor(subject, issuer, audience, Instant.now().plusSeconds(900));
+    }
+
+    /**
+     * With an explicit expiry, for TASK-161's expired case.
+     *
+     * The three-argument form fixes 900 seconds, which is right for every test
+     * that wants a working token and leaves the expiry validator unexpressible.
+     * Generating a key here instead cannot stand in: a token signed by another
+     * pair fails at the SIGNATURE, so the expiry is never examined and the test
+     * would pass with no timestamp validator configured at all.
+     */
+    static String tokenFor(UUID subject, String issuer, String audience, Instant expiresAt) {
+        return signedBy(keyPair, subject, issuer, audience, expiresAt);
+    }
+
+    /**
+     * Signed by a key this service does not trust, for TASK-161's foreign-key
+     * case. The caller generates the pair, because the point is that it is not
+     * this fixture's.
+     */
+    static String tokenSignedBy(KeyPair pair, UUID subject) {
+        return signedBy(pair, subject, ISSUER, AUDIENCE, Instant.now().plusSeconds(900));
+    }
+
+    private static String signedBy(KeyPair pair, UUID subject, String issuer,
+                                   String audience, Instant expiresAt) {
         try {
+            // Nimbus validates nothing about the ordering, but a token claiming
+            // to be issued after it expired is a different defect from an
+            // expired one and a decoder would be entitled to reject it for that
+            // instead - so the issue time is derived rather than fixed.
             Instant now = Instant.now();
+            Instant issuedAt = expiresAt.isBefore(now)
+                ? expiresAt.minusSeconds(60)
+                : now.minusSeconds(30);
+
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
                 .issuer(issuer)
                 .audience(List.of(audience))
                 .subject(subject.toString())
-                .issueTime(Date.from(now.minusSeconds(30)))
-                .expirationTime(Date.from(now.plusSeconds(900)))
+                .issueTime(Date.from(issuedAt))
+                .expirationTime(Date.from(expiresAt))
                 .jwtID(UUID.randomUUID().toString())
                 .claim("typ", "access")
                 .build();
 
             SignedJWT jwt = new SignedJWT(
                 new JWSHeader.Builder(JWSAlgorithm.RS256).build(), claims);
-            jwt.sign(new RSASSASigner((RSAPrivateKey) keyPair.getPrivate()));
+            jwt.sign(new RSASSASigner((RSAPrivateKey) pair.getPrivate()));
             return jwt.serialize();
 
         } catch (Exception e) {

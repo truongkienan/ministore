@@ -119,9 +119,49 @@ hand, where divergence is silent:
 | `ContractShapeTest` | The shared contract shapes | — |
 | `app.routes.spec.ts` / `api.config.spec.ts` | Every route is `loadComponent`, never `component` | `component:` compiles and silently un-lazies the page |
 | `icon-css.spec.ts` | Every icon class used is declared | 2,316 declarations trimmed |
+| `BearerChallengeCoverageTest` | Every resource-server chain passes the sanitised 401 entry point | A 401 leaked this service's internal URL |
+| `TokenFailureCoverageTest` | Every bearer-token chain has a test proving its decoder refuses a bad token | Nine chains, and three had one |
+| `GatewayBypassTest` | No service outside api-gateway reads an `X-User-*` header | The strip is in the gateway, one hop from what it protects |
+
+The table is the shape of the layer rather than a full inventory — the `RouteCoverageTest`
+family has grown with most phases since, and `services/common/src/test` is the list.
 
 **Write one whenever configuration is duplicated across files by hand.** The test is cheap;
 discovering the divergence from a browser three months later is not.
+
+**And whenever a property belongs to no module.** `GatewayBypassTest` is the clearest case:
+the thing that protects eleven services from a forged identity header is a filter in the
+twelfth, so no test inside any of them can see the pairing. A guard like that is the only
+place the claim can live.
+
+### A token-failure test, per service — the TASK-161 convention
+
+Every service that decodes a bearer token has one, and `TokenFailureCoverageTest` fails if a
+tenth chain arrives without one. The shape, in order of what it buys:
+
+- **Mint with the service's OWN trusted key.** A pair generated in the test fails at the
+  signature, so the expiry or audience under test is never examined — such a test passes with
+  no validator configured at all.
+- **Present it over HTTP, not through `decode(...)`.** TASK-161 asks for a status, and a
+  request also proves the decoder is wired to the chain it belongs to: a chain built with the
+  wrong decoder bean satisfies a decoder-level test on both sides.
+- **Pair every refusal with a control on the same endpoint.** A 401 otherwise proves only
+  that something failed. Where no 200 exists, a 404 is stronger — `PaymentTokenTest` captures
+  an order that is nobody's, which proves the token decoded AND the ownership check ran.
+- **Assert the exact status.** "Not 200" is not an assertion: an expired token on an internal
+  chain decodes to no authorities and comes back **403**, so a dropped expiry validator reads
+  as a pass there while failing on a customer chain.
+- **Assert the challenge leaks nothing** — no `resource_metadata`, no `.well-known`, no host.
+  Not the port: under MockMvc the leaked URL carries none, so such a clause can never fire.
+
+`GatewayTokenTest` is the cheapest model, `OrderTokenTest` the fullest (two chains),
+`PaymentTokenTest` the one with no 200 to use.
+
+**`SecurityMockMvcRequestPostProcessors.jwt()` is why these were needed at all.** It installs
+an already-authenticated token and never calls the decoder, so a module built on it cannot
+tell a working signature check from an absent one however green it is. Measured twice:
+deleting the audience validator from order-service left 257 of its tests green, and from
+payment-service 103 of its own.
 
 ## Naming and placement
 
