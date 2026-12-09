@@ -317,6 +317,16 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-161 IS IN PROGRESS, NOT DONE (v12.3).** The "leaks no data" half is closed:
+  `BearerChallengeCoverageTest` asserts all nine resource-server chains pass
+  `BearerChallenge.withoutResourceMetadata()`, the leak v11.63 fixed and predicted would recur
+  because **`oauth2ResourceServer` takes no entry point from the context**. **What remains is in
+  TASK-161's Status text**: expired/tampered/wrong-audience across all nine chains, and
+  gateway-bypass. Stopped on context, not a blocker.
+- **STRIP COMMENTS BEFORE COUNTING CODE (v12.3).** A naive count of `oauth2ResourceServer`
+  accused all NINE correct services, because each `SecurityConfig` explains the requirement in a
+  comment above satisfying it. Same mistake as TASK-151 reading a group out of prose. **Nine
+  uniform failures is a broken guard, not nine broken services.**
 - **TASK-160 IS DONE; TTL WAS CONFIGURED AND NOTHING ASSERTED IT (v12.2).** Delete
   `.entryTtl(...)` and `defaultCacheConfig()` applies **no expiry at all** - keys persist for the
   life of the Redis instance, nothing errors, every existing cache test stays green.
@@ -1390,7 +1400,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.2. Read the recent entries before starting a task — several record
+- Change Log is at v12.3. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
