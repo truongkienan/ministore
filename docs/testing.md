@@ -122,6 +122,8 @@ hand, where divergence is silent:
 | `BearerChallengeCoverageTest` | Every resource-server chain passes the sanitised 401 entry point | A 401 leaked this service's internal URL |
 | `TokenFailureCoverageTest` | Every bearer-token chain has a test proving its decoder refuses a bad token | Nine chains, and three had one |
 | `GatewayBypassTest` | No service outside api-gateway reads an `X-User-*` header | The strip is in the gateway, one hop from what it protects |
+| `RestContractTest` | Every field the Angular apps declare exists on the Java DTO they read it from | Three chained-call wire types nothing had paired |
+| `GrpcRegistrationTest` | Every rpc is implemented, and every implementation carries `@GrpcService` | A plain `@Service` keeps the bean and serves nothing |
 
 The table is the shape of the layer rather than a full inventory — the `RouteCoverageTest`
 family has grown with most phases since, and `services/common/src/test` is the list.
@@ -133,6 +135,63 @@ discovering the divergence from a browser three months later is not.
 the thing that protects eleven services from a forged identity header is a filter in the
 twelfth, so no test inside any of them can see the pairing. A guard like that is the only
 place the claim can live.
+
+### Pinning a contract across a language boundary — the TASK-162 convention
+
+Two guards, because the two boundaries fail differently.
+
+**REST, `RestContractTest`.** Rename a response DTO field and nothing breaks loudly. Java never
+knew the browser existed; TypeScript types the body from a declaration it was handed, not from
+the wire, so `order.placedAt` keeps its declared type and becomes `undefined` at runtime. The
+page renders a blank cell and the service's own MockMvc tests stay green — they assert the JSON
+the service produces, which is exactly what changed.
+
+Four things make that assertion sound, and three of them are themselves asserted:
+
+- **The direction is one-way: every field the TypeScript declares must exist on the Java DTO.**
+  The converse is deliberately not checked. A Java field no client reads is ordinary; demanding
+  an exact match would make adding one a two-repository change for nothing. A TypeScript field
+  with no Java counterpart is the bug, because it can only ever read `undefined`.
+- **A record component name IS the JSON key here**, so names can be compared as text. No
+  `@JsonProperty`, `@JsonAlias`, `@JsonNaming`, `@JsonGetter`, `@JsonSetter`, `@JsonUnwrapped`
+  or `@JsonAnyGetter` appears in any service's `src/main`, and no naming strategy is configured.
+  `noAnnotationRenamesAJsonKey` fails if one arrives, rather than letting every other assertion
+  quietly compare the wrong strings. The three Jackson annotations that ARE present do not
+  rename: `@JsonIgnoreProperties`, `@JsonRawValue` (it changes the TYPE, which is why this
+  compares names only) and `@JsonInclude`.
+- **The covered set is computed, not listed.** The 37 types that appear as an HTTP call's type
+  argument, transitively closed over the types their fields refer to — 51 in all. A rename
+  inside `OrderResponse.lines[]` breaks exactly as silently as one at the top level. A new
+  endpoint with a new type therefore fails the coverage test until it is paired.
+- **The pairing is a list, because two names collide and inference would be wrong.**
+  `CustomerAddress` exists in two services — customer-service's `AddressResponse` is the
+  producer and order-service's `client/dto/CustomerAddress` is a consumer COPY of it, so a rule
+  keyed on the simple name compares a copy against a copy and can agree while both are wrong.
+  inventory-service has both `MovementResponse` and `MovementRecordResponse`, and the dashboard
+  reads the second. Hence service-qualified keys.
+
+It also covers the same boundary one layer in: order-service reads cart-service's and
+customer-service's REST responses through four hand-written records under `client/dto`. All four
+carry `@JsonIgnoreProperties(ignoreUnknown = true)`, so an ADDED producer field is correctly
+ignored and a RENAMED one arrives as null with nothing raised.
+
+**It is a Java test and not an Angular spec** because TASK-162 asks that a breaking change fail
+a build, and neither Angular suite is run by Maven or by CI. A spec under `frontend/` would be
+the natural home and would fail nothing.
+
+**gRPC, `GrpcRegistrationTest`.** `ContractShapeTest` already pins the field numbers, types,
+repeated-ness, exact field counts, both service names and both full method paths — the wire
+shape is a deliberate decision. What nothing covered is whether anything SERVES it, and
+generated code makes absence compile: `ProductLookupImplBase` supplies a concrete default for
+every rpc and that default answers UNIMPLEMENTED.
+
+So an rpc added to a proto with no override ships, and the first caller pays. Worse, **an
+implementation can be a bean without being a gRPC service.** `ProductLookupTest` and
+`StockCheckTest` both `@Autowired` the class and call its methods directly, so deleting
+`@GrpcService` fails them loudly — no bean, no context. Replacing it with a plain `@Service`
+keeps the bean: measured, catalog-service's `ProductLookupTest` runs **9 tests, 0 failures,
+BUILD SUCCESS** with the rpc registered to no server at all. That is v11.98's `ListenerGateTest`
+shape — the registration is an annotation, the tests are logic, and nothing compared them.
 
 ### A token-failure test, per service — the TASK-161 convention
 
