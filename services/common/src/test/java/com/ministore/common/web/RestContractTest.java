@@ -50,11 +50,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * has no access to `services/`. That alone decides it, and it stays true
  * whatever CI learns to run.
  *
- * The contingent half, true as of TASK-162: TASK-162 asks that a breaking
- * change "fails a build rather than a page", and **neither Angular suite is
- * run by Maven or by CI yet** — see docs/testing.md. TASK-163 is the task that
- * changes that, and it does not move this test, because the first reason is
- * unaffected.
+ * The contingent half has since changed, as predicted here: **TASK-163 put
+ * both Angular suites in CI** (881 specs across two jobs), so a spec under
+ * `frontend/` now does fail a build. This test stays where it is because the
+ * first reason is untouched — that spec still could not read a Java DTO.
  *
  * This is also the same reasoning that puts RouteCoverageTest, ServicePortTest
  * and OutboxPairingTest where they are: the property belongs to no single

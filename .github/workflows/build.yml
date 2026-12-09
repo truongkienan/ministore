@@ -1,14 +1,36 @@
 name: build
 
+# Every push, not only pushes to main - TASK-163 asks for "on each push", and a
+# `branches: [main]` filter here meant a push to a feature branch ran NOTHING
+# until a pull request existed. The pull_request trigger covered the normal
+# workflow and hid the gap: work pushed for safe-keeping, or a branch whose PR
+# was not open yet, was unbuilt.
+#
+# BOTH TRIGGERS, AND THE DUPLICATE RUN IS ACCEPTED ON PURPOSE. They test
+# different commits: a push builds the branch TIP, a pull_request builds the
+# MERGE RESULT. Those differ exactly when main has moved since the branch was
+# cut, which is the case where a green branch can still break main - and rule
+# 11's manual read of `gh pr checks` is the only thing standing between a red
+# build and main on this repository, since branch protection needs GitHub Pro
+# and rulesets need a Team organization (both 403 here). On a private repo with
+# one maintainer the extra minutes are free; losing the merge-result build is
+# not. Reversal trigger: CI minutes start being billed, or concurrent merges
+# make the push run the useful one.
 on:
   push:
-    branches: [ main ]
   pull_request:
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+# A second push to the same branch makes the first run's result worthless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
+jobs:
+  # The fourteen Maven modules. Testcontainers needs a Docker daemon, which
+  # ubuntu-latest provides; this is the long job, around eleven minutes.
+  backend:
+    name: backend (Maven)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -29,3 +51,53 @@ jobs:
           name: surefire-reports
           path: services/*/target/surefire-reports/
           retention-days: 7
+
+  # The two Angular apps, in parallel with the backend and with each other.
+  #
+  # `ng test` here is @angular/build:unit-test on Vitest with jsdom, so there
+  # is no browser to install and no headless Chrome flag to get wrong - which
+  # is the usual reason an Angular suite stays out of CI.
+  #
+  # `npm run build` is the PRODUCTION build: both apps set
+  # defaultConfiguration: production, and that is the configuration carrying
+  # the bundle budgets. A budget ERROR fails this step, which is the point of
+  # building here at all.
+  frontend:
+    name: frontend (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [client, dashboard]
+    defaults:
+      run:
+        working-directory: frontend/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/${{ matrix.app }}/package-lock.json
+
+      # ci, not install: it installs exactly the lockfile and fails if
+      # package.json and the lockfile disagree.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test -- --watch=false
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload the build on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-build-logs
+          path: frontend/${{ matrix.app }}/dist/
+          retention-days: 7
+          if-no-files-found: ignore
