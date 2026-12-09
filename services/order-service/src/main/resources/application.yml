@@ -75,6 +75,36 @@ ministore:
   outbox:
     poll-interval-ms: ${ORDER_OUTBOX_POLL_MS:1000}
 
+  # THE PAYMENT CONSUMER IS TURNED ON HERE, AND IT WAS NEVER TURNED ON BEFORE
+  # — TASK-152.
+  #
+  # `PaymentEventListener` is annotated
+  # `autoStartup = "${ministore.payment-events.enabled:false}"`, and its own
+  # javadoc says what was supposed to happen next: "Phase 10 sets it true in
+  # application.yml and nothing else changes." TASK-099 wrote that gate because
+  # `payment-events` had no producer yet and the broker runs with
+  # `auto.create.topics.enable=false`, so a running listener would have logged
+  # UNKNOWN_TOPIC_OR_PARTITION on every metadata refresh.
+  #
+  # Phase 10 completed at TASK-109. payment-service declares `payment-events`,
+  # and `PaymentEventPublisher` writes PaymentSucceeded, PaymentFailed and
+  # PaymentRefunded through its outbox. **Nobody set this property**, so the
+  # consumer stayed off and Kafka is the ONLY route between the two services —
+  # there is no REST call from payment-service to order-service. A captured
+  # PayPal payment, or a COD payment marked collected, left the order at PENDING
+  # with nothing failing anywhere.
+  #
+  # NOTHING CAUGHT IT because every test calls the listener METHOD directly —
+  # `payments.onPaymentEvent(succeeded(orderId))` — which bypasses the gate
+  # entirely. `PaymentEventTest`'s own javadoc states the limit it could not
+  # cross: "What is NOT proven here, and cannot be until payment-service ships,
+  # is that a real PaymentSucceeded on a real topic reaches this code."
+  # `ListenerGateTest` in `common` now asserts this property is set, because a
+  # gate defaulting to false is an oversight waiting to happen and the outbox
+  # relays' `matchIfMissing = true` is the fail-safe shape by comparison.
+  payment-events:
+    enabled: ${ORDER_PAYMENT_EVENTS_ENABLED:true}
+
   internal-token:
     issuer: ${INTERNAL_AUTH_ISSUER}
     audience: ${INTERNAL_AUTH_AUDIENCE}
