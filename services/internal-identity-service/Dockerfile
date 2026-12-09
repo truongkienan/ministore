@@ -1,0 +1,69 @@
+# services/internal-identity-service - TASK-164.
+#
+# All eleven services share one shape; only the module path and the ports below
+# differ. `DockerfileConsistencyTest` in `common` fails if they drift apart, if
+# a port here disagrees with the three places that already declare it, or if a
+# twelfth service arrives without a Dockerfile.
+
+# ---------------------------------------------------------------------------
+# Build stage
+# ---------------------------------------------------------------------------
+# Pinned to 3.9.16 because that is the version `.mvn/wrapper` pins, so an image
+# builds with the same Maven as CI and as a developer machine. `maven:3.9`
+# would float and diverge silently; using ./mvnw instead would re-download the
+# distribution on every build for the same result.
+FROM maven:3.9.16-eclipse-temurin-17 AS build
+
+WORKDIR /build
+
+COPY . .
+
+# `-pl <module> -am` (also-make) builds the parent, contracts, common and this
+# service - four modules, not all fourteen. Building the whole reactor in each
+# of eleven images would multiply the slowest step by eleven. This is the same
+# invocation CLAUDE.md's Local commands table already uses for `common`.
+#
+# -DskipTests deliberately: the suite needs PostgreSQL, Redis, Kafka and
+# MongoDB through Testcontainers, which would mean a Docker daemon inside the
+# build. CI runs it in its own job (TASK-163) where those containers exist, and
+# an image build that cannot run the tests should not appear to.
+#
+# The cache mount keeps ~/.m2 between builds, which is what makes eleven builds
+# affordable; it is BuildKit-only, and BuildKit is the default since Docker 23.
+RUN --mount=type=cache,target=/root/.m2/repository     mvn -B --no-transfer-progress -pl services/internal-identity-service -am -DskipTests package
+
+# ---------------------------------------------------------------------------
+# Runtime stage
+# ---------------------------------------------------------------------------
+# A JRE, not a JDK: no compiler, a smaller attack surface. Alpine to match the
+# house style - infra/docker-compose.yml pins postgres:17-alpine and
+# redis:8-alpine - and pinned by tag for the same reason every image there is.
+FROM eclipse-temurin:17-jre-alpine AS runtime
+
+# Non-root, with a numeric UID as well as a name: Kubernetes runAsNonRoot
+# (Phase 17) checks the UID and will not resolve a name out of the image.
+RUN addgroup -g 10001 -S ministore  && adduser -u 10001 -S -G ministore -h /app ministore
+
+WORKDIR /app
+
+COPY --from=build --chown=10001:10001 /build/services/internal-identity-service/target/*.jar /app/app.jar
+
+USER 10001:10001
+
+EXPOSE 8092
+
+# Container-aware memory. UseContainerSupport is already the default in 17, so
+# the JVM reads the cgroup limit rather than the host's RAM. What it does NOT do
+# by default is leave enough room outside the heap: MaxRAMPercentage=75 keeps a
+# quarter for metaspace, thread stacks, direct buffers and the JVM itself, where
+# the default of 25% wastes most of a small container.
+#
+# ExitOnOutOfMemoryError so an orchestrator restarts a process that can no
+# longer make progress, rather than one thread dying while the service stays
+# "up" and fails every request.
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError"
+
+# Shell form so $JAVA_OPTS expands, and `exec` so java becomes PID 1 and gets
+# SIGTERM directly. Without exec the shell is PID 1, swallows the signal, and
+# the container is killed after the grace period instead of shutting down.
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
