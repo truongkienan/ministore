@@ -317,6 +317,32 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-163 IS DONE AND PHASE 15's FRONTIER IS TASK-164 (v12.7).** `.github/workflows/build.yml`
+  runs three parallel jobs on **every push** and every pull request: backend Maven (11-13 min),
+  `frontend (client)` and `frontend (dashboard)` (~2 min each).
+- **THE `push` TRIGGER WAS FILTERED TO `main`, SO A FEATURE-BRANCH PUSH RAN NOTHING (v12.7,
+  measured).** The `pull_request` trigger covered the normal workflow and hid it. On TASK-162's
+  own branch both commits produced `pull_request` runs and **zero** `push` runs. **Both triggers
+  are now kept on purpose**: a push builds the branch TIP, a pull request builds the MERGE
+  RESULT, and they differ exactly when `main` has moved - the one case where a green branch can
+  still break `main`. The duplicate run is the accepted cost; `concurrency` with
+  `cancel-in-progress` stops a superseded commit's run.
+- **THE ANGULAR SUITES NEEDED NO BROWSER, WHICH IS THE USUAL REASON THEY STAY OUT OF CI
+  (v12.7).** `ng test` here is `@angular/build:unit-test` on **Vitest with jsdom** - no Karma, no
+  headless-Chrome flag. `"analytics": false` in both `angular.json` files means the CLI cannot
+  prompt and hang. **`npm run build` is the PRODUCTION build** (both set
+  `defaultConfiguration: production`), which is the configuration carrying the budgets, so a
+  budget ERROR fails the step - the only reason building in CI asserts anything.
+- **THE DASHBOARD'S BUDGET HAD THE EXACT DEFECT v11.41 FIXED IN THE CLIENT ONLY, AND ADDING A CI
+  BUILD IS WHAT MADE IT MATTER (v12.7).** `initial` was 500 kB warning against a **1 MB error**,
+  so a green dashboard build proved nothing - v11.41's own words. It is 600 kB now, matching the
+  client; the bundle is **492.67 kB** (client **498.71 kB**, 1.29 kB under its warning). Probed
+  at 400 kB: `bundle initial exceeded maximum budget`, exit 1.
+- **A `gh event listen` SUBSCRIPTION BEATS POLLING `gh pr checks` (v12.7).** `gh event listen
+  --resource <pr> --event com.github.pull_request.check_suite.status.changed.v1 --timeout 25m`
+  blocks until the suite concludes and prints the conclusion as one JSON line. **Still read `gh
+  pr checks` afterwards and confirm the passing run's `headSha` is the PR head** - two runs can
+  be in flight for one pull request, and a pass on a superseded commit is not rule 11's gate.
 - **TASK-162 IS DONE AND PHASE 15's FRONTIER IS TASK-163 (v12.6).** Two new guards:
   `RestContractTest` (5 tests, 2.6s, no Docker) and `GrpcRegistrationTest` (3 tests).
 - **THE gRPC WIRE SHAPE WAS ALREADY FULLY PINNED AND I RECORDED A GAP THAT WAS NOT THERE
@@ -1469,11 +1495,13 @@ phases arrive (TASK-016).
   form. **Pass `order.hasBeenDelivered()` whenever you ask the machine anything**, or the
   two-argument answer silently reopens the hole — the dashboard DTO did, and no test caught
   it until one was written.
-- **726 automated tests** run against real PostgreSQL, Redis, Kafka **and MongoDB** via
-  Testcontainers, and in CI on every push and pull request (`.github/workflows/build.yml`).
-  Counted from CI's own log for PR #168 by summing the thirteen per-module totals, not from a
-  local run. The two Angular suites are separate and not in that number: the dashboard has
-  **331** specs and the client **its own**, neither run by Maven nor by CI today.
+- **1,934 automated tests, and CI now runs ALL of them (v12.7).** **1,053 backend** against
+  real PostgreSQL, Redis, Kafka and MongoDB via Testcontainers - summed from the thirteen
+  per-module totals in CI's own log for run 48340341469, not from a local run, with 3 skipped in
+  payment-service - plus **529 client** and **352 dashboard** Angular specs. **TASK-163 put the
+  two Angular suites in CI**; until then neither was run by Maven or by CI, which is why four
+  tasks' worth of frontend defects were found by reading rather than by a red build. Backend test
+  FILES are **131**. The previously published 726 / 331 / "its own" were all stale.
 - **Eleven** baseline services, not ten: a dedicated `address-service` was added by TASK-005.
 - Workflow: `main` plus `feature/*` branches, merged through pull requests. Do not commit
   directly to `main`.
@@ -1503,7 +1531,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.6. Read the recent entries before starting a task — several record
+- Change Log is at v12.7. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

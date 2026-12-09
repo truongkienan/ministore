@@ -13,14 +13,21 @@ It has the opposite, and that is deliberate rather than neglected. Counted from
 
 | Kind | Files | What it means here |
 |---|---|---|
-| Integration, against a real engine | **55** | `@SpringBootTest` with a Testcontainers PostgreSQL, Redis, Kafka or MongoDB |
-| Plain unit, no Spring context | **11** | Arithmetic, validators, and the project-wide invariant guards |
+| Integration, against a real engine | **86** | `@SpringBootTest` with a Testcontainers PostgreSQL, Redis, Kafka or MongoDB |
+| Plain unit, no Spring context | **35** | Arithmetic, validators, and the project-wide invariant guards |
 | Shared base classes | 9 | One `AbstractIntegrationTest` per service |
-| Context-only, no container | 3 | Service skeletons whose expected result is "starts and reports healthy" |
+| Context-only, no container | 1 | A service skeleton whose expected result is "starts and reports healthy" |
 
-Plus **32** client spec files and **25** dashboard spec files under vitest.
+Recounted at TASK-163 (131 files, from 78 at TASK-155). The ratio has not moved much: the
+invariant guards are what grew, and they are the cheap half — `RestContractTest` and
+`GrpcRegistrationTest` need no container at all.
 
-Totals: **657 backend tests, 479 client, 307 dashboard — 1,443.**
+Plus **36** client spec files and **27** dashboard spec files under vitest.
+
+Totals: **1,053 backend tests, 529 client, 352 dashboard — 1,934.** The backend figure is
+summed from the thirteen per-module totals in CI's own log (run 48340341469, TASK-162's merge),
+not from a local run; three payment-service tests are skipped. **All three numbers are now
+produced by CI** — see below.
 
 The classic advice is many unit tests, fewer integration tests, fewest end-to-end. This
 suite inverts it because **almost every defect this project has actually shipped lived in
@@ -175,13 +182,12 @@ customer-service's REST responses through four hand-written records under `clien
 carry `@JsonIgnoreProperties(ignoreUnknown = true)`, so an ADDED producer field is correctly
 ignored and a RENAMED one arrives as null with nothing raised.
 
-**It is a Java test and not an Angular spec**, for one durable reason and one contingent one.
-The durable one: an Angular spec cannot see the Java side of the contract at all — the DTOs are
-not on its module graph and jsdom has no access to `services/`. The contingent one, true as of
-TASK-162: the task asks that a breaking change fail a build, and neither Angular suite is run by
-Maven or by CI yet, so a spec under `frontend/` would be the natural home and would fail
-nothing. **TASK-163 changes the second and not the first**, so this test does not move when it
-lands.
+**It is a Java test and not an Angular spec**, for a reason that does not expire: an Angular
+spec cannot see the Java side of the contract at all — the DTOs are not on its module graph and
+jsdom has no access to `services/`. A second reason held at the time and no longer does, which
+is worth keeping because the note predicted it: neither Angular suite was run by Maven or by CI
+when this was written, so a spec under `frontend/` would have failed nothing. **TASK-163 put
+both suites in CI**, and this test did not move — the first reason was never affected.
 
 **gRPC, `GrpcRegistrationTest`.** `ContractShapeTest` already pins the field numbers, types,
 repeated-ness, exact field counts, both service names and both full method paths — the wire
@@ -226,14 +232,63 @@ tell a working signature check from an absent one however green it is. Measured 
 deleting the audience validator from order-service left 257 of its tests green, and from
 payment-service 103 of its own.
 
+## What CI runs — TASK-163
+
+`.github/workflows/build.yml`, on **every push** and every pull request.
+
+Three jobs, in parallel:
+
+| Job | What it runs | Roughly |
+|---|---|---|
+| `backend (Maven)` | `./mvnw -B verify` over all fourteen modules | 11–13 min |
+| `frontend (client)` | `npm ci`, `npm test`, `npm run build` | 2 min |
+| `frontend (dashboard)` | the same | 2 min |
+
+**The two Angular suites were outside CI until this task**, which is why four tasks' worth of
+frontend defects were found by reading rather than by a red build (v11.58 is the sharpest:
+fourteen elements across nine pages rendered invisible in production, and no spec could see it
+because jsdom has no concept of opacity). 881 specs now gate a merge.
+
+**There is no browser to install**, which is the usual reason an Angular suite stays out of CI.
+`ng test` here is `@angular/build:unit-test` on Vitest with jsdom — no Karma, no headless Chrome
+flag to get wrong. `"analytics": false` is in both `angular.json` files (v11.27, v11.62), so the
+CLI does not prompt and hang.
+
+**`npm run build` is the PRODUCTION build** — both apps set `defaultConfiguration: production`,
+which is the configuration carrying the bundle budgets, and a budget ERROR fails the step. That
+is the only reason building in CI asserts anything.
+
+### Two defects this task found, both of them silence
+
+**`push` was filtered to `main`, so a push to a feature branch ran nothing.** The
+`pull_request` trigger covered the normal workflow and hid it: work pushed for safe-keeping, or
+a branch whose pull request was not open yet, was unbuilt. Measured on TASK-162's own branch —
+both commits produced `pull_request` runs and **zero** `push` runs.
+
+**The dashboard's `initial` budget was 500 kB warning against a 1 MB ERROR**, which is exactly
+the defect v11.41 found and fixed *in the client only*. Its own words: "the build passed never
+proved the bundle was under 600 kB — only the absence of a budget warning does." So a green
+dashboard build would have proved nothing, and CI was about to start trusting it. It is 600 kB
+now, matching the client; the bundle is 492.67 kB, so there is ~107 kB of headroom. Probed by
+lowering it to 400 kB: `bundle initial exceeded maximum budget`, exit 1.
+
+**Both triggers are kept and the duplicate run is deliberate.** A push builds the branch TIP; a
+pull request builds the MERGE RESULT. Those differ exactly when `main` has moved since the
+branch was cut — the case where a green branch can still break `main` — and a human read of
+`gh pr checks` is the only gate here, because branch protection needs GitHub Pro and rulesets
+need a Team organization, both 403 on this repository. On a private repo with one maintainer the
+extra minutes are free; losing the merge-result build is not. A `concurrency` group with
+`cancel-in-progress` stops a superseded commit's run, which previously kept burning minutes —
+observed on TASK-162, where two runs for the same pull request ran to completion side by side.
+
 ## Naming and placement
 
-- **`*Test.java`, always.** All 78 backend test files use it — no `*Tests`, no `*IT`. One
+- **`*Test.java`, always.** All 131 backend test files use it — no `*Tests`, no `*IT`. One
   suffix means one Surefire pattern and no file that silently never runs.
 - Mirror the production package. `com.ministore.order.web.OrderControllerTest` sits beside
   `OrderController`.
 - `*.spec.ts` on the frontend, beside the file under test.
-- **`@DisplayName` where the name is a sentence worth reading** — currently 4 of 78 files,
+- **`@DisplayName` where the name is a sentence worth reading** — the project-wide guards,
   all project-wide guards, where the display name states the invariant
   ("every configured service is actually routed"). Not required elsewhere.
 - Name the behaviour, not the method: `refusesADuplicateSourceEvent`, not `testSave`.
