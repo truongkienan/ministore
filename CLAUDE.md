@@ -317,6 +317,51 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-162 IS DONE AND PHASE 15's FRONTIER IS TASK-163 (v12.6).** Two new guards:
+  `RestContractTest` (5 tests, 2.6s, no Docker) and `GrpcRegistrationTest` (3 tests).
+- **THE gRPC WIRE SHAPE WAS ALREADY FULLY PINNED AND I RECORDED A GAP THAT WAS NOT THERE
+  (v12.6).** `ContractShapeTest` has asserted both full method paths since TASK-088 via
+  `getGetVariantsMethod().getFullMethodName()`. My grep searched for `METHOD` in capitals,
+  which does not match it. **Read the file before recording a gap in it.**
+- **AN rpc IMPLEMENTATION CAN BE A BEAN WITHOUT BEING A gRPC SERVICE, AND THE PER-SERVICE
+  TESTS CANNOT SEE IT (v12.6, measured).** `ProductLookupImplBase` supplies a concrete default
+  for every rpc that answers UNIMPLEMENTED, so **absence compiles.** `ProductLookupTest` and
+  `StockCheckTest` both `@Autowired` the class and call its methods directly, so deleting
+  `@GrpcService` fails loudly - no bean, no context - while **a plain `@Service` keeps the
+  bean**: catalog's `ProductLookupTest` runs **9 tests, 0 failures, BUILD SUCCESS** with the
+  rpc registered to no server. v11.98's `ListenerGateTest` shape - registration is an
+  annotation, the tests are logic, nothing compared them.
+- **THE REST CONTRACT GUARD IS A JAVA TEST BECAUSE NEITHER ANGULAR SUITE IS RUN BY MAVEN OR CI
+  (v12.6).** TASK-162 asks that a breaking change fail a BUILD; a spec under `frontend/` is the
+  natural home and would fail nothing. It asserts **every field the TypeScript declares exists
+  on the Java DTO** - one-way, because a Java field no client reads is ordinary while a
+  TypeScript field with no counterpart can only ever read `undefined`, with no exception and
+  the service's own MockMvc tests still green.
+- **A RECORD COMPONENT NAME IS THE JSON KEY HERE, AND THAT PREMISE IS NOW ASSERTED (v12.6,
+  measured).** Zero occurrences of `@JsonProperty`, `@JsonAlias`, `@JsonNaming`, `@JsonGetter`,
+  `@JsonSetter`, `@JsonUnwrapped` or `@JsonAnyGetter` in any service's `src/main`, and no
+  naming strategy anywhere - so names can be compared as text. `noAnnotationRenamesAJsonKey`
+  fails if one arrives, rather than letting the other four tests compare the wrong strings.
+  `@JsonIgnoreProperties`, `@JsonRawValue` (it changes the TYPE, not the name) and
+  `@JsonInclude` are present and rename nothing.
+- **TWO DTO NAMES COLLIDE, WHICH IS WHY THE PAIRING IS A LIST (v12.6).** `CustomerAddress`
+  exists in two services - customer-service's `AddressResponse` is the producer,
+  order-service's `client/dto/CustomerAddress` is a consumer COPY - so simple-name inference
+  compares a copy against a copy and **can agree while both are wrong**. inventory-service has
+  both `MovementResponse` and `MovementRecordResponse`; the dashboard reads the second.
+- **ANGULAR CHAINS ITS HTTP CALLS ACROSS LINES, AND A PATTERN REQUIRING `http.post` MISSES
+  THEM (v12.6).** `this.http` on one line, `.post<CustomerTokenResponse>(` on the next. Three
+  real wire types were invisible to a contiguous pattern - the two login responses and
+  mark-read. Anchor on `.post<`, not on the receiver.
+- **ORDER-SERVICE READS TWO SERVICES' REST RESPONSES THROUGH HAND-WRITTEN RECORDS, AND THAT
+  BOUNDARY WAS UNGUARDED TOO (v12.6).** Four records under `client/dto`, all carrying
+  `@JsonIgnoreProperties(ignoreUnknown = true)` - so an ADDED producer field is correctly
+  ignored and a RENAMED one binds to null with nothing raised. Inside the backend all along,
+  where CI could always have caught it.
+- **A FAILING SUREFIRE RUN PRINTS `[ERROR] Tests run:` WHERE A PASSING ONE PRINTS `[INFO]`
+  (v12.6).** My probe harness anchored on `[INFO]` and reported RAISE for all seven probes.
+  **v11.97's RAISE clause is what caught it** - without it the run would have printed seven
+  confident verdicts having read nothing. Final count: 8 of 8 caught, clean tree green.
 - **TASK-161 IS DONE AND PHASE 15's FRONTIER IS TASK-162 (v12.5).** All NINE bearer-token
   chains prove they refuse expired, tampered, wrong-audience, wrong-issuer, foreign-key and
   malformed tokens, over HTTP. **`TokenFailureCoverageTest`'s `KNOWN_GAPS` IS EMPTY**, and the
@@ -1458,7 +1503,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.5. Read the recent entries before starting a task — several record
+- Change Log is at v12.6. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
