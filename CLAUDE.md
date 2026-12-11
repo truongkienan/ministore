@@ -317,12 +317,36 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **TASK-166 IS IN PROGRESS, NOT DONE (v13.0).** `infra/docker-compose.app.yml` declares the
-  eleven services and both frontends, the infrastructure file joins a named `ministore` network,
-  and `ComposeTopologyTest` (9 tests, 0.43s) guards it - **but the thirteen images were still
-  building, so `docker compose up` bringing the whole system up is UNVERIFIED**, which is the
-  one thing the task is for. Resume with
-  `cd infra && docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build`.
+- **TASK-166 IS DONE AND PHASE 16's FRONTIER IS TASK-167 (v13.1).**
+  `infra/docker-compose.app.yml` declares the eleven services and both frontends, the
+  infrastructure file joins a named `ministore` network, and `ComposeTopologyTest` (10 tests)
+  guards it. Verified end to end, from inside the network.
+- **THE gRPC FIX IS PROVEN BY A BUSINESS ERROR, THE ONLY THING THAT COULD PROVE IT (v13.1).**
+  `POST /api/v1/cart/items` with a nonexistent variant answers **404 `RESOURCE_NOT_FOUND`** -
+  so cart got a service token from internal-identity by container name, called
+  **`catalog-service:9094`** over gRPC, and **catalog answered.** A transport failure is `503
+  UPSTREAM_UNAVAILABLE`. **The intermediate codes are the diagnosis**: `UNAVAILABLE` means the
+  host is wrong, **`DEADLINE_EXCEEDED` means the channel connected** and the deliberately short
+  3s deadline expired against a cold JVM. Likewise **zero `UnknownHostException` against two
+  `ConnectException`** proves name resolution - UnknownHost is the unresolvable case.
+- **A FRESH NAMED VOLUME IS ROOT-OWNED, AND THESE CONTAINERS RUN AS uid 10001 (v13.1).**
+  catalog-service died with `java.nio.file.AccessDeniedException: /app/media/products` - it is
+  the only service that writes to disk. **The failure is at context initialisation, so the
+  container restart-loops and reports NO health at all**, indistinguishable from "still
+  starting". Fixed by creating the directory **in the image** and chowning it, because **Docker
+  initialises an empty named volume FROM THE IMAGE's contents, ownership included.** An
+  existing volume keeps its old ownership: `docker volume rm ministore_catalogmedia` once.
+- **THE FULL 20-CONTAINER STACK DESTABILISES DOCKER DESKTOP ON THIS MACHINE (v13.1).** Thirteen
+  JVMs together took **74 seconds** for the gateway's web context alone, and the engine
+  answered `500` to every API call twice - the second time needing elevation or `wsl
+  --shutdown` to clear a stale `dockerInference` socket. **Host port forwarding degrades BEFORE
+  the engine does**: health answered while POSTs on the same port never reached the service. **So
+  verify from INSIDE the network** (`docker exec ... wget http://cart-service:8097/...`), which
+  is the stronger test anyway, and run **`build` then `up -d`, a slice at a time.**
+- **A CART WRITE TOUCHES THREE SERVICES, AND ALL THREE FAILURES LOOK IDENTICAL (v13.1).**
+  internal-identity over REST (the service token, TASK-197) plus catalog AND inventory over
+  gRPC. A missing one of the three is `503 UPSTREAM_UNAVAILABLE` exactly like the other two -
+  **only the log names which.**
 - **THE gRPC TARGET HOST WAS HARD-CODED, AND NO COMPOSE FILE COULD HAVE FIXED IT (v13.0).**
   cart-service and order-service read `static://localhost:${..._GRPC_PORT}` - only the PORT was
   configurable - so a containerised cart-service dialled **its own container**. It takes a
@@ -1636,7 +1660,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.0. Read the recent entries before starting a task — several record
+- Change Log is at v13.1. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

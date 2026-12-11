@@ -55,6 +55,25 @@ WORKDIR /app
 
 COPY --from=build --chown=10001:10001 /build/services/catalog-service/target/*.jar /app/app.jar
 
+# The media directory, created in the IMAGE and owned by the runtime user -
+# TASK-166. catalog-service is the only service that writes to disk
+# (CATALOG_MEDIA_PATH, TASK-089), and Compose mounts a named volume over
+# /app/media so uploads survive a rebuild.
+#
+# MEASURED: without this the service dies at startup with
+# `java.nio.file.AccessDeniedException: /app/media/products`. A FRESH named
+# volume is created root-owned, while this container runs as uid 10001 since
+# TASK-164 - so ImageStorageService cannot mkdir its own subdirectory. Note the
+# failure is at CONTEXT INITIALISATION, so the container restarts in a loop
+# and reports no health at all rather than degrading.
+#
+# Creating it here rather than in an entrypoint is what makes the fix work
+# without root: Docker initialises an empty named volume FROM THE IMAGE's
+# contents at that path, ownership included. An existing volume keeps its old
+# ownership, so a stack that has already run needs
+# `docker volume rm ministore_catalogmedia` once.
+RUN mkdir -p /app/media && chown -R 10001:10001 /app/media
+
 USER 10001:10001
 
 EXPOSE 8094 9094
