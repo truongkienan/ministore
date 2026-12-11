@@ -126,8 +126,20 @@ services:
     healthcheck:
       test: [ "CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1 || exit 1" ]
       interval: 15s
-      timeout: 10s
-      retries: 10
+      # 30s, not 10s - TASK-166. MEASURED: the broker answers this very command
+      # correctly in EXACTLY 10 seconds, because the command is a JVM launch and
+      # that is what a cold JVM costs here. A 10s timeout on a 10s task fails on
+      # the boundary, so the check failed nine times in a row while the broker
+      # was serving all twelve topics perfectly - and `depends_on:
+      # service_healthy` then holds back the eight services that need Kafka and
+      # fails the whole `up` for what is pure contention.
+      #
+      # The check itself is kept rather than swapped for a port probe: a
+      # listening socket is not a working broker, and this one asks the broker
+      # to answer. TASK-167 owns health checks and startup ordering in general;
+      # this is the one value TASK-166's own expected result depends on.
+      timeout: 30s
+      retries: 15
       start_period: 30s
   kafka-ui:
     networks: [ ministore ]
