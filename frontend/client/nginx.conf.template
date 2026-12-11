@@ -1,0 +1,113 @@
+# Serving an Angular single-page app - TASK-165.
+#
+# Templated: nginx-unprivileged runs /docker-entrypoint.d/20-envsubst-on-templates.sh,
+# which expands any ${VAR} in /etc/nginx/templates/*.template into /etc/nginx/conf.d/.
+# Only the variables named in NGINX_ENVSUBST_FILTER are touched, so $uri and the
+# other nginx runtime variables below survive.
+
+server {
+    # 8080, not 80: nginx-unprivileged runs as uid 101 and an unprivileged
+    # process cannot bind a port below 1024. Compose and Kubernetes publish
+    # this; the backend images' EXPOSE convention is unaffected.
+    listen       8080;
+    server_name  _;
+
+    root  /usr/share/nginx/html;
+    index index.html;
+
+    # ---------------------------------------------------------------------
+    # SPA fallback - the "deep links resolve correctly" half of TASK-165.
+    # ---------------------------------------------------------------------
+    # Angular routing is client-side: the browser knows /orders/123, nginx has
+    # no such file. Without this, a deep link typed in, bookmarked, refreshed
+    # or shared returns 404 - and ONLY those. Navigating to the same route
+    # from inside the app works fine, because no request is made. So this is
+    # the defect that passes every click-through test and fails for every real
+    # user who refreshes the page.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # ---------------------------------------------------------------------
+    # The API, same-origin.
+    # ---------------------------------------------------------------------
+    # `environment.ts` - the PRODUCTION file, per v11.25's note that the
+    # naming reads backwards - sets apiBaseUrl to the EMPTY STRING, so the app
+    # calls /api/v1/... against its own origin. Without this block the app
+    # loads perfectly and every single API call 404s against nginx, which
+    # looks like a broken backend rather than a missing proxy.
+    #
+    # The upstream is a variable so one image serves development, Compose and
+    # a cluster. TASK-179 owns the production hostname; TASK-166 sets this to
+    # the gateway's Compose service name.
+    # The resolver and the VARIABLE in proxy_pass are both load-bearing. nginx
+    # resolves a literal hostname in proxy_pass AT STARTUP and refuses to start
+    # if it does not resolve - measured: "[emerg] host not found in upstream
+    # api-gateway", and the container exits. That would couple this container's
+    # ability to START to the gateway already existing, which is wrong twice
+    # over: the static app and its deep links need no backend at all, and in
+    # Compose a gateway that is merely slow to come up would kill the web tier.
+    #
+    # A variable defers resolution to request time, so nginx starts regardless
+    # and an absent gateway is a 502 on /api/ only - which is the truthful
+    # answer. $request_uri is explicit because a proxy_pass built from a
+    # variable does NOT pass the original URI the way a literal one does.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+
+    # ^~ , not a bare prefix: NGINX GIVES A REGEX LOCATION PRIORITY OVER A PREFIX
+    # ONE. Without it the asset-caching regex below (which matches .png, .svg,
+    # .js and the rest) wins for any proxied path ending in one of those
+    # extensions, and `try_files $uri =404` then answers 404 for a file that was
+    # never meant to be local. MEASURED: /media/img/x.png returned nginx's own
+    # 404 while the gateway was up and reachable - so EVERY PRODUCT IMAGE would
+    # break while the app loaded perfectly and every HTML response was correct.
+    # ^~ stops regex matching for this prefix.
+    location ^~ /api/ {
+        set $api_upstream http://${GATEWAY_HOST}:${GATEWAY_PORT};
+        proxy_pass         $api_upstream$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+
+        # The storefront's refresh token is an HttpOnly cookie (TASK-209), so
+        # Set-Cookie must pass through untouched - no proxy_cookie_path or
+        # proxy_cookie_domain rewriting, which would silently scope the cookie
+        # to the upstream path and end every session after fifteen minutes.
+        proxy_pass_request_headers on;
+    }
+
+    # Media is public at the gateway and in catalog-service by design - an
+    # <img> cannot send an Authorization header (v11.21).
+    location ^~ /media/ {
+        set $media_upstream http://${GATEWAY_HOST}:${GATEWAY_PORT};
+        proxy_pass       $media_upstream$request_uri;
+        proxy_set_header Host $host;
+    }
+
+    # ---------------------------------------------------------------------
+    # Caching: hashed assets forever, index.html never.
+    # ---------------------------------------------------------------------
+    # Angular fingerprints every built asset, so those are immutable. index.html
+    # is NOT fingerprinted and names them - cache it and a returning browser
+    # loads an old index pointing at assets the new deploy deleted, which is a
+    # white screen, not a stale page.
+    location ~* \.(?:js|css|woff2?|ttf|eot|svg|png|jpe?g|gif|ico|webp|avif)$ {
+        expires    1y;
+        add_header Cache-Control "public, immutable";
+        access_log off;
+        try_files  $uri =404;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-store, must-revalidate";
+    }
+
+    gzip             on;
+    gzip_vary        on;
+    gzip_min_length  1024;
+    gzip_proxied     any;
+    gzip_types       text/plain text/css application/javascript application/json
+                     image/svg+xml font/woff font/woff2;
+}

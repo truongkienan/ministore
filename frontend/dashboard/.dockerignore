@@ -1,0 +1,17 @@
+# TASK-165. This image's context is frontend/dashboard itself, not the repository
+# root - the root .dockerignore excludes frontend/ entirely, so a root-context
+# build fails with "not found" having transferred 2 B.
+
+# Restored inside the image from package-lock.json by `npm ci`.
+node_modules/
+
+# Build output. The image builds it; a host copy would be overwritten, and on a
+# different architecture it would be copied in and then USED.
+dist/
+.angular/
+
+# Test and tooling state.
+coverage/
+.vscode/
+.idea/
+*.log

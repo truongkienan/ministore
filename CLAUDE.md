@@ -317,6 +317,40 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-165 IS DONE AND PHASE 16's FRONTIER IS TASK-166 (v12.9).** Both Angular apps are
+  served from containers as `uid=101(nginx)`, and every deep link resolves - verified over HTTP
+  on the running containers, not inferred. `FrontendImageConsistencyTest` (6 tests, 0.34s, no
+  Docker) guards it.
+- **nginx RESOLVES A LITERAL `proxy_pass` HOSTNAME AT STARTUP AND REFUSES TO START (v12.9,
+  measured).** `[emerg] host not found in upstream "api-gateway"`, container exits - which
+  couples the web tier's ability to **START** to the gateway existing. Wrong twice over: the
+  static app and its deep links need no backend, and in Compose a merely slow gateway would kill
+  both frontends. A **variable** upstream defers resolution to request time, so an absent
+  gateway is a **502 on `/api/` only**. **`$request_uri` is then required** - a `proxy_pass`
+  built from a variable does not pass the original URI the way a literal one does.
+- **`NGINX_ENTRYPOINT_LOCAL_RESOLVERS` IS AN OPT-IN, AND THE MECHANISM IS SILENT WITHOUT IT
+  (v12.9).** `15-local-resolvers.envsh` opens with
+  `[ "${NGINX_ENTRYPOINT_LOCAL_RESOLVERS:-}" ] || return 0`, so unset it exports nothing,
+  **envsubst leaves the literal `${NGINX_LOCAL_RESOLVERS}`** and nginx dies with "host not found
+  in resolver". Only reading the script revealed it. It derives from `/etc/resolv.conf`, which is
+  what makes it portable - Docker's embedded `127.0.0.11` works only on a user-defined network
+  and not in Kubernetes.
+- **nginx GIVES A REGEX LOCATION PRIORITY OVER A PREFIX ONE (v12.9, measured with the gateway
+  UP).** The asset-caching regex `\.(png|...)$` swallowed `/media/img/x.png` and answered
+  nginx's own 404, so **every product image would have broken while the app loaded perfectly and
+  every HTML response was correct.** `location ^~` stops regex matching for a prefix. **Invisible
+  to a refusal test - v11.80 exactly**: the no-gateway run only tested `/api/` and its 502 looked
+  right. **Only the POSITIVE test, against a stub gateway echoing the path, found it** - which
+  also proved `?q=spinach` survives, the query string the shop searches by.
+- **THE ANGULAR OUTPUT PATH IS `dist/<project>/browser/`, NOT `dist/<project>/` (v12.9).**
+  Copying the parent serves a directory holding a `browser/` subdirectory and **no `index.html`
+  at its root, so every request 404s while the build and the COPY both succeed.** Also: **a
+  failed Angular build leaves the output directory EMPTY, not stale** - it cleans first, then
+  fails the budget check.
+- **THE ROOT `.dockerignore` EXCLUDES `frontend/`, SO A FRONTEND IMAGE CANNOT BUILD FROM THE
+  REPOSITORY ROOT (v12.9, probed).** `"/frontend/client/package.json": not found` after
+  transferring **2 B**. Each app builds from its own directory with its own `.dockerignore`, and
+  **TASK-166's Compose must set `context: ./frontend/client`, not `context: .`.**
 - **TASK-164 IS DONE AND PHASE 16's FRONTIER IS TASK-165 (v12.8).** Eleven multi-stage
   Dockerfiles, one `.dockerignore`, and `DockerfileConsistencyTest` (6 tests, 0.5s, no Docker
   daemon). All eleven images build in 30-75s and are 106-167 MB.
@@ -1569,7 +1603,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.8. Read the recent entries before starting a task — several record
+- Change Log is at v12.9. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

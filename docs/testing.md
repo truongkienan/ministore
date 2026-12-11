@@ -132,6 +132,7 @@ hand, where divergence is silent:
 | `RestContractTest` | Every field the Angular apps declare exists on the Java DTO they read it from | Three chained-call wire types nothing had paired |
 | `GrpcRegistrationTest` | Every rpc is implemented, and every implementation carries `@GrpcService` | A plain `@Service` keeps the bean and serves nothing |
 | `DockerfileConsistencyTest` | Eleven Dockerfiles stay one shape, and `EXPOSE` agrees with the launcher | `EXPOSE` is a fourth hand-written copy of every port |
+| `FrontendImageConsistencyTest` | The two frontend images keep their SPA fallback, proxy shape and output path | An Angular spec cannot read an nginx config at all |
 
 The table is the shape of the layer rather than a full inventory — the `RouteCoverageTest`
 family has grown with most phases since, and `services/common/src/test` is the list.
@@ -232,6 +233,55 @@ an already-authenticated token and never calls the decoder, so a module built on
 tell a working signature check from an absent one however green it is. Measured twice:
 deleting the audience validator from order-service left 257 of its tests green, and from
 payment-service 103 of its own.
+
+## A refusal test proves nothing on its own — TASK-165
+
+v11.80 recorded this once already, about a PayPal verifier pointed at an unreachable host: two
+guards were deleted and both probes went **UNCAUGHT**, because without the guard the code fell
+through to a network call that failed, and a failed call also returns false. TASK-165 hit the
+same shape from the other direction, and it is worth recording because the first run looked
+completely convincing.
+
+The frontend container was tested with **no gateway present**. `/api/v1/shop/products` returned
+**502**, the app served, every deep link resolved — all correct, all green. What that run never
+exercised was a request that *should* succeed.
+
+Standing up a stub gateway that **echoes the path it received** found the defect immediately:
+`/media/img/x.png` came back as nginx's **own 404**, with the gateway up and reachable. nginx
+gives a regex location priority over a prefix one, so the asset-caching regex
+`\.(png|svg|js|…)$` matched first and `try_files $uri =404` found no local file. **Every product
+image would have broken while the app loaded perfectly and every HTML response was correct.**
+
+The echo is what made it diagnosable rather than merely visible: it proves the URI arrives
+intact, including **`?q=spinach`** — the query string the shop searches by (v11.33), whose
+silent loss returns an unfiltered first page that looks entirely plausible.
+
+**So: for anything that forwards, assert what gets through, not only what gets refused.** A
+refusal can be produced by the mechanism working, by the mechanism missing, or by the network;
+a correct forward can only be produced by the mechanism working.
+
+### What the frontend guard covers, and why it is a Java test
+
+`FrontendImageConsistencyTest` (6 tests, 0.34s, no Docker) sits in `common` for the reason
+`RestContractTest` does: **an Angular spec cannot see an nginx config or a Dockerfile at all.**
+Both suites are Vitest with jsdom, and a `.css` import already yields an empty string there
+(v11.41) — so a spec asserting on config text would pass for every possible input.
+
+Every property it checks is a defect that was actually hit, and **every one of them left the
+image building successfully**:
+
+| property | what its absence costs |
+|---|---|
+| `try_files $uri $uri/ /index.html` | deep links 404 — but only when typed, bookmarked or refreshed |
+| `/app/dist/<app>/browser/` | serves a directory with no `index.html`; every request 404s |
+| `location ^~ /api/`, `^~ /media/` | the asset regex answers 404 for proxied images |
+| `$request_uri` | the path or query string silently disappears |
+| `NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1` | nginx dies on a literal `${NGINX_LOCAL_RESOLVERS}` |
+| `resolver` + a variable upstream | the container will not START without the gateway |
+| `no-store` on `index.html` | a returning browser loads an index naming deleted assets |
+
+It strips `#` comments before matching, per v12.3: the comments quote the very lines being
+searched for, so without that every assertion would pass on the explanation alone.
 
 ## A port is written by hand in four places — TASK-164
 
