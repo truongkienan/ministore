@@ -14,6 +14,9 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import com.ministore.common.client.TransientRetry;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * The authoritative price and product detail for checkout, TASK-091.
@@ -38,6 +41,23 @@ public class ProductLookupClient {
      * the request thread. Checkout makes four upstream calls; they share one
      * limit so the worst case stays easy to reason about.
      */
+    /**
+     * The two gRPC statuses that may not recur - TASK-167. UNAVAILABLE is "could not reach it";
+     * DEADLINE_EXCEEDED is "reached it and the answer was slow", which is what a cold JVM
+     * produces and what TASK-166 actually measured on the first containerised cart write.
+     *
+     * Everything else is deliberately absent. UNAUTHENTICATED and PERMISSION_DENIED are a
+     * configuration fault and the second answer is guaranteed to match the first; NOT_FOUND and
+     * INVALID_ARGUMENT are business answers. Retrying any of them makes the shopper wait twice
+     * as long for the same result.
+     */
+    private static final Set<Status.Code> TRANSIENT =
+        EnumSet.of(Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED);
+
+    private static boolean isTransient(RuntimeException ex) {
+        return ex instanceof StatusRuntimeException sre && TRANSIENT.contains(sre.getStatus().getCode());
+    }
+
     private static final Duration TIMEOUT = Duration.ofSeconds(3);
 
     private final ProductLookupGrpc.ProductLookupBlockingStub stub;
@@ -59,9 +79,13 @@ public class ProductLookupClient {
             .build();
 
         try {
-            return stub
-                .withDeadlineAfter(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
-                .getVariants(request);
+            // Each attempt rebuilds the stub, so the retry gets a FRESH deadline - see
+            // TransientRetry for why channel-level retryPolicy cannot do this.
+            return TransientRetry.once("ProductLookup.getVariants",
+                ProductLookupClient::isTransient,
+                () -> stub
+                    .withDeadlineAfter(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                    .getVariants(request));
 
         } catch (StatusRuntimeException ex) {
             Status.Code code = ex.getStatus().getCode();

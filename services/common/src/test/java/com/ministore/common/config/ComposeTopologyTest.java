@@ -293,6 +293,123 @@ class ComposeTopologyTest {
   }
 
   @Test
+  @DisplayName("every container has a health check, on its own port")
+  void everyContainerHasAHealthCheckOnItsOwnPort() throws IOException {
+    String text = read(APP);
+    Map<String, Integer> ports = launcherPorts();
+    List<String> wrong = new ArrayList<>();
+
+    for (String service : ports.keySet()) {
+      String block = blockOf(text, service);
+      if (block == null || !block.contains("healthcheck:")) {
+        wrong.add(service + " has no healthcheck - nothing can wait on it, so a dependent "
+            + "service can only wait for it to have STARTED");
+        continue;
+      }
+      // The whole `test:` line, not just the URL. A break probe renamed `test:` to
+      // something else and left the URL in place, and an assertion on the URL alone
+      // PASSED - a healthcheck block with no `test` key does nothing at all, so the
+      // key is the part that matters.
+      String expected = "test: [ \"CMD-SHELL\", \"wget -q -O /dev/null http://localhost:"
+          + ports.get(service) + "/actuator/health";
+      if (!block.contains(expected)) {
+        wrong.add(service + "'s healthcheck `test` should probe localhost:"
+            + ports.get(service) + "/actuator/health with wget");
+      }
+    }
+    for (String frontend : FRONTENDS) {
+      String block = blockOf(text, frontend);
+      if (block == null
+          || !block.contains("test: [ \"CMD-SHELL\", \"wget -q -O /dev/null http://localhost:8080/")) {
+        wrong.add(frontend + " should probe nginx on 8080 - it has no /actuator at all, and "
+            + "8080 because nginx-unprivileged cannot bind a privileged port");
+      }
+    }
+    assertThat(wrong)
+        .as(
+            "a healthcheck on the WRONG port is the quiet failure here: the container is "
+                + "marked unhealthy while the service inside is perfectly well, and every "
+                + "`depends_on: service_healthy` waiting on it then blocks forever. Same class "
+                + "as the EXPOSE mistake DockerfileConsistencyTest guards")
+        .isEmpty();
+  }
+
+  @Test
+  @DisplayName("no health check reaches for curl, which the runtime image does not have")
+  void noHealthCheckUsesCurl() throws IOException {
+    String text = stripComments(read(APP));
+    assertThat(text)
+        .as(
+            "curl is ABSENT from eclipse-temurin:17-jre-alpine while wget is present - "
+                + "measured in a running container - so a curl-based check on any of the "
+                + "eleven services fails permanently with \"not found\", which Docker reports "
+                + "as simply unhealthy: the container never becomes ready and the reason is one "
+                + "level down in `docker inspect`. The nginx image has BOTH (also measured), so "
+                + "for the two frontends this is a uniformity rule rather than a necessity - "
+                + "one tool across thirteen checks means the next person adding a service "
+                + "copies something that works in every image here")
+        .doesNotContain("curl ")
+        .contains("wget -q -O /dev/null");
+  }
+
+  @Test
+  @DisplayName("every health check allows a JVM enough time to start")
+  void everyHealthCheckHasAStartPeriod() throws IOException {
+    String text = read(APP);
+    List<String> missing = new ArrayList<>();
+    for (String service : launcherPorts().keySet()) {
+      String block = blockOf(text, service);
+      if (block != null && !block.contains("start_period:")) {
+        missing.add(service);
+      }
+    }
+    assertThat(missing)
+        .as(
+            "without a start_period, failures during startup count against `retries` and a "
+                + "healthy JVM is declared unhealthy before it has finished booting. Measured "
+                + "in containers: 13.5s to 43.2s with seven running, and the gateway's web "
+                + "context ALONE took 74s with thirteen booting together")
+        .isEmpty();
+  }
+
+  @Test
+  @DisplayName("service dependencies form no cycle")
+  void serviceDependenciesFormNoCycle() throws IOException {
+    String text = read(APP);
+    Set<String> all = new LinkedHashSet<>(launcherPorts().keySet());
+    all.addAll(FRONTENDS);
+
+    Map<String, List<String>> edges = new LinkedHashMap<>();
+    for (String service : all) {
+      String block = blockOf(text, service);
+      List<String> deps = new ArrayList<>();
+      if (block != null) {
+        for (String peer : all) {
+          if (!peer.equals(service) && block.contains("      " + peer + ":")) {
+            deps.add(peer);
+          }
+        }
+      }
+      edges.put(service, deps);
+    }
+
+    // Depth-first, with the path carried so a failure can name the cycle.
+    List<String> cycle = new ArrayList<>();
+    Set<String> done = new LinkedHashSet<>();
+    for (String start : all) {
+      if (findCycle(start, edges, new LinkedHashSet<>(), done, cycle)) {
+        break;
+      }
+    }
+    assertThat(cycle)
+        .as(
+            "Compose refuses to start a cycle of depends_on outright, so this is a loud "
+                + "failure rather than a quiet one - but it is loud at `up` time on somebody "
+                + "else's machine, and the guard costs nothing")
+        .isEmpty();
+  }
+
+  @Test
   @DisplayName("the scans found their input")
   void theScansFoundTheirInput() throws IOException {
     assertThat(APP).exists();
@@ -371,6 +488,36 @@ class ComposeTopologyTest {
       }
     }
     return in ? block.toString() : null;
+  }
+
+  /** Service name to HTTP port, from {@code start-all.sh}'s SERVICES array. */
+  private static Map<String, Integer> launcherPorts() throws IOException {
+    Matcher m = LAUNCHER.matcher(read(ROOT.resolve("start-all.sh")));
+    Map<String, Integer> found = new LinkedHashMap<>();
+    while (m.find()) {
+      found.put(m.group(3).substring("services/".length()), Integer.parseInt(m.group(2)));
+    }
+    return found;
+  }
+
+  private static boolean findCycle(String node, Map<String, List<String>> edges,
+                                   Set<String> path, Set<String> done, List<String> cycle) {
+    if (path.contains(node)) {
+      cycle.addAll(path);
+      cycle.add(node);
+      return true;
+    }
+    if (!done.add(node)) {
+      return false;
+    }
+    path.add(node);
+    for (String next : edges.getOrDefault(node, List.of())) {
+      if (findCycle(next, edges, path, done, cycle)) {
+        return true;
+      }
+    }
+    path.remove(node);
+    return false;
   }
 
   /** Reuses {@code start-all.sh}'s SERVICES array, as ServicePortTest does. */
