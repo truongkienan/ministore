@@ -15,6 +15,9 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import com.ministore.common.client.TransientRetry;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * Stock availability per cart line, TASK-085.
@@ -40,6 +43,23 @@ public class StockCheckClient {
      * request thread for it is pure cost — a slow inventory should degrade fast
      * rather than make every cart render wait.
      */
+    /**
+     * The two gRPC statuses that may not recur - TASK-167. UNAVAILABLE is "could not reach it";
+     * DEADLINE_EXCEEDED is "reached it and the answer was slow", which is what a cold JVM
+     * produces and what TASK-166 actually measured on the first containerised cart write.
+     *
+     * Everything else is deliberately absent. UNAUTHENTICATED and PERMISSION_DENIED are a
+     * configuration fault and the second answer is guaranteed to match the first; NOT_FOUND and
+     * INVALID_ARGUMENT are business answers. Retrying any of them makes the shopper wait twice
+     * as long for the same result.
+     */
+    private static final Set<Status.Code> TRANSIENT =
+        EnumSet.of(Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED);
+
+    private static boolean isTransient(RuntimeException ex) {
+        return ex instanceof StatusRuntimeException sre && TRANSIENT.contains(sre.getStatus().getCode());
+    }
+
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
 
     private final StockCheckGrpc.StockCheckBlockingStub stub;
@@ -65,9 +85,12 @@ public class StockCheckClient {
                 .build()));
 
         try {
-            CheckAvailabilityResponse response = stub
-                .withDeadlineAfter(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
-                .checkAvailability(request.build());
+            CheckAvailabilityRequest built = request.build();
+            CheckAvailabilityResponse response = TransientRetry.once(
+                "StockCheck.checkAvailability", StockCheckClient::isTransient,
+                () -> stub
+                    .withDeadlineAfter(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                    .checkAvailability(built));
 
             Map<String, LineAvailability> byVariantId = new LinkedHashMap<>();
             for (LineAvailability line : response.getLinesList()) {

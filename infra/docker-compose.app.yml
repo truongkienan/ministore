@@ -44,6 +44,45 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8091/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8091:8091"
     environment:
@@ -71,6 +110,45 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8092/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8092:8092"
     environment:
@@ -98,6 +176,45 @@ services:
         condition: service_healthy
       redis-cache:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8093/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8093:8093"
     environment:
@@ -119,6 +236,45 @@ services:
         condition: service_healthy
       redis-cache:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8094/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8094:8094"
       - "9094:9094"
@@ -152,6 +308,45 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8095/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8095:8095"
       - "9095:9095"
@@ -174,10 +369,77 @@ services:
     image: ministore/customer-service:local
     container_name: ministore-customer-service
     depends_on:
+      # SERVICE dependencies, not just datastores - TASK-167. These are
+      # FIRST-CALL needs rather than boot-time ones: nothing here is dialled
+      # during startup, so `service_started` would satisfy the container and
+      # leave the first real request to fail. `service_healthy` is what makes
+      # the system usable the moment `up` returns, which is what TASK-167's
+      # "a cold start succeeds without manual restarts" actually asks for.
+      #
+      # It also staggers JVM startup into waves instead of thirteen at once,
+      # which is the contention TASK-166 measured - the gateway's web context
+      # alone took 74 seconds with everything booting together.
+      #
+      # THE HONEST COST, because it is a real consequence of this choice: a
+      # `service_healthy` gate makes `up` DEPEND on health checks running, so a
+      # Docker engine that stalls mid-start aborts the dependents rather than
+      # starting them anyway. Measured on this machine twice: once as
+      # `502 Bad Gateway` while Compose polled container state, once as a
+      # service reported `unhealthy` while the engine was returning 500 to
+      # everything. With `service_started` neither would have stopped `up` -
+      # and the system would have come up with a first request that 503s,
+      # which is the failure this task exists to remove. So the gate stays:
+      # failing loudly at startup beats failing quietly on the first order.
+      #
+      # Reversal trigger: if these gates ever block a start on an engine that
+      # is healthy, the fix is a longer `start_period`, not a weaker
+      # condition - and once Phase 17's orchestrator brings its own readiness
+      # probes, `depends_on` is redundant there entirely.
+      address-service:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8096/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8096:8096"
     environment:
@@ -202,12 +464,83 @@ services:
     image: ministore/cart-service:local
     container_name: ministore-cart-service
     depends_on:
+      # SERVICE dependencies, not just datastores - TASK-167. These are
+      # FIRST-CALL needs rather than boot-time ones: nothing here is dialled
+      # during startup, so `service_started` would satisfy the container and
+      # leave the first real request to fail. `service_healthy` is what makes
+      # the system usable the moment `up` returns, which is what TASK-167's
+      # "a cold start succeeds without manual restarts" actually asks for.
+      #
+      # It also staggers JVM startup into waves instead of thirteen at once,
+      # which is the contention TASK-166 measured - the gateway's web context
+      # alone took 74 seconds with everything booting together.
+      #
+      # THE HONEST COST, because it is a real consequence of this choice: a
+      # `service_healthy` gate makes `up` DEPEND on health checks running, so a
+      # Docker engine that stalls mid-start aborts the dependents rather than
+      # starting them anyway. Measured on this machine twice: once as
+      # `502 Bad Gateway` while Compose polled container state, once as a
+      # service reported `unhealthy` while the engine was returning 500 to
+      # everything. With `service_started` neither would have stopped `up` -
+      # and the system would have come up with a first request that 503s,
+      # which is the failure this task exists to remove. So the gate stays:
+      # failing loudly at startup beats failing quietly on the first order.
+      #
+      # Reversal trigger: if these gates ever block a start on an engine that
+      # is healthy, the fix is a longer `start_period`, not a weaker
+      # condition - and once Phase 17's orchestrator brings its own readiness
+      # probes, `depends_on` is redundant there entirely.
+      internal-identity-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
       redis-state:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8097/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8097:8097"
     environment:
@@ -234,10 +567,85 @@ services:
     image: ministore/order-service:local
     container_name: ministore-order-service
     depends_on:
+      # SERVICE dependencies, not just datastores - TASK-167. These are
+      # FIRST-CALL needs rather than boot-time ones: nothing here is dialled
+      # during startup, so `service_started` would satisfy the container and
+      # leave the first real request to fail. `service_healthy` is what makes
+      # the system usable the moment `up` returns, which is what TASK-167's
+      # "a cold start succeeds without manual restarts" actually asks for.
+      #
+      # It also staggers JVM startup into waves instead of thirteen at once,
+      # which is the contention TASK-166 measured - the gateway's web context
+      # alone took 74 seconds with everything booting together.
+      #
+      # THE HONEST COST, because it is a real consequence of this choice: a
+      # `service_healthy` gate makes `up` DEPEND on health checks running, so a
+      # Docker engine that stalls mid-start aborts the dependents rather than
+      # starting them anyway. Measured on this machine twice: once as
+      # `502 Bad Gateway` while Compose polled container state, once as a
+      # service reported `unhealthy` while the engine was returning 500 to
+      # everything. With `service_started` neither would have stopped `up` -
+      # and the system would have come up with a first request that 503s,
+      # which is the failure this task exists to remove. So the gate stays:
+      # failing loudly at startup beats failing quietly on the first order.
+      #
+      # Reversal trigger: if these gates ever block a start on an engine that
+      # is healthy, the fix is a longer `start_period`, not a weaker
+      # condition - and once Phase 17's orchestrator brings its own readiness
+      # probes, `depends_on` is redundant there entirely.
+      cart-service:
+        condition: service_healthy
+      customer-service:
+        condition: service_healthy
+      internal-identity-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8098/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8098:8098"
     environment:
@@ -270,6 +678,45 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8099/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8099:8099"
     environment:
@@ -292,12 +739,81 @@ services:
     image: ministore/notification-service:local
     container_name: ministore-notification-service
     depends_on:
+      # SERVICE dependencies, not just datastores - TASK-167. These are
+      # FIRST-CALL needs rather than boot-time ones: nothing here is dialled
+      # during startup, so `service_started` would satisfy the container and
+      # leave the first real request to fail. `service_healthy` is what makes
+      # the system usable the moment `up` returns, which is what TASK-167's
+      # "a cold start succeeds without manual restarts" actually asks for.
+      #
+      # It also staggers JVM startup into waves instead of thirteen at once,
+      # which is the contention TASK-166 measured - the gateway's web context
+      # alone took 74 seconds with everything booting together.
+      #
+      # THE HONEST COST, because it is a real consequence of this choice: a
+      # `service_healthy` gate makes `up` DEPEND on health checks running, so a
+      # Docker engine that stalls mid-start aborts the dependents rather than
+      # starting them anyway. Measured on this machine twice: once as
+      # `502 Bad Gateway` while Compose polled container state, once as a
+      # service reported `unhealthy` while the engine was returning 500 to
+      # everything. With `service_started` neither would have stopped `up` -
+      # and the system would have come up with a first request that 503s,
+      # which is the failure this task exists to remove. So the gate stays:
+      # failing loudly at startup beats failing quietly on the first order.
+      #
+      # Reversal trigger: if these gates ever block a start on an engine that
+      # is healthy, the fix is a longer `start_period`, not a weaker
+      # condition - and once Phase 17's orchestrator brings its own readiness
+      # probes, `depends_on` is redundant there entirely.
+      customer-service:
+        condition: service_healthy
+      internal-identity-service:
+        condition: service_healthy
       mongo:
         condition: service_healthy
       kafka:
         condition: service_healthy
       mailhog:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8100/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8100:8100"
     environment:
@@ -322,6 +838,45 @@ services:
       dockerfile: services/api-gateway/Dockerfile
     image: ministore/api-gateway:local
     container_name: ministore-api-gateway
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
+    healthcheck:
+      # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
+      # wget is present (measured). The same constraint the mailhog check
+      # already records in the infrastructure file.
+      #
+      # The EXIT CODE is the signal, not the output: /actuator/health answers
+      # 503 when a component is DOWN (v11.45), and wget fails on a 503 - so
+      # grepping for "UP" would add nothing and would wrongly pass if the
+      # body ever changed shape.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8090/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # 90s because failures inside start_period do not count and these are
+      # JVMs. MEASURED in containers with seven running: inventory 13.5s,
+      # catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s,
+      # cart 43.2s - but with thirteen booting together the gateway's web
+      # context ALONE took 74s. A start_period sized from the quiet numbers
+      # would mark healthy services unhealthy on exactly the cold full start
+      # this task exists to make work.
+      start_period: 90s
     ports:
       - "8090:8090"
     environment:
@@ -360,7 +915,28 @@ services:
     container_name: ministore-client-web
     depends_on:
       api-gateway:
-        condition: service_started
+        # service_healthy, not service_started - TASK-167. nginx resolves its
+        # upstream lazily (TASK-165's variable proxy_pass), so it STARTS fine
+        # either way; waiting for healthy is what makes the first /api/ call
+        # from a freshly opened page succeed rather than 502.
+        condition: service_healthy
+    # nginx serving static files needs very little, and a limit here is what
+    # keeps the two web containers from competing with the JVMs above.
+    mem_limit: 64m
+
+    healthcheck:
+      # The frontends are nginx, not Spring: no /actuator anywhere, and the port
+      # is 8080 because nginx-unprivileged runs as uid 101 and cannot bind a
+      # privileged one (TASK-165). Asking for / exercises the SPA fallback that
+      # TASK-165 exists to provide, so this check fails if index.html is missing
+      # - which is exactly the dist/<project>/browser mistake that would
+      # otherwise serve a directory with no index at its root.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      # 5s, not 90s: nginx serves static files and is ready almost at once.
+      start_period: 5s
     ports:
       # 8080 inside: nginx-unprivileged runs as uid 101 and cannot bind a
       # privileged port.
@@ -377,7 +953,28 @@ services:
     container_name: ministore-dashboard-web
     depends_on:
       api-gateway:
-        condition: service_started
+        # service_healthy, not service_started - TASK-167. nginx resolves its
+        # upstream lazily (TASK-165's variable proxy_pass), so it STARTS fine
+        # either way; waiting for healthy is what makes the first /api/ call
+        # from a freshly opened page succeed rather than 502.
+        condition: service_healthy
+    # nginx serving static files needs very little, and a limit here is what
+    # keeps the two web containers from competing with the JVMs above.
+    mem_limit: 64m
+
+    healthcheck:
+      # The frontends are nginx, not Spring: no /actuator anywhere, and the port
+      # is 8080 because nginx-unprivileged runs as uid 101 and cannot bind a
+      # privileged one (TASK-165). Asking for / exercises the SPA fallback that
+      # TASK-165 exists to provide, so this check fails if index.html is missing
+      # - which is exactly the dist/<project>/browser mistake that would
+      # otherwise serve a directory with no index at its root.
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      # 5s, not 90s: nginx serves static files and is ready almost at once.
+      start_period: 5s
     ports:
       - "${DASHBOARD_WEB_PORT:-4201}:8080"
     environment:

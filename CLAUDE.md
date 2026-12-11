@@ -317,6 +317,61 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-167 IS IN PROGRESS, NOT DONE (v13.2).** Thirteen health checks, eleven
+  service-to-service `depends_on: service_healthy` conditions, and `TransientRetry` in `common`
+  are all built and guarded (`ComposeTopologyTest`, 14 tests). **`address-service` and
+  `api-gateway` reached `healthy` through the new checks, so the mechanism works** - but the
+  full cold start **exited 1 because the DOCKER ENGINE returned 502 while Compose polled
+  container state**, not because a check failed. Third engine failure of this workload.
+- **`MaxRAMPercentage` OF A CONTAINER WITH NO MEMORY LIMIT IS A PERCENTAGE OF THE WHOLE DOCKER
+  VM (v13.4).** `UseContainerSupport` reads the **cgroup** limit, and with none set that is the
+  VM - so eleven JVMs each sized a heap to 75% of all memory and overcommitted by an order of
+  magnitude. **The flag that exists to make a container well-behaved does the opposite when
+  there is no limit for it to be a percentage of**, and nothing fails loudly: the VM thrashes and
+  the engine stops answering. Every service now has **`mem_limit: 512m`**, the frontends 64m.
+  **The causal link to the four engine crashes is REASONED, not measured** - a green cold start
+  with the limits in place is what would settle it.
+- **"THE ENVIRONMENT IS AT FAULT" IS THE MOST COMFORTABLE CONCLUSION AVAILABLE (v13.4).** I
+  recorded the Docker instability as "an environment limit rather than a defect" twice before
+  noticing that eleven unlimited-memory JVMs were my own file's doing. The machine is small and
+  I had also loaded it badly; the comfortable explanation deserved the most suspicion.
+- **A `service_healthy` GATE MAKES A COLD START FAIL LOUDER ON A SICK ENGINE (v13.3).** Before
+  TASK-167 `up` did not depend on health checks at all, so an engine hiccup could not abort
+  anything; now it can, and it did twice. **The gate is kept deliberately** - `service_started`
+  would let `up` "succeed" into a system whose first request 503s, which is the failure the task
+  exists to remove. Reversal trigger: if the gates block a start on a HEALTHY engine, lengthen
+  `start_period` rather than weaken the condition.
+- **COUNT ATTEMPTS, DO NOT COMPARE RESULTS (v13.3).** `TransientRetryTest` is 6 tests that count
+  calls, v11.74's rule in a new setting: asserting the returned value proves nothing about how
+  many attempts produced it. One test pins the `Supplier` shape by asserting **two distinct
+  builds**, since a prepared call would inherit the first deadline's remains. 4 of 4 probes
+  caught - one redone after the first made the next statement unreachable, so **nothing compiled
+  and no `Tests run:` line appeared: a RAISE, not a pass.**
+- **gRPC's OWN `retryPolicy` CANNOT RETRY PAST A COLD START (v13.2).** **A gRPC deadline covers
+  the ENTIRE RPC including every retry attempt**, so a 3s deadline consumed by attempt one
+  leaves nothing for attempt two. That is why TASK-167's retry is application-level: re-invoking
+  a `Supplier` rebuilds the stub and gives each attempt a **fresh deadline**. Only `UNAVAILABLE`
+  and `DEADLINE_EXCEEDED` are retried - an auth failure or a business answer would just make the
+  shopper wait twice for the same result. **Accepted cost: the worst case doubles to ~6s.**
+- **`curl` IS ABSENT FROM `eclipse-temurin:17-jre-alpine`; `wget` IS PRESENT (v13.2, measured).**
+  So a container health check uses wget, and **the EXIT CODE is the signal, not the body** -
+  `/actuator/health` answers 503 when a component is DOWN, and wget fails on a 503.
+- **A `healthcheck:` BLOCK WITH NO `test` KEY DOES NOTHING, AND A GUARD READING THE URL CANNOT
+  SEE IT (v13.2).** A break probe renamed `test:` and left the URL in place: the assertion
+  passed. Assert the **key**, not the value. 6 of 6 caught after tightening.
+- **MEASURED CONTAINER STARTUP TIMES, WHICH IS WHAT `start_period` MUST FIT (v13.2):** inventory
+  13.5s, catalog 16.5s, address 23.6s, internal-identity 29.0s, gateway 32.2s, cart 43.2s with
+  seven running - **but the gateway's web context ALONE took 74s with thirteen booting
+  together.** A start_period taken from the quiet numbers fails exactly the cold start it is for.
+- **A BACKGROUND TASK REPORTED "exit code 0" WHERE THE COMMAND EXITED 1, AGAIN (v13.2).** The
+  notice reflected a trailing `echo`, v12.5's trap. **Write the real exit to a file and read
+  it** - that is what stopped a failed cold start being recorded as a success.
+- **A TOOL'S PRESENCE IS A PROPERTY OF ONE IMAGE, NOT OF "ALPINE" (v13.2, both measured).**
+  `eclipse-temurin:17-jre-alpine` has **wget only**; `nginxinc/nginx-unprivileged:1.29-alpine`
+  has **wget AND curl**. I verified the first and applied it to the second unchecked, flagged
+  that as possibly my own defect, then measured it: the frontend checks were **correct** and
+  their `unhealthy` state was the engine's 500 storm stopping Docker running them at all. The
+  file-wide ban on curl is a **uniformity rule**, not a necessity.
 - **TASK-166 IS DONE AND PHASE 16's FRONTIER IS TASK-167 (v13.1).**
   `infra/docker-compose.app.yml` declares the eleven services and both frontends, the
   infrastructure file joins a named `ministore` network, and `ComposeTopologyTest` (10 tests)
@@ -1660,7 +1715,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.1. Read the recent entries before starting a task — several record
+- Change Log is at v13.4. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -15,6 +15,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import com.ministore.common.client.TransientRetry;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * Stock availability at checkout, TASK-091.
@@ -40,6 +43,23 @@ import java.util.concurrent.TimeUnit;
 public class StockCheckClient {
 
     private static final Logger log = LoggerFactory.getLogger(StockCheckClient.class);
+
+    /**
+     * The two gRPC statuses that may not recur - TASK-167. UNAVAILABLE is "could not reach it";
+     * DEADLINE_EXCEEDED is "reached it and the answer was slow", which is what a cold JVM
+     * produces and what TASK-166 actually measured on the first containerised cart write.
+     *
+     * Everything else is deliberately absent. UNAUTHENTICATED and PERMISSION_DENIED are a
+     * configuration fault and the second answer is guaranteed to match the first; NOT_FOUND and
+     * INVALID_ARGUMENT are business answers. Retrying any of them makes the shopper wait twice
+     * as long for the same result.
+     */
+    private static final Set<Status.Code> TRANSIENT =
+        EnumSet.of(Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED);
+
+    private static boolean isTransient(RuntimeException ex) {
+        return ex instanceof StatusRuntimeException sre && TRANSIENT.contains(sre.getStatus().getCode());
+    }
 
     private static final Duration TIMEOUT = Duration.ofSeconds(3);
 
@@ -70,9 +90,11 @@ public class StockCheckClient {
             .build();
 
         try {
-            CheckAvailabilityResponse response = stub
-                .withDeadlineAfter(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
-                .checkAvailability(request);
+            CheckAvailabilityResponse response = TransientRetry.once(
+                "StockCheck.checkAvailability", StockCheckClient::isTransient,
+                () -> stub
+                    .withDeadlineAfter(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                    .checkAvailability(request));
 
             // A LinkedHashMap-free collect is fine: the caller looks lines up by
             // id and never iterates for order.
