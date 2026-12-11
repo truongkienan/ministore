@@ -410,6 +410,32 @@ class ComposeTopologyTest {
   }
 
   @Test
+  @DisplayName("every container has a memory limit, so MaxRAMPercentage means something")
+  void everyContainerHasAMemoryLimit() throws IOException {
+    String text = read(APP);
+    Set<String> all = new LinkedHashSet<>(launcherPorts().keySet());
+    all.addAll(FRONTENDS);
+
+    List<String> missing = new ArrayList<>();
+    for (String service : all) {
+      String block = blockOf(text, service);
+      if (block == null || !block.contains("mem_limit:")) {
+        missing.add(service);
+      }
+    }
+    assertThat(missing)
+        .as(
+            "the Dockerfiles set -XX:MaxRAMPercentage=75.0 and UseContainerSupport makes the "
+                + "JVM read its CGROUP limit. With no limit set that cgroup is the whole Docker "
+                + "VM, so each of eleven JVMs sizes its heap to 75%% of ALL memory and they "
+                + "overcommit by an order of magnitude - the flag that exists to make a "
+                + "container well-behaved does the opposite when there is no limit for it to be "
+                + "a percentage OF. Nothing fails loudly: the host thrashes, and on this "
+                + "machine the Docker engine itself stopped answering")
+        .isEmpty();
+  }
+
+  @Test
   @DisplayName("the scans found their input")
   void theScansFoundTheirInput() throws IOException {
     assertThat(APP).exists();

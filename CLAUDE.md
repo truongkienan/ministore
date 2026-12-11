@@ -323,6 +323,18 @@ phases arrive (TASK-016).
   `api-gateway` reached `healthy` through the new checks, so the mechanism works** - but the
   full cold start **exited 1 because the DOCKER ENGINE returned 502 while Compose polled
   container state**, not because a check failed. Third engine failure of this workload.
+- **`MaxRAMPercentage` OF A CONTAINER WITH NO MEMORY LIMIT IS A PERCENTAGE OF THE WHOLE DOCKER
+  VM (v13.4).** `UseContainerSupport` reads the **cgroup** limit, and with none set that is the
+  VM - so eleven JVMs each sized a heap to 75% of all memory and overcommitted by an order of
+  magnitude. **The flag that exists to make a container well-behaved does the opposite when
+  there is no limit for it to be a percentage of**, and nothing fails loudly: the VM thrashes and
+  the engine stops answering. Every service now has **`mem_limit: 512m`**, the frontends 64m.
+  **The causal link to the four engine crashes is REASONED, not measured** - a green cold start
+  with the limits in place is what would settle it.
+- **"THE ENVIRONMENT IS AT FAULT" IS THE MOST COMFORTABLE CONCLUSION AVAILABLE (v13.4).** I
+  recorded the Docker instability as "an environment limit rather than a defect" twice before
+  noticing that eleven unlimited-memory JVMs were my own file's doing. The machine is small and
+  I had also loaded it badly; the comfortable explanation deserved the most suspicion.
 - **A `service_healthy` GATE MAKES A COLD START FAIL LOUDER ON A SICK ENGINE (v13.3).** Before
   TASK-167 `up` did not depend on health checks at all, so an engine hiccup could not abort
   anything; now it can, and it did twice. **The gate is kept deliberately** - `service_started`
@@ -1703,7 +1715,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.3. Read the recent entries before starting a task — several record
+- Change Log is at v13.4. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

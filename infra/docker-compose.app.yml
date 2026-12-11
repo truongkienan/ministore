@@ -44,6 +44,24 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -92,6 +110,24 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -140,6 +176,24 @@ services:
         condition: service_healthy
       redis-cache:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -182,6 +236,24 @@ services:
         condition: service_healthy
       redis-cache:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -236,6 +308,24 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -311,6 +401,24 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -394,6 +502,24 @@ services:
         condition: service_healthy
       redis-state:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -481,6 +607,24 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -534,6 +678,24 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -613,6 +775,24 @@ services:
         condition: service_healthy
       mailhog:
         condition: service_healthy
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -658,6 +838,24 @@ services:
       dockerfile: services/api-gateway/Dockerfile
     image: ministore/api-gateway:local
     container_name: ministore-api-gateway
+    # A memory limit, and it is NOT housekeeping - TASK-167.
+    #
+    # The Dockerfiles set -XX:MaxRAMPercentage=75.0, and UseContainerSupport
+    # makes the JVM read its CGROUP limit. With no limit set, that cgroup is
+    # the whole Docker VM - so each of eleven JVMs sizes its heap to 75% of
+    # ALL available memory and they overcommit by an order of magnitude. The
+    # flag that exists to make a container well-behaved does the opposite
+    # when the container has no limit to be a percentage OF.
+    #
+    # 512m gives a 384m heap, which is ample for these services, and
+    # -XX:+ExitOnOutOfMemoryError means too-small shows up as a container
+    # that exits and restarts rather than one that silently thrashes in GC.
+    #
+    # Reversal trigger: a service exiting on OOM under normal load wants a
+    # bigger limit here, not a smaller MaxRAMPercentage - the percentage is
+    # already leaving a quarter for metaspace, thread stacks and the JVM.
+    mem_limit: 512m
+
     healthcheck:
       # wget, NOT curl: curl is ABSENT from eclipse-temurin:17-jre-alpine and
       # wget is present (measured). The same constraint the mailhog check
@@ -722,6 +920,10 @@ services:
         # either way; waiting for healthy is what makes the first /api/ call
         # from a freshly opened page succeed rather than 502.
         condition: service_healthy
+    # nginx serving static files needs very little, and a limit here is what
+    # keeps the two web containers from competing with the JVMs above.
+    mem_limit: 64m
+
     healthcheck:
       # The frontends are nginx, not Spring: no /actuator anywhere, and the port
       # is 8080 because nginx-unprivileged runs as uid 101 and cannot bind a
@@ -756,6 +958,10 @@ services:
         # either way; waiting for healthy is what makes the first /api/ call
         # from a freshly opened page succeed rather than 502.
         condition: service_healthy
+    # nginx serving static files needs very little, and a limit here is what
+    # keeps the two web containers from competing with the JVMs above.
+    mem_limit: 64m
+
     healthcheck:
       # The frontends are nginx, not Spring: no /actuator anywhere, and the port
       # is 8080 because nginx-unprivileged runs as uid 101 and cannot bind a
