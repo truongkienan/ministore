@@ -23,6 +23,21 @@
 # the same key in `.env` - which is what makes a developer's localhost-shaped
 # `.env` usable unchanged inside the network.
 
+# IMAGE NAMES ARE PREFIX- AND TAG-DRIVEN - TASK-168.
+#
+# `${IMAGE_PREFIX:-ministore}/<service>:${IMAGE_TAG:-local}` means this one file
+# serves both uses without being edited: with nothing set it builds and runs
+# `ministore/<service>:local`, exactly as before, and with
+#
+#     IMAGE_PREFIX=ghcr.io/truongkienan/ministore IMAGE_TAG=<short-sha>
+#
+# it runs the published images instead. The defaults are what keep a developer's
+# `up --build` working with no environment at all, and `:local` is deliberately
+# a tag that is never pushed, so a local build can never be mistaken for a
+# published one.
+#
+# The scheme itself, and why there is no `latest`, is in docs/docker.md.
+
 name: ministore
 
 x-service-base: &service-base
@@ -37,7 +52,7 @@ services:
     build:
       context: ..
       dockerfile: services/customer-auth-service/Dockerfile
-    image: ministore/customer-auth-service:local
+    image: ${IMAGE_PREFIX:-ministore}/customer-auth-service:${IMAGE_TAG:-local}
     container_name: ministore-customer-auth-service
     depends_on:
       postgres:
@@ -103,7 +118,7 @@ services:
     build:
       context: ..
       dockerfile: services/internal-identity-service/Dockerfile
-    image: ministore/internal-identity-service:local
+    image: ${IMAGE_PREFIX:-ministore}/internal-identity-service:${IMAGE_TAG:-local}
     container_name: ministore-internal-identity-service
     depends_on:
       postgres:
@@ -169,7 +184,7 @@ services:
     build:
       context: ..
       dockerfile: services/address-service/Dockerfile
-    image: ministore/address-service:local
+    image: ${IMAGE_PREFIX:-ministore}/address-service:${IMAGE_TAG:-local}
     container_name: ministore-address-service
     depends_on:
       postgres:
@@ -227,7 +242,7 @@ services:
     build:
       context: ..
       dockerfile: services/catalog-service/Dockerfile
-    image: ministore/catalog-service:local
+    image: ${IMAGE_PREFIX:-ministore}/catalog-service:${IMAGE_TAG:-local}
     container_name: ministore-catalog-service
     depends_on:
       postgres:
@@ -301,7 +316,7 @@ services:
     build:
       context: ..
       dockerfile: services/inventory-service/Dockerfile
-    image: ministore/inventory-service:local
+    image: ${IMAGE_PREFIX:-ministore}/inventory-service:${IMAGE_TAG:-local}
     container_name: ministore-inventory-service
     depends_on:
       postgres:
@@ -366,7 +381,7 @@ services:
     build:
       context: ..
       dockerfile: services/customer-service/Dockerfile
-    image: ministore/customer-service:local
+    image: ${IMAGE_PREFIX:-ministore}/customer-service:${IMAGE_TAG:-local}
     container_name: ministore-customer-service
     depends_on:
       # SERVICE dependencies, not just datastores - TASK-167. These are
@@ -461,7 +476,7 @@ services:
     build:
       context: ..
       dockerfile: services/cart-service/Dockerfile
-    image: ministore/cart-service:local
+    image: ${IMAGE_PREFIX:-ministore}/cart-service:${IMAGE_TAG:-local}
     container_name: ministore-cart-service
     depends_on:
       # SERVICE dependencies, not just datastores - TASK-167. These are
@@ -564,7 +579,7 @@ services:
     build:
       context: ..
       dockerfile: services/order-service/Dockerfile
-    image: ministore/order-service:local
+    image: ${IMAGE_PREFIX:-ministore}/order-service:${IMAGE_TAG:-local}
     container_name: ministore-order-service
     depends_on:
       # SERVICE dependencies, not just datastores - TASK-167. These are
@@ -671,7 +686,7 @@ services:
     build:
       context: ..
       dockerfile: services/payment-service/Dockerfile
-    image: ministore/payment-service:local
+    image: ${IMAGE_PREFIX:-ministore}/payment-service:${IMAGE_TAG:-local}
     container_name: ministore-payment-service
     depends_on:
       postgres:
@@ -736,7 +751,7 @@ services:
     build:
       context: ..
       dockerfile: services/notification-service/Dockerfile
-    image: ministore/notification-service:local
+    image: ${IMAGE_PREFIX:-ministore}/notification-service:${IMAGE_TAG:-local}
     container_name: ministore-notification-service
     depends_on:
       # SERVICE dependencies, not just datastores - TASK-167. These are
@@ -836,7 +851,7 @@ services:
     build:
       context: ..
       dockerfile: services/api-gateway/Dockerfile
-    image: ministore/api-gateway:local
+    image: ${IMAGE_PREFIX:-ministore}/api-gateway:${IMAGE_TAG:-local}
     container_name: ministore-api-gateway
     # A memory limit, and it is NOT housekeeping - TASK-167.
     #
@@ -911,7 +926,7 @@ services:
     <<: *service-base
     build:
       context: ../frontend/client
-    image: ministore/client-web:local
+    image: ${IMAGE_PREFIX:-ministore}/client-web:${IMAGE_TAG:-local}
     container_name: ministore-client-web
     depends_on:
       api-gateway:
@@ -949,7 +964,7 @@ services:
     <<: *service-base
     build:
       context: ../frontend/dashboard
-    image: ministore/dashboard-web:local
+    image: ${IMAGE_PREFIX:-ministore}/dashboard-web:${IMAGE_TAG:-local}
     container_name: ministore-dashboard-web
     depends_on:
       api-gateway:
