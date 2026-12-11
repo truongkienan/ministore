@@ -317,6 +317,22 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-170 IS DONE AND PHASE 17's FRONTIER IS TASK-171 (v13.8).** `deploy/k8s/base` +
+  `overlays/local`, one `ministore` namespace, the standard `app.kubernetes.io/*` labels, and
+  `KubernetesManifestTest` (7 tests, no kubectl needed). **The overlay build was verified with
+  `kubectl kustomize` v1.36.1, client-side** - kubectl lives at
+  `C:/Program Files/Docker/Docker/resources/bin/kubectl.exe` and works with no cluster.
+- **A `contains` ASSERTION ACCEPTS ANY NAME WITH THE RIGHT PREFIX (v13.8).** A probe renamed the
+  namespace to `ministore-dev` and the guard **passed**, because `name: ministore-dev` contains
+  `name: ministore`. **Assert stripped LINES, not substrings**, whenever the value is a whole
+  identifier - this is the likeliest mistake in a manifest and the guard was blind to it.
+- **`includeSelectors: false` IS LOAD-BEARING IN A KUSTOMIZATION (v13.8).** A label added to a
+  pod SELECTOR cannot be changed afterwards, because **`spec.selector` on a Deployment is
+  immutable** - so a kustomization-wide label that leaks into selectors makes every future change
+  to it require deleting and recreating the Deployment.
+- **AN EMPTY OVERLAY IS THE POINT, NOT A PLACEHOLDER (v13.8).** It exists so the base is never
+  applied directly: an overlay introduced later, to a base applied directly for months, means
+  somebody must work out which of the base's values were environment-specific all along.
 - **TASK-168 IS IN PROGRESS: THE SCHEME AND MECHANICS ARE DONE, THE PUSH IS RULE 5's SECOND
   BLOCKER (v13.5).** `ghcr.io/truongkienan/ministore/<service>:<short-sha>`, recorded in
   `docs/docker.md`; `.github/workflows/images.yml` is **manual-trigger only** with a typed
@@ -1759,7 +1775,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.7. Read the recent entries before starting a task — several record
+- Change Log is at v13.8. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

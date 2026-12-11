@@ -1,0 +1,25 @@
+# The one namespace for the whole system - TASK-170.
+#
+# ONE NAMESPACE, NOT ONE PER SERVICE. This is a single application whose
+# thirteen containers are deployed and versioned together, so per-service
+# namespaces would buy isolation nobody here needs while making every
+# NetworkPolicy and every service DNS name longer: `catalog-service` becomes
+# `catalog-service.catalog.svc.cluster.local`, and Phase 17's NetworkPolicy
+# (Q-008, TASK-173) would need a rule per pair instead of one per role.
+#
+# Reversal trigger: a second environment sharing one cluster. Then the name
+# carries the environment - `ministore-staging` - and the overlays set it,
+# which is why the namespace lives in base/ with overlays free to patch it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ministore
+  labels:
+    # The standard keys, not invented ones. kubectl, dashboards and service
+    # meshes all read app.kubernetes.io/*; a bespoke `ministore/role` label is
+    # invisible to every one of them, and `kubectl get all -l
+    # app.kubernetes.io/part-of=ministore` is the whole reason to be consistent.
+    app.kubernetes.io/name: ministore
+    app.kubernetes.io/part-of: ministore
+    app.kubernetes.io/component: namespace
+    app.kubernetes.io/managed-by: kustomize

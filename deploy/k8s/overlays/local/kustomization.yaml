@@ -1,0 +1,15 @@
+# The local overlay - TASK-170.
+#
+# Empty of patches on purpose. It exists now so that the base layer is never
+# applied directly: the moment a second environment arrives, `base/` stays
+# untouched and only the overlays differ. An overlay added later to a base
+# that has been applied directly means someone has to work out which of the
+# base's values were really environment-specific all along.
+#
+# TASK-168's images are pulled from a PRIVATE GHCR repository, so this overlay
+# is where an imagePullSecret belongs once TASK-171 creates it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base

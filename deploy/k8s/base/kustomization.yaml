@@ -1,0 +1,28 @@
+# The base layer - TASK-170.
+#
+# Kustomize rather than Helm or raw manifests, for one reason that outweighs
+# the others: `kustomize` ships INSIDE kubectl, so `kubectl apply -k` needs no
+# tool nobody has installed. Helm would add a release lifecycle and a template
+# language for a system with one environment today; raw manifests would mean
+# duplicating thirteen deployments per environment, which is exactly how two
+# environments drift.
+#
+# `namespace:` here is what makes every resource in this layer namespaced
+# without each file repeating it - and it is also the single line an overlay
+# patches to deploy the same manifests somewhere else.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: ministore
+
+# Applied to every resource this layer produces. TASK-172 onwards add
+# deployments and services here; they inherit these rather than repeating them,
+# which is the difference between a convention and a habit.
+labels:
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/part-of: ministore
+      app.kubernetes.io/managed-by: kustomize
+
+resources:
+  - namespace.yaml
