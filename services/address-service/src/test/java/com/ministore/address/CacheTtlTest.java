@@ -10,6 +10,9 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import com.ministore.address.config.CacheConfig;
 
 /**
  * The cache TTL is actually applied to the key — TASK-160.
@@ -71,6 +74,13 @@ class CacheTtlTest extends AbstractIntegrationTest {
     @Autowired
     private StringRedisTemplate redis;
 
+    /**
+     * Only used by the -2 diagnostic: whether `cache.get` can see a value the
+     * StringRedisTemplate cannot is what separates a LOST write from a MISPLACED one.
+     */
+    @Autowired
+    private CacheManager caches;
+
     @Test
     @DisplayName("a cached province list expires in about thirty days")
     void theProvincesEntryCarriesTheConfiguredTtl() throws Exception {
@@ -109,6 +119,34 @@ class CacheTtlTest extends AbstractIntegrationTest {
             .as("getExpire returned null for %s, which means the template could "
                 + "not be consulted at all", key)
             .isNotNull();
+
+        // -2 is TASK-208's reopened flake, so this occurrence has to DIAGNOSE rather than
+        // merely fail. v11.73 gave HierarchyCacheTest's `hasKey` assertion three facts that
+        // split the remaining candidates cleanly; CacheTtlTest arrived later (TASK-160) with
+        // only the -1/-2 distinction, so when the flake surfaced HERE - CI run 48815059066,
+        // 2026-12-11, getExpire returning -2 - it confirmed a lost write and could say
+        // nothing about where it went. Eleven local runs have never reproduced this, so CI is
+        // the only instrument available and an uninformative occurrence wastes a chance that
+        // may not come again for weeks.
+        if (seconds != null && seconds == -2L) {
+            Cache provinces = caches.getCache(CacheConfig.PROVINCES);
+            Cache wards = caches.getCache(CacheConfig.WARDS);
+            throw new AssertionError(
+                key + " does not exist in Redis at all (getExpire = -2), so the @Cacheable"
+                    + " write did not land. This is TASK-208's reopened flake."
+                    + "\n  provinces cache    = "
+                    + (provinces == null ? "NO SUCH CACHE" : String.valueOf(provinces.get("VN")))
+                    + "\n  wards.get(1)       = "
+                    + (wards == null ? "NO SUCH CACHE" : String.valueOf(wards.get(1)))
+                    + "\n  every key in Redis = " + redis.keys("*")
+                    + "\n  See TASK-208 and Change Log v11.73: a NON-NULL cache.get with no"
+                    + " matching key means the write landed under a different key or database,"
+                    + " which is not a lost write at all; keys present under another pattern mean"
+                    + " the prefix differs at runtime from what caching.md documents; and all"
+                    + " empty means the write genuinely never happened, where the suspect is"
+                    + " RedisCache.put being deferred under this connection factory the way"
+                    + " clear() proved environment-dependent in v11.66.");
+        }
 
         assertThat(seconds)
             .as("""

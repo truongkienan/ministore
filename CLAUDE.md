@@ -1679,6 +1679,21 @@ phases arrive (TASK-016).
   calls either, so no production path is affected; a manual `DEL` is what works, as
   `caching.md` documents. **FIVE CLEAN LOCAL RUNS IS NOT EVIDENCE ABOUT ANOTHER ENVIRONMENT** —
   I published the local-only claim and CI caught it in minutes.
+- **TASK-208's FLAKE RECURRED IN `CacheTtlTest`, AND `getExpire` RETURNED -2 (v13.7).** Redis
+  uses **-2 for a key that does not exist** and -1 for a key with no TTL, so this is not
+  `entryTtl` failing to reach the cache - it is **the `@Cacheable` write never landing**,
+  confirming v11.72. Ruled out by reading: **no `transactionAware()`** on the cache manager, and
+  **no `unless`** on either `@Cacheable`. **PR #219 is held unmerged behind it rather than
+  re-run.**
+- **THE FLAKE MOVED TO A TEST THAT COULD NOT DIAGNOSE IT (v13.7).** v11.73 put three facts on
+  `HierarchyCacheTest`'s assertion; `CacheTtlTest` arrived later with TASK-160 and had only the
+  -1/-2 distinction - so the one occurrence in weeks confirmed a lost write and **said nothing
+  about where it went.** The three facts are now on its -2 branch as well. **A diagnostic added
+  to one test does not cover a test written afterwards.**
+- **AND THAT NEW DIAGNOSTIC IS UNPROVEN, WHICH v11.73's OWN STANDARD FORBIDS (v13.7).** It
+  proved its version fired by deleting `@Cacheable` from `listProvinces`; Docker Desktop would
+  not start, so I could not. The code compiles and mirrors a proved shape, which is weaker
+  evidence and is recorded as such rather than implied to be equivalent.
 - **TASK-208 IS REOPENED, AND THE FLAKE HAS NAMED ITS CAUSE (v11.72).** It recurred in CI on
   a branch that does not touch address-service, failing at `redis.hasKey(...)` - "the first
   call must have populated the cache" - with the assertion ABOVE it passing. So the read was
@@ -1744,7 +1759,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.6. Read the recent entries before starting a task — several record
+- Change Log is at v13.7. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
