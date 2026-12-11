@@ -1,0 +1,393 @@
+# The application tier - TASK-166.
+#
+# Run it together with the infrastructure file, which it needs and does not repeat:
+#
+#     cd infra
+#     docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build
+#
+# TWO FILES RATHER THAN ONE, deliberately. `docker-compose.yml` alone is the
+# development stack that `start-all.sh` has used since Phase 0: datastores in
+# containers, services on the host from `spring-boot:run`, which is the loop that
+# makes a code change visible in seconds. Folding the services into that file
+# would have `docker compose up` start a second copy of every service on the same
+# ports as the host ones - a port clash on a good day and two writers against one
+# database on a bad one. Keeping them apart means the two modes cannot collide,
+# and the development file stays the shorter thing a newcomer reads first.
+#
+# CONFIGURATION IS SPLIT BY WHO OWNS IT, which is the rule worth keeping:
+#   - TOPOLOGY lives here, in the file, committed. Hostnames are Compose service
+#     names, and they are facts about this file rather than about a machine.
+#   - SECRETS AND TUNING come from `infra/.env` through `env_file`, which stays
+#     git-ignored and uncommitted (rule 6). Nothing secret appears below.
+# `env_file` is read BEFORE `environment`, so the explicit values here win over
+# the same key in `.env` - which is what makes a developer's localhost-shaped
+# `.env` usable unchanged inside the network.
+
+name: ministore
+
+x-service-base: &service-base
+  restart: unless-stopped
+  env_file:
+    - .env
+  networks: [ ministore ]
+
+services:
+  customer-auth-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/customer-auth-service/Dockerfile
+    image: ministore/customer-auth-service:local
+    container_name: ministore-customer-auth-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8091:8091"
+    environment:
+      CUSTOMER_AUTH_DB_URL: jdbc:postgresql://postgres:5432/ministore_customer_auth
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CUSTOMER_AUTH_PUBLIC_KEY_PATH: /run/keys/customer-auth-public.pem
+      CUSTOMER_AUTH_PRIVATE_KEY_PATH: /run/keys/customer-auth-private.pem
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/customer-auth-private.pem:/run/keys/customer-auth-private.pem:ro
+      - ./keys/customer-auth-public.pem:/run/keys/customer-auth-public.pem:ro
+
+  internal-identity-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/internal-identity-service/Dockerfile
+    image: ministore/internal-identity-service:local
+    container_name: ministore-internal-identity-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8092:8092"
+    environment:
+      INTERNAL_IDENTITY_DB_URL: jdbc:postgresql://postgres:5432/ministore_internal_identity
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      INTERNAL_AUTH_PUBLIC_KEY_PATH: /run/keys/internal-identity-public.pem
+      INTERNAL_AUTH_PRIVATE_KEY_PATH: /run/keys/internal-identity-private.pem
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/internal-identity-private.pem:/run/keys/internal-identity-private.pem:ro
+      - ./keys/internal-identity-public.pem:/run/keys/internal-identity-public.pem:ro
+
+  address-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/address-service/Dockerfile
+    image: ministore/address-service:local
+    container_name: ministore-address-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+    ports:
+      - "8093:8093"
+    environment:
+      ADDRESS_DB_URL: jdbc:postgresql://postgres:5432/ministore_address
+      ADDRESS_REDIS_HOST: redis-cache
+      ADDRESS_REDIS_PORT: 6379
+
+  catalog-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/catalog-service/Dockerfile
+    image: ministore/catalog-service:local
+    container_name: ministore-catalog-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+    ports:
+      - "8094:8094"
+      - "9094:9094"
+    environment:
+      CATALOG_DB_URL: jdbc:postgresql://postgres:5432/ministore_catalog
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CATALOG_REDIS_HOST: redis-cache
+      CATALOG_REDIS_PORT: 6379
+      INTERNAL_AUTH_PUBLIC_KEY_PATH: /run/keys/internal-identity-public.pem
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/internal-identity-public.pem:/run/keys/internal-identity-public.pem:ro
+      # The uploaded product images, so they survive a rebuild (TASK-089).
+      - catalogmedia:/app/media
+
+      # The uploaded product images, so they survive a rebuild (TASK-089).
+      - catalogmedia:/app/media
+
+  inventory-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/inventory-service/Dockerfile
+    image: ministore/inventory-service:local
+    container_name: ministore-inventory-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8095:8095"
+      - "9095:9095"
+    environment:
+      INVENTORY_DB_URL: jdbc:postgresql://postgres:5432/ministore_inventory
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      INTERNAL_AUTH_PUBLIC_KEY_PATH: /run/keys/internal-identity-public.pem
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/internal-identity-public.pem:/run/keys/internal-identity-public.pem:ro
+
+  customer-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/customer-service/Dockerfile
+    image: ministore/customer-service:local
+    container_name: ministore-customer-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8096:8096"
+    environment:
+      CUSTOMER_DB_URL: jdbc:postgresql://postgres:5432/ministore_customer
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      ADDRESS_URI: http://address-service:8093
+      CUSTOMER_AUTH_PUBLIC_KEY_PATH: /run/keys/customer-auth-public.pem
+      INTERNAL_AUTH_PUBLIC_KEY_PATH: /run/keys/internal-identity-public.pem
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/customer-auth-public.pem:/run/keys/customer-auth-public.pem:ro
+      - ./keys/internal-identity-public.pem:/run/keys/internal-identity-public.pem:ro
+
+  cart-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/cart-service/Dockerfile
+    image: ministore/cart-service:local
+    container_name: ministore-cart-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis-state:
+        condition: service_healthy
+    ports:
+      - "8097:8097"
+    environment:
+      CART_DB_URL: jdbc:postgresql://postgres:5432/ministore_cart
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CART_REDIS_HOST: redis-state
+      CART_REDIS_PORT: 6379
+      CATALOG_GRPC_HOST: catalog-service
+      INVENTORY_GRPC_HOST: inventory-service
+      INTERNAL_IDENTITY_URI: http://internal-identity-service:8092
+      CUSTOMER_AUTH_PUBLIC_KEY_PATH: /run/keys/customer-auth-public.pem
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/customer-auth-public.pem:/run/keys/customer-auth-public.pem:ro
+
+  order-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/order-service/Dockerfile
+    image: ministore/order-service:local
+    container_name: ministore-order-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8098:8098"
+    environment:
+      ORDER_DB_URL: jdbc:postgresql://postgres:5432/ministore_order
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CATALOG_GRPC_HOST: catalog-service
+      INVENTORY_GRPC_HOST: inventory-service
+      CART_URI: http://cart-service:8097
+      CUSTOMER_URI: http://customer-service:8096
+      INTERNAL_IDENTITY_URI: http://internal-identity-service:8092
+      CUSTOMER_AUTH_PUBLIC_KEY_PATH: /run/keys/customer-auth-public.pem
+      INTERNAL_AUTH_PUBLIC_KEY_PATH: /run/keys/internal-identity-public.pem
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/customer-auth-public.pem:/run/keys/customer-auth-public.pem:ro
+      - ./keys/internal-identity-public.pem:/run/keys/internal-identity-public.pem:ro
+
+  payment-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/payment-service/Dockerfile
+    image: ministore/payment-service:local
+    container_name: ministore-payment-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8099:8099"
+    environment:
+      PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/ministore_payment
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CUSTOMER_AUTH_PUBLIC_KEY_PATH: /run/keys/customer-auth-public.pem
+      STOREFRONT_BASE_URL: http://localhost:${CLIENT_WEB_PORT:-4200}
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/customer-auth-public.pem:/run/keys/customer-auth-public.pem:ro
+
+  notification-service:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/notification-service/Dockerfile
+    image: ministore/notification-service:local
+    container_name: ministore-notification-service
+    depends_on:
+      mongo:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mailhog:
+        condition: service_healthy
+    ports:
+      - "8100:8100"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CUSTOMER_URI: http://customer-service:8096
+      INTERNAL_IDENTITY_URI: http://internal-identity-service:8092
+      CUSTOMER_AUTH_PUBLIC_KEY_PATH: /run/keys/customer-auth-public.pem
+      NOTIFICATION_MONGO_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_APP_DB}?authSource=${MONGO_APP_DB}
+      MAIL_HOST: mailhog
+      MAIL_PORT: 1025
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/customer-auth-public.pem:/run/keys/customer-auth-public.pem:ro
+
+  api-gateway:
+    <<: *service-base
+    build:
+      context: ..
+      dockerfile: services/api-gateway/Dockerfile
+    image: ministore/api-gateway:local
+    container_name: ministore-api-gateway
+    ports:
+      - "8090:8090"
+    environment:
+      CUSTOMER_AUTH_URI: http://customer-auth-service:8091
+      INTERNAL_IDENTITY_URI: http://internal-identity-service:8092
+      ADDRESS_URI: http://address-service:8093
+      CATALOG_URI: http://catalog-service:8094
+      INVENTORY_URI: http://inventory-service:8095
+      CUSTOMER_URI: http://customer-service:8096
+      CART_URI: http://cart-service:8097
+      ORDER_URI: http://order-service:8098
+      PAYMENT_URI: http://payment-service:8099
+      NOTIFICATION_URI: http://notification-service:8100
+      INTERNAL_AUTH_PUBLIC_KEY_PATH: /run/keys/internal-identity-public.pem
+    volumes:
+      # The signing keys are MOUNTED READ-ONLY, never baked into an image
+      # (rule 6). Read-only because nothing in a service has any business
+      # writing its own key, and a bind mount means the key is never in a
+      # layer, a registry, or `docker history`.
+      - ./keys/internal-identity-public.pem:/run/keys/internal-identity-public.pem:ro
+
+  # ---------------------------------------------------------------------------
+  # The two frontends - TASK-165's images.
+  # ---------------------------------------------------------------------------
+  # `context: ../frontend/<app>`, NOT `context: ..`. The repository-root
+  # .dockerignore excludes `frontend/` - no backend image needs 145 MB of it -
+  # so a root-context frontend build fails with
+  # `"/frontend/client/package.json": not found` having transferred 2 B.
+  # Probed in TASK-165, and recorded there precisely so this line would be
+  # right the first time.
+  client-web:
+    <<: *service-base
+    build:
+      context: ../frontend/client
+    image: ministore/client-web:local
+    container_name: ministore-client-web
+    depends_on:
+      api-gateway:
+        condition: service_started
+    ports:
+      # 8080 inside: nginx-unprivileged runs as uid 101 and cannot bind a
+      # privileged port.
+      - "${CLIENT_WEB_PORT:-4200}:8080"
+    environment:
+      GATEWAY_HOST: api-gateway
+      GATEWAY_PORT: 8090
+
+  dashboard-web:
+    <<: *service-base
+    build:
+      context: ../frontend/dashboard
+    image: ministore/dashboard-web:local
+    container_name: ministore-dashboard-web
+    depends_on:
+      api-gateway:
+        condition: service_started
+    ports:
+      - "${DASHBOARD_WEB_PORT:-4201}:8080"
+    environment:
+      GATEWAY_HOST: api-gateway
+      GATEWAY_PORT: 8090
+
+volumes:
+  catalogmedia:
+    name: ministore_catalogmedia
+
+networks:
+  ministore:
+    name: ministore

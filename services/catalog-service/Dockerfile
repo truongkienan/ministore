@@ -30,7 +30,14 @@ COPY . .
 #
 # The cache mount keeps ~/.m2 between builds, which is what makes eleven builds
 # affordable; it is BuildKit-only, and BuildKit is the default since Docker 23.
-RUN --mount=type=cache,target=/root/.m2/repository     mvn -B --no-transfer-progress -pl services/catalog-service -am -DskipTests package
+# sharing=locked, NOT BuildKit's default of sharing=shared - TASK-166.
+# Compose builds thirteen images in parallel, so eleven Maven processes would
+# otherwise write ONE local repository at the same time, and Maven has no
+# inter-process locking for it: two builds resolving the same artifact can
+# leave a truncated or half-written file in the cache, which then poisons
+# every later build until somebody clears it. locked serialises the Maven
+# stage instead, which costs wall time and cannot corrupt anything.
+RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked     mvn -B --no-transfer-progress -pl services/catalog-service -am -DskipTests package
 
 # ---------------------------------------------------------------------------
 # Runtime stage
@@ -47,6 +54,25 @@ RUN addgroup -g 10001 -S ministore  && adduser -u 10001 -S -G ministore -h /app 
 WORKDIR /app
 
 COPY --from=build --chown=10001:10001 /build/services/catalog-service/target/*.jar /app/app.jar
+
+# The media directory, created in the IMAGE and owned by the runtime user -
+# TASK-166. catalog-service is the only service that writes to disk
+# (CATALOG_MEDIA_PATH, TASK-089), and Compose mounts a named volume over
+# /app/media so uploads survive a rebuild.
+#
+# MEASURED: without this the service dies at startup with
+# `java.nio.file.AccessDeniedException: /app/media/products`. A FRESH named
+# volume is created root-owned, while this container runs as uid 10001 since
+# TASK-164 - so ImageStorageService cannot mkdir its own subdirectory. Note the
+# failure is at CONTEXT INITIALISATION, so the container restarts in a loop
+# and reports no health at all rather than degrading.
+#
+# Creating it here rather than in an entrypoint is what makes the fix work
+# without root: Docker initialises an empty named volume FROM THE IMAGE's
+# contents at that path, ownership included. An existing volume keeps its old
+# ownership, so a stack that has already run needs
+# `docker volume rm ministore_catalogmedia` once.
+RUN mkdir -p /app/media && chown -R 10001:10001 /app/media
 
 USER 10001:10001
 

@@ -317,6 +317,63 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-166 IS DONE AND PHASE 16's FRONTIER IS TASK-167 (v13.1).**
+  `infra/docker-compose.app.yml` declares the eleven services and both frontends, the
+  infrastructure file joins a named `ministore` network, and `ComposeTopologyTest` (10 tests)
+  guards it. Verified end to end, from inside the network.
+- **THE gRPC FIX IS PROVEN BY A BUSINESS ERROR, THE ONLY THING THAT COULD PROVE IT (v13.1).**
+  `POST /api/v1/cart/items` with a nonexistent variant answers **404 `RESOURCE_NOT_FOUND`** -
+  so cart got a service token from internal-identity by container name, called
+  **`catalog-service:9094`** over gRPC, and **catalog answered.** A transport failure is `503
+  UPSTREAM_UNAVAILABLE`. **The intermediate codes are the diagnosis**: `UNAVAILABLE` means the
+  host is wrong, **`DEADLINE_EXCEEDED` means the channel connected** and the deliberately short
+  3s deadline expired against a cold JVM. Likewise **zero `UnknownHostException` against two
+  `ConnectException`** proves name resolution - UnknownHost is the unresolvable case.
+- **A FRESH NAMED VOLUME IS ROOT-OWNED, AND THESE CONTAINERS RUN AS uid 10001 (v13.1).**
+  catalog-service died with `java.nio.file.AccessDeniedException: /app/media/products` - it is
+  the only service that writes to disk. **The failure is at context initialisation, so the
+  container restart-loops and reports NO health at all**, indistinguishable from "still
+  starting". Fixed by creating the directory **in the image** and chowning it, because **Docker
+  initialises an empty named volume FROM THE IMAGE's contents, ownership included.** An
+  existing volume keeps its old ownership: `docker volume rm ministore_catalogmedia` once.
+- **THE FULL 20-CONTAINER STACK DESTABILISES DOCKER DESKTOP ON THIS MACHINE (v13.1).** Thirteen
+  JVMs together took **74 seconds** for the gateway's web context alone, and the engine
+  answered `500` to every API call twice - the second time needing elevation or `wsl
+  --shutdown` to clear a stale `dockerInference` socket. **Host port forwarding degrades BEFORE
+  the engine does**: health answered while POSTs on the same port never reached the service. **So
+  verify from INSIDE the network** (`docker exec ... wget http://cart-service:8097/...`), which
+  is the stronger test anyway, and run **`build` then `up -d`, a slice at a time.**
+- **A CART WRITE TOUCHES THREE SERVICES, AND ALL THREE FAILURES LOOK IDENTICAL (v13.1).**
+  internal-identity over REST (the service token, TASK-197) plus catalog AND inventory over
+  gRPC. A missing one of the three is `503 UPSTREAM_UNAVAILABLE` exactly like the other two -
+  **only the log names which.**
+- **THE gRPC TARGET HOST WAS HARD-CODED, AND NO COMPOSE FILE COULD HAVE FIXED IT (v13.0).**
+  cart-service and order-service read `static://localhost:${..._GRPC_PORT}` - only the PORT was
+  configurable - so a containerised cart-service dialled **its own container**. It takes a
+  `${CATALOG_GRPC_HOST:localhost}` to fix. **The port guards could not see it**: they check that
+  the right port is declared everywhere, **never that the host is reachable.**
+- **THREE VALUES ARE RIGHT ON A DEVELOPER MACHINE AND WRONG INSIDE THE NETWORK (v13.0).**
+  `KAFKA_BOOTSTRAP_SERVERS` must be **`kafka:29092`**, the INTERNAL listener - a client on
+  `kafka:9092` **succeeds at the handshake**, gets metadata pointing at `localhost:9092`, and
+  then cannot reach the broker, so **the connection works and all traffic fails.** A redis-state
+  client needs **6379, not 6380** (`6380:6379` is the host mapping, and `.env.example`'s 6380 is
+  **correct for a host service** - the same value right in one place, wrong in the other). The
+  frontends build from **`../frontend/<app>`**, not `..`.
+- **MAVEN HAS NO INTER-PROCESS LOCKING FOR ITS LOCAL REPOSITORY, AND COMPOSE BUILDS IN PARALLEL
+  (v13.0).** BuildKit's cache-mount default is `sharing=shared`, so eleven Maven processes wrote
+  one `~/.m2` at once and two resolving the same artifact can leave a truncated file that
+  poisons every later build. All eleven Dockerfiles now say **`sharing=locked`**. Observed as a
+  stalled build with eleven `Scanning for projects...` and no progress.
+- **AN ANCHORED-REGEX GUARD IS LINE-ENDING DEPENDENT (v13.0).** `ComposeTopologyTest` anchors on
+  `:$` to find where a service block begins and reported **2 services where the file has 13** - a
+  `\r` before the line end defeats it silently. **This machine writes CRLF; a CI checkout is
+  LF**, so it would have passed in one place and failed in the other (v11.60's shape). The
+  sibling guards use `contains(...)`, CR-tolerant **by accident, not by design.**
+- **CONFIGURATION IS SPLIT BY WHO OWNS IT, AND `env_file` IS READ BEFORE `environment` (v13.0).**
+  Topology in the committed file, secrets from git-ignored `.env` - so the explicit topology
+  wins and a developer's localhost-shaped `.env` works unchanged in both modes. Keys are
+  **bind-mounted read-only**, never baked: a key in a layer is in the registry and in
+  `docker history` forever.
 - **TASK-165 IS DONE AND PHASE 16's FRONTIER IS TASK-166 (v12.9).** Both Angular apps are
   served from containers as `uid=101(nginx)`, and every deep link resolves - verified over HTTP
   on the running containers, not inferred. `FrontendImageConsistencyTest` (6 tests, 0.34s, no
@@ -1603,7 +1660,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v12.9. Read the recent entries before starting a task — several record
+- Change Log is at v13.1. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

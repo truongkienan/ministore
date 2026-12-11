@@ -332,6 +332,67 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   `DockerfileConsistencyTest` is what makes it safe, the same trade `ServicePortTest` already
   makes for ports.
 
+- **The full stack is two Compose files, and configuration is split by who owns it**
+  (TASK-166). `infra/docker-compose.yml` keeps the datastores; `infra/docker-compose.app.yml`
+  adds the eleven services and the two frontends. They are used together:
+  `docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build`.
+
+  Rationale: `docker-compose.yml` alone is the development loop `start-all.sh` has used since
+  Phase 0 — datastores in containers, services on the host from `spring-boot:run`, which is what
+  makes a code change visible in seconds. **Folding the services into that file would mean
+  `docker compose up` starts a second copy of every service on the same ports as the host
+  ones** — a port clash on a good day, and two writers against one database on a bad one. Two
+  files cannot collide, and the development file stays the shorter thing a newcomer reads first.
+
+  **Configuration is split by ownership, which is the part worth keeping:**
+  - **Topology lives in the file, committed.** Hostnames are Compose service names, and those
+    are facts about the file rather than about anybody's machine.
+  - **Secrets and tuning come from `infra/.env` via `env_file`**, which stays git-ignored and
+    uncommitted. Nothing secret appears in either Compose file (rule 6).
+
+  `env_file` is read *before* `environment`, so the explicit topology below wins over the same
+  key in `.env`. That is what lets a developer keep a localhost-shaped `.env` — the one
+  `start-all.sh` needs — and still run the containerised stack from it unchanged. Without that
+  ordering the two modes would need two env files kept in step by hand, which is the thing most
+  likely to drift.
+
+  **Signing keys are bind-mounted read-only, never copied into an image.** A key in a layer is
+  in the registry and in `docker history` forever; read-only because nothing in a service has
+  any business writing its own key.
+
+  **Three values are correct on a developer machine and wrong inside the network**, and each one
+  fails quietly:
+  - `KAFKA_BOOTSTRAP_SERVERS` must be **`kafka:29092`**, the INTERNAL listener. The broker
+    advertises `EXTERNAL://localhost:9092`, so a client bootstrapping on `kafka:9092`
+    **connects**, is handed metadata pointing at `localhost:9092`, and then cannot reach the
+    broker from inside its own container. The connection succeeds and every produce and consume
+    fails — the worst shape available, because the bootstrap is the step an operator tests.
+  - A redis-state client needs port **6379**, not 6380. The mapping is `6380:6379`, so 6380 is
+    the host port. `.env.example` documents 6380 because that is right for a service on the
+    host: **the same value is correct in one place and wrong in the other**, which is exactly
+    why it gets copied across.
+  - The frontends build from **`../frontend/<app>`**, not `..`. The repository-root
+    `.dockerignore` excludes `frontend/`, so a root-context build fails having transferred 2 B.
+
+  **This task also had to change code**, which is worth recording because no amount of Compose
+  could have fixed it: cart-service's and order-service's gRPC targets read
+  `static://localhost:${..._GRPC_PORT}` — **the host was hard-coded and only the port was
+  configurable**, so a containerised cart-service dialled its own container. It is
+  `static://${CATALOG_GRPC_HOST:localhost}:${CATALOG_GRPC_PORT:9094}` now, with the default
+  preserving the existing local behaviour exactly. The port guards could not see it:
+  `ServicePortTest` and `DockerfileConsistencyTest` check that the right port is declared
+  everywhere, **never that the host is reachable**. catalog-service's own yaml predicted this
+  shape for Kafka — "it would have failed in Phase 17, where Kafka is a service name and not
+  localhost" — and it was the gRPC target that carried it.
+
+  Accepted cost: an operator must remember both `-f` flags, and a stale image is served silently
+  without `--build`. `ComposeTopologyTest` guards the file's properties but cannot guard the
+  command line; the command is written at the top of the app file and in `docs/testing.md`.
+
+  Reversal trigger: if TASK-167's health checks and ordering, or Phase 17's Kubernetes work,
+  make the development file's host-services mode redundant, the two can merge — at which point
+  the port-clash objection disappears because nothing would be running on the host.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for

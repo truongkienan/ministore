@@ -50,9 +50,17 @@ spring:
     client:
       channel:
         catalog:
-          target: static://localhost:${CATALOG_GRPC_PORT:9094}
+          # THE HOST IS A VARIABLE, NOT localhost - TASK-166. Until then only the
+          # PORT was configurable, so this read `static://localhost:${...}` and a
+          # containerised cart-service dialled ITS OWN container. The port guards
+          # (ServicePortTest, DockerfileConsistencyTest) could not see it: they
+          # check that the right port is declared everywhere, never that the host
+          # is reachable. catalog-service's own yaml predicted this shape for
+          # Kafka - "it would have failed in Phase 17, where Kafka is a service
+          # name and not localhost" - and it was the gRPC target that carried it.
+          target: static://${CATALOG_GRPC_HOST:localhost}:${CATALOG_GRPC_PORT:9094}
         inventory:
-          target: static://localhost:${INVENTORY_GRPC_PORT:9095}
+          target: static://${INVENTORY_GRPC_HOST:localhost}:${INVENTORY_GRPC_PORT:9095}
 
 management:
   endpoints:
