@@ -317,6 +317,27 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-168 IS IN PROGRESS: THE SCHEME AND MECHANICS ARE DONE, THE PUSH IS RULE 5's SECOND
+  BLOCKER (v13.5).** `ghcr.io/truongkienan/ministore/<service>:<short-sha>`, recorded in
+  `docs/docker.md`; `.github/workflows/images.yml` is **manual-trigger only** with a typed
+  `confirm` gate. **The publish needs no local Docker - it runs on GitHub's runners** - so this
+  waits on one "Run workflow" decision, not on the engine. `ImagePublishTest`, 7 tests, 7/7
+  probes caught. **Nothing has been published yet.**
+- **THERE IS DELIBERATELY NO `:latest`, AND THE SECOND REASON IS THE ONE THAT BITES (v13.5).**
+  Beyond making "which image is running?" unanswerable, **Kubernetes defaults `imagePullPolicy`
+  to `Always` for `:latest` and `IfNotPresent` for every other tag** - so a moving tag plus a
+  rolling update lets two nodes run different code under one name, while a pinned tag stays
+  cached and consistent.
+- **GHCR MAKES THE IMAGES PRIVATE BY DEFAULT, WHICH IS RIGHT AND HAS A COST (v13.5).** A private
+  repository's packages are private, so visibility matches without anybody choosing it - but
+  **Kubernetes then needs an `imagePullSecret`** (Phase 17 owns it), and `ImagePullBackOff` with
+  `401 Unauthorized` reads as a missing image rather than a missing credential.
+- **A REGISTRY PATH MUST BE LOWER-CASE AND A GITHUB OWNER NEED NOT BE (v13.5).** A capital in the
+  repository name fails **at push time, after every build has already run**, so the workflow
+  lower-cases with `tr`. Guarded.
+- **AN `on: push` ADDED TO A PUBLISH WORKFLOW READS AS AN ORDINARY CI IMPROVEMENT (v13.5).**
+  That is why `ImagePublishTest` asserts the ABSENCE of `push:`, `pull_request:` and `schedule:`
+  rather than just the presence of `workflow_dispatch` - re-adding one should be deliberate.
 - **TASK-167 IS IN PROGRESS, NOT DONE (v13.2).** Thirteen health checks, eleven
   service-to-service `depends_on: service_healthy` conditions, and `TransientRetry` in `common`
   are all built and guarded (`ComposeTopologyTest`, 14 tests). **`address-service` and
@@ -1715,7 +1736,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.4. Read the recent entries before starting a task — several record
+- Change Log is at v13.5. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
