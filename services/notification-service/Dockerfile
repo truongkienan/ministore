@@ -30,7 +30,14 @@ COPY . .
 #
 # The cache mount keeps ~/.m2 between builds, which is what makes eleven builds
 # affordable; it is BuildKit-only, and BuildKit is the default since Docker 23.
-RUN --mount=type=cache,target=/root/.m2/repository     mvn -B --no-transfer-progress -pl services/notification-service -am -DskipTests package
+# sharing=locked, NOT BuildKit's default of sharing=shared - TASK-166.
+# Compose builds thirteen images in parallel, so eleven Maven processes would
+# otherwise write ONE local repository at the same time, and Maven has no
+# inter-process locking for it: two builds resolving the same artifact can
+# leave a truncated or half-written file in the cache, which then poisons
+# every later build until somebody clears it. locked serialises the Maven
+# stage instead, which costs wall time and cannot corrupt anything.
+RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked     mvn -B --no-transfer-progress -pl services/notification-service -am -DskipTests package
 
 # ---------------------------------------------------------------------------
 # Runtime stage

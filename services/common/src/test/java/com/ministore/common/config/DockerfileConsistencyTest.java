@@ -86,6 +86,8 @@ class DockerfileConsistencyTest {
         "a restartable exit instead of one dead thread behind a healthy-looking service",
         "exec java $JAVA_OPTS",
         "java as PID 1, so SIGTERM arrives and shutdown is graceful",
+        "sharing=locked",
+        "a serialised Maven cache - Compose builds in parallel, eleven Maven processes would share",
         "-am -DskipTests package",
         "building four modules rather than all fourteen, eleven times over"
     ));
@@ -262,6 +264,6 @@ class DockerfileConsistencyTest {
 
         assertThat(REQUIRED)
             .as("required lines, each one a property that fails silently")
-            .hasSize(6);
+            .hasSize(7);
     }
 }

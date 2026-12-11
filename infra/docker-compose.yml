@@ -2,6 +2,7 @@ name: ministore
 
 services:
   postgres:
+    networks: [ ministore ]
     image: postgres:17-alpine
     container_name: ministore-postgres
     restart: unless-stopped
@@ -30,6 +31,7 @@ services:
       retries: 5
       start_period: 15s
   mongo:
+    networks: [ ministore ]
     image: mongo:8
     container_name: ministore-mongo
     restart: unless-stopped
@@ -51,6 +53,7 @@ services:
       retries: 5
       start_period: 20s
   redis-cache:
+    networks: [ ministore ]
     image: redis:8-alpine
     container_name: ministore-redis-cache
     restart: unless-stopped
@@ -73,6 +76,7 @@ services:
       REDIS_CACHE_PASSWORD: ${REDIS_CACHE_PASSWORD}
 
   redis-state:
+    networks: [ ministore ]
     image: redis:8-alpine
     container_name: ministore-redis-state
     restart: unless-stopped
@@ -96,6 +100,7 @@ services:
     environment:
       REDIS_STATE_PASSWORD: ${REDIS_STATE_PASSWORD}
   kafka:
+    networks: [ ministore ]
     image: apache/kafka:4.0.0
     container_name: ministore-kafka
     restart: unless-stopped
@@ -125,6 +130,7 @@ services:
       retries: 10
       start_period: 30s
   kafka-ui:
+    networks: [ ministore ]
     image: kafbat/kafka-ui:v1.5.0
     container_name: ministore-kafka-ui
     restart: unless-stopped
@@ -146,6 +152,7 @@ services:
   # it would have every delivery attempt fail with connection refused. The
   # expected result of TASK-114 is an email appearing in it.
   mailhog:
+    networks: [ ministore ]
     image: mailhog/mailhog:v1.0.1
     container_name: ministore-mailhog
     restart: unless-stopped
@@ -169,3 +176,7 @@ volumes:
     name: ministore_redisstate
   kafkadata:
     name: ministore_kafkadata
+
+networks:
+  ministore:
+    name: ministore

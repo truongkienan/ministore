@@ -133,6 +133,7 @@ hand, where divergence is silent:
 | `GrpcRegistrationTest` | Every rpc is implemented, and every implementation carries `@GrpcService` | A plain `@Service` keeps the bean and serves nothing |
 | `DockerfileConsistencyTest` | Eleven Dockerfiles stay one shape, and `EXPOSE` agrees with the launcher | `EXPOSE` is a fourth hand-written copy of every port |
 | `FrontendImageConsistencyTest` | The two frontend images keep their SPA fallback, proxy shape and output path | An Angular spec cannot read an nginx config at all |
+| `ComposeTopologyTest` | Every service is in the stack, and nothing addresses a datastore as localhost | A localhost host inside the network starts fine and fails on first use |
 
 The table is the shape of the layer rather than a full inventory — the `RouteCoverageTest`
 family has grown with most phases since, and `services/common/src/test` is the list.
@@ -233,6 +234,59 @@ an already-authenticated token and never calls the decoder, so a module built on
 tell a working signature check from an absent one however green it is. Measured twice:
 deleting the audience validator from order-service left 257 of its tests green, and from
 payment-service 103 of its own.
+
+## A value that is right in one place and wrong in another — TASK-166
+
+The full-system Compose file has one defect class, and it is uniformly quiet: **a hostname or
+port that is correct on a developer machine and wrong inside the network.** A service with a
+`localhost` datastore URL starts perfectly, reports healthy until something touches the
+datastore, and then fails with an error naming the datastore rather than the configuration.
+
+Three instances are worth knowing, because none is guessable from the Compose file:
+
+| value | on the host | in the network | how the wrong one fails |
+|---|---|---|---|
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | **`kafka:29092`** | connects, then every produce and consume fails |
+| a redis-state port | `6380` | **`6379`** | connection refused on first cache read |
+| a frontend build context | — | **`../frontend/<app>`** | `"package.json": not found`, 2 B of context |
+
+The Kafka one is the sharpest. The broker advertises `EXTERNAL://localhost:9092` and
+`INTERNAL://kafka:29092`. A client bootstrapping on `kafka:9092` **succeeds at the handshake**,
+is handed metadata saying the broker is at `localhost:9092`, and then cannot reach it from
+inside its own container. **So the connection works and all traffic fails** — the worst
+available shape, because the bootstrap is the step an operator tests.
+
+The redis one is the clearest statement of the class: `.env.example` documents
+`CART_REDIS_PORT=6380` and that is **correct** — for a service running on the host, where
+`6380:6379` publishes it. The same value inside the network reaches nothing. Neither entry is
+wrong; copying one to the other is.
+
+`ComposeTopologyTest` (9 tests, 0.46s, no Docker) reads the two committed files as **text, not
+`docker compose config`** — resolving them interpolates `.env` and would put real credentials in
+a test's output. It asserts rule 6 directly too: no secret literal in a committed file, and
+every `/run/keys/` mount read-only.
+
+### An anchored-regex guard is line-ending dependent
+
+Worth recording because it cost a debugging round and would have been worse in CI. This guard
+needs to know where a service block *begins*, so its patterns anchor on `:$` — and a `` before
+the line end defeats that silently: the scan finds fewer services, and every assertion built on
+the result then asks a different question. It reported 2 services where the file has 13.
+
+The file on this machine is CRLF (Python's `write_text` uses `os.linesep`) while **a CI checkout
+is LF**, so a guard anchoring on line ends is **environment-dependent unless it normalises
+first** — it would have passed in one place and failed in the other, which is v11.60's shape.
+`read()` now normalises. The sibling guards use `contains(...)`, which is CR-tolerant by
+accident rather than by design; this one could not be.
+
+### What no Compose file could have fixed
+
+cart-service's and order-service's gRPC targets read `static://localhost:${..._GRPC_PORT}` —
+**the host was hard-coded and only the port was configurable**, so a containerised cart-service
+dialled its own container. The port guards could not see it: `ServicePortTest` and
+`DockerfileConsistencyTest` check that the right port is declared everywhere, **never that the
+host is reachable.** It takes a `${CATALOG_GRPC_HOST:localhost}` to fix, with the default
+preserving the local behaviour exactly.
 
 ## A refusal test proves nothing on its own — TASK-165
 
