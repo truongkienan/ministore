@@ -975,8 +975,16 @@ phases arrive (TASK-016).
   `@SpringBootTest` in the module down with an `ApplicationContext` error that names neither the
   yaml nor the property. **`YamlLoadableTest` catches a malformed yml, not a missing key**, and
   **`PayPalConfigTest`'s `ApplicationContextRunner` cannot catch it either** — a slice registers
-  its own properties, so it sees a missing BEAN and never a missing PROPERTY. **TASK-213 is
-  raised for the gap.** Where the value is a path to something generated at runtime, use
+  its own properties, so it sees a missing BEAN and never a missing PROPERTY. **TASK-213 IS DONE (v13.6): `TestYamlShadowTest`
+  closes it** - every `ministore.*` key in a main yaml must be satisfied where a test yaml
+  shadows it, loaded through `YamlPropertySourceLoader` so the keys are the ones Spring sees.
+  **A key absent from the test yaml is missing ENTIRELY, placeholder default included**, because
+  the default lives in the main yaml LINE. **api-gateway and order-service have no test yaml,
+  which makes them safe rather than unchecked.** The one exception is a RULE not a list - a
+  sibling of `enabled: false` is not required - and a probe flipping it to true proved the guard
+  then demands those keys, where a KNOWN_GAPS entry would have gone on excusing them. **Known
+  false negative, left on purpose with a reversal trigger**: a substring search cannot tell a
+  `@DynamicPropertySource` from an `ApplicationContextRunner`'s `withPropertyValues`. Where the value is a path to something generated at runtime, use
   `@DynamicPropertySource`: `.gitignore` excludes `*.pem`, so a committed test key is absent in CI.
 - **THE INJECTABLE `RestClient.Builder` BEAN NEEDS spring-boot-starter-restclient, AND ONLY
   order-service HAS IT (v11.76).** `PayPalTokenClient` was a `@Component` taking one, and
@@ -1736,7 +1744,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.5. Read the recent entries before starting a task — several record
+- Change Log is at v13.6. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
