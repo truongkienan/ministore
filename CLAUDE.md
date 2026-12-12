@@ -317,6 +317,29 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-175's MANIFESTS ARE DONE, AND THE REAL FIND WAS NOT THE INGRESS (v14.3): TWENTY-ONE
+  REQUIRED VARIABLES WERE MISSING, SO NINE OF ELEVEN SERVICES WOULD NOT HAVE STARTED.** Every
+  `*_DB_URL` and `*_DB_USER`, plus `MAIL_FROM`, `NOTIFICATION_MONGO_URI`, `STOREFRONT_BASE_URL`.
+  All **undefaulted**, so each binds to null and the context fails naming neither the yaml nor
+  the property. **The manifests built and all twenty guards passed.**
+- **ASKING SYSTEMATICALLY FOUND TWENTY-ONE WHERE READING FOUND ONE (v14.3).** That ratio is the
+  argument for a test over a fix: the fix closes instances, the test closes the class.
+  `KubernetesRequiredConfigTest` is the Kubernetes twin of `EnvExampleCoverageTest` - **required
+  means UNDEFAULTED** - and it reads the Secret's keys **from its README**, which makes that
+  README load-bearing documentation rather than prose.
+- **A CONNECTION URI THAT EMBEDS A PASSWORD IS A CREDENTIAL HOWEVER IT IS NAMED (v14.3).**
+  `NOTIFICATION_MONGO_URI` is in the Secret, not the ConfigMap: a ConfigMap cannot interpolate a
+  Secret, and splitting it into host/user/password means three properties for a service that
+  reads one.
+- **TWO INGRESS HOSTNAMES, NOT PATH PREFIXES, AND IT IS FORCED (v14.3).** Both apps are built
+  with `<base href="/">` and an empty production `apiBaseUrl`, so `/dashboard` would need a
+  **rebuild, not a manifest change** - and the two account domains must stay apart, since sharing
+  an origin shares cookies between a customer token and a staff one. `/api` and `/media` route at
+  the Ingress, which leaves TASK-165's `location /api/` dead in-cluster and load-bearing in
+  Compose: one image, deliberate duplication.
+- **"IMPORTANT" AND "REQUIRED" ARE DIFFERENT PROPERTIES (v14.3).** My own spot check listed
+  `KAFKA_BOOTSTRAP_SERVERS` as required; it is written `${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}`
+  and carries a default. The test caught it by failing.
 - **TASK-174's MANIFESTS ARE DONE, AND AN AUDIT FOUND MOST OF IT ALREADY SATISFIED (v14.2).**
   Measured across all 19 workloads in the BUILT output: readiness 19/19, memory limits 19/19,
   requests 19/19. Two things remained - five datastores with no liveness probe, and the CPU-limit
@@ -1871,7 +1894,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.2. Read the recent entries before starting a task — several record
+- Change Log is at v14.3. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

@@ -39,6 +39,7 @@ resources:
   - redis-state.yaml
   - kafka.yaml
   - mailhog.yaml
+  - ingress.yaml
   - api-gateway.yaml
   - customer-auth-service.yaml
   - internal-identity-service.yaml
