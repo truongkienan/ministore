@@ -57,6 +57,10 @@ class KubernetesManifestTest {
 
     private static final List<String> FRONTENDS = List.of("client-web", "dashboard-web");
 
+    /** The six workloads whose liveness must be a socket rather than their own command. */
+    private static final Set<String> DATASTORES = Set.of(
+        "mongo", "kafka", "redis-cache", "redis-state", "mailhog");
+
     private static final String NL_S = System.lineSeparator().contains("\r") ? "\n" : "\n";
 
     /** Matches a Service's own name, for the host-to-Service check. */
@@ -551,6 +555,85 @@ class KubernetesManifestTest {
                 drift is silent: postgres comes up with no ministore_* databases and nine \
                 services fail to connect with "database does not exist", which reads as a \
                 broken service rather than a stale manifest.""")
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("every workload has a liveness probe, and a datastore's is a socket")
+    void everyWorkloadHasALivenessProbe() throws IOException {
+        List<String> wrong = new ArrayList<>();
+
+        for (Path manifest : manifests()) {
+            // A kustomization names kinds in its PATCH TARGETS, so a contains("kind:
+            // Deployment") matches one. It is not a workload - the same exclusion the label
+            // test makes, and found here by this test failing on the overlay's pull-secret
+            // patch.
+            if (manifest.getFileName().toString().equals("kustomization.yaml")) {
+                continue;
+            }
+            String text = read(manifest);
+            if (!text.contains("kind: Deployment") && !text.contains("kind: StatefulSet")) {
+                continue;
+            }
+            String name = manifest.getFileName().toString().replace(".yaml", "");
+            if (!text.contains("livenessProbe:")) {
+                wrong.add(name + " has no livenessProbe, so a wedged process is never restarted");
+                continue;
+            }
+            // A datastore's liveness must be a cheap socket check, never its readiness command.
+            if (DATASTORES.contains(name) && !text.contains("tcpSocket:")) {
+                wrong.add(name + "'s liveness should be a tcpSocket, not its readiness command - "
+                    + "mongosh is a node process and kafka's is a JVM launch, and a liveness "
+                    + "probe that fails under LOAD restarts a datastore that is merely busy");
+            }
+        }
+        assertThat(wrong)
+            .as("""
+                readiness asks "can you serve?" and liveness asks "are you still there?".                 Collapsing them costs twice for a datastore: the real command is expensive                 enough that running it every twenty seconds detects less than it costs, and a                 failure under load restarts something that is merely busy - which makes an                 outage worse rather than better.""")
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("no workload has a CPU limit, and every one has requests")
+    void resourcesAreRequestsAndMemoryLimitsOnly() throws IOException {
+        List<String> wrong = new ArrayList<>();
+
+        for (Path manifest : manifests()) {
+            if (manifest.getFileName().toString().equals("kustomization.yaml")) {
+                continue;
+            }
+            String text = stripComments(read(manifest));
+            if (!text.contains("kind: Deployment") && !text.contains("kind: StatefulSet")) {
+                continue;
+            }
+            String name = manifest.getFileName().toString().replace(".yaml", "");
+            if (!text.contains("requests:")) {
+                wrong.add(name + " has no resource requests, so the scheduler cannot pack it");
+            }
+            // The limits block must carry memory and must NOT carry cpu. Checked on the text
+            // after the limits: marker, because requests legitimately has a cpu entry.
+            int limits = text.indexOf("limits:");
+            if (limits < 0) {
+                wrong.add(name + " has no memory limit");
+                continue;
+            }
+            String afterLimits = text.substring(limits);
+            int nextBlock = afterLimits.indexOf("volume");
+            String block = nextBlock > 0 ? afterLimits.substring(0, nextBlock) : afterLimits;
+            if (!block.contains("memory:")) {
+                wrong.add(name + "'s limits block has no memory entry");
+            }
+            if (block.contains("cpu:")) {
+                wrong.add(name + " has a CPU LIMIT. A CPU limit causes CFS throttling rather "
+                    + "than termination, and a throttled JVM suffers latency spikes "
+                    + "considerably worse than the overcommit the limit prevents - with no "
+                    + "signal beyond being slow. Requests already give the scheduler what it "
+                    + "needs. docs/kubernetes.md records the reversal trigger");
+            }
+        }
+        assertThat(wrong)
+            .as("""
+                A memory limit is essential and a CPU limit is usually harmful, and the                 asymmetry is the point. The memory limit stops one pod taking down a node AND                 is what makes -XX:MaxRAMPercentage mean anything, since UseContainerSupport                 reads the CGROUP limit - v13.4 measured eleven unlimited JVMs taking the                 Docker engine down four times.""")
             .isEmpty();
     }
 
