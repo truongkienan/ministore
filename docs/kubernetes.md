@@ -100,6 +100,70 @@ nodes run different code under one name. `docs/docker.md` has the full reasoning
 reads as a missing image rather than a missing credential. TASK-171 creates it, and the overlay
 is where it belongs.
 
+## Probes
+
+Three kinds, and they answer different questions — TASK-174.
+
+| probe | question | the eleven services | the six datastores |
+|---|---|---|---|
+| `startupProbe` | has it finished booting? | `/actuator/health/liveness`, 5s × 36 | none |
+| `readinessProbe` | can it serve? | `/actuator/health/readiness` | the real command (`pg_isready`, `mongosh`, `redis-cli`) |
+| `livenessProbe` | is it still there? | `/actuator/health/liveness` | **`tcpSocket`** |
+
+**The `startupProbe` is the one a JVM needs.** TASK-167 measured container startup at 13.5s–43.2s
+with seven containers running, and **74 seconds for the gateway's web context alone with thirteen
+booting together.** A liveness probe sized for that is useless afterwards; one sized for steady
+state kills a pod that is merely booting. The startup probe holds liveness off until the pod
+answers once, and its failures don't count against liveness.
+
+The frontends have no startup probe: nginx is ready in about a second, so three minutes would only
+delay a failure being noticed.
+
+**The datastores' liveness is a socket check, not their readiness command**, and the distinction
+matters twice over:
+
+- Their readiness commands are expensive. `mongosh` is a node process, and kafka's is a JVM launch
+  TASK-167 measured at *exactly* ten seconds. Running either every twenty seconds as liveness
+  would cost more than it detects.
+- **A liveness probe that fails under load restarts a datastore that is merely busy**, which makes
+  an outage worse. A socket check cannot do that — it fails when the process has stopped
+  listening, which is exactly what liveness is for.
+
+**The probe paths exist because the ConfigMap says so.** Spring Boot creates
+`/actuator/health/{liveness,readiness}` *only when it detects a Kubernetes platform*, from the
+`KUBERNETES_SERVICE_HOST` variable the kubelet injects — and no service sets
+`management.endpoint.health.probes.enabled` in its own yaml. One ConfigMap entry makes it
+explicit, because resting thirteen pods' probes on an implicit platform detection is the class of
+thing v11.45 and v11.98 were both caught by. Without it a readiness probe 404s, **and a pod that
+never becomes ready takes its Service's endpoints with it.**
+
+## Resources — requests everywhere, memory limits everywhere, no CPU limits
+
+| | requests | limits |
+|---|---|---|
+| CPU | **yes, all 19 workloads** | **no, deliberately** |
+| memory | yes, all 19 | yes, all 19 |
+
+**A memory limit is essential and a CPU limit is usually harmful**, and the asymmetry is the whole
+point:
+
+- A **memory** limit stops one pod taking down a node, and it is what makes
+  `-XX:MaxRAMPercentage=75.0` mean anything at all: `UseContainerSupport` reads the **cgroup**
+  limit, so with none set each JVM sizes its heap to 75% of the whole node. v13.4 measured exactly
+  that in the Compose file, where eleven unlimited JVMs took the Docker engine down four times.
+- A **CPU** limit causes CFS **throttling**, not termination. A throttled JVM suffers latency
+  spikes considerably worse than the overcommit the limit prevents, and the pod gives no signal
+  beyond being slow. Requests already give the scheduler what it needs to pack honestly.
+
+Reversal trigger: a noisy-neighbour problem traced to one workload's CPU use. The fix is then a
+limit on **that** workload, not a blanket policy.
+
+Memory figures come from measurement rather than taste: 512Mi per service is the Compose value
+TASK-167 arrived at, 64Mi for an nginx serving static files, and redis-cache's limit sits
+**above** its own `--maxmemory 256mb` so Redis evicts by its `allkeys-lru` policy before the kernel
+OOM-kills it — a limit *at* maxmemory means the process dies instead of evicting, which is the
+opposite of what the policy is for.
+
 ## What is not decided here
 
 **Q-008 — whether the stateful datastores run in-cluster** — is still open and gates TASK-173.

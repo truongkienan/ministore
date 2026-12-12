@@ -317,6 +317,27 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-174's MANIFESTS ARE DONE, AND AN AUDIT FOUND MOST OF IT ALREADY SATISFIED (v14.2).**
+  Measured across all 19 workloads in the BUILT output: readiness 19/19, memory limits 19/19,
+  requests 19/19. Two things remained - five datastores with no liveness probe, and the CPU-limit
+  decision.
+- **A DATASTORE'S LIVENESS MUST BE A SOCKET, NOT ITS READINESS COMMAND (v14.2).** Readiness asks
+  "can you serve?"; liveness asks "are you still there?". Collapsing them costs twice: the real
+  command is expensive (`mongosh` is a node process, kafka's a JVM launch at **exactly ten
+  seconds**), and **a liveness probe that fails under LOAD restarts a datastore that is merely
+  busy, which makes an outage worse.** A `tcpSocket` fails only when the process stops listening.
+- **A MEMORY LIMIT IS ESSENTIAL AND A CPU LIMIT IS USUALLY HARMFUL (v14.2).** Memory stops one
+  pod taking down a node **and is what makes `-XX:MaxRAMPercentage` mean anything** - v13.4
+  measured eleven unlimited JVMs killing the Docker engine four times. A CPU limit causes CFS
+  **throttling**, giving latency spikes worse than the overcommit it prevents, **with no signal
+  beyond being slow.** So: requests everywhere, memory limits everywhere, **no CPU limits.**
+  Reversal trigger: a noisy-neighbour problem traced to one workload.
+- **redis-cache's MEMORY LIMIT SITS ABOVE ITS OWN `--maxmemory` (v14.2).** 384Mi against 256mb,
+  so Redis evicts by `allkeys-lru` before the kernel OOM-kills it. **A limit AT maxmemory means
+  the process dies instead of evicting** - the opposite of what the policy is for.
+- **A KUSTOMIZATION NAMES KINDS IN ITS PATCH TARGETS (v14.2).** So `contains("kind: Deployment")`
+  matches one, and two of my own assertions treated the overlay as a workload. Exclude
+  `kustomization.yaml` from any scan that looks for a workload.
 - **Q-008 IS RESOLVED AND TASK-173's MANIFESTS ARE DONE (v14.1): IN-CLUSTER StatefulSets.** Its
   status said "Blocked" when it was a DECISION - **v11.59's trap exactly**, which warns about
   status lines written under the old agreement. Q-008 carried its own recommendation and the
@@ -1850,7 +1871,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.1. Read the recent entries before starting a task — several record
+- Change Log is at v14.2. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

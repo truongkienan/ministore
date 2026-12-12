@@ -134,6 +134,28 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 30
             failureThreshold: 15
+          # Liveness is a tcpSocket, NOT the readiness command - TASK-174.
+          #
+          # READINESS asks "can you serve?" and uses the real command. LIVENESS
+          # asks only "are you still there?", and the distinction matters twice
+          # over for a datastore:
+          #
+          #   - The readiness commands here are expensive. mongosh is a node
+          #     process and kafka's is a JVM launch that TASK-167 measured at
+          #     exactly ten seconds. Running either every twenty seconds as
+          #     liveness would cost more than it detects.
+          #   - A liveness probe that fails under LOAD restarts a datastore that
+          #     is merely busy, which makes an outage worse rather than better.
+          #     A socket check cannot do that: it fails when the process has
+          #     stopped listening, which is exactly what liveness is for.
+          #
+          # failureThreshold is generous for the same reason - a restart here is
+          # expensive and a false positive is worse than a slow true one.
+          livenessProbe:
+            tcpSocket:
+              port: internal
+            periodSeconds: 20
+            failureThreshold: 6
           resources:
             requests:
               cpu: 200m
