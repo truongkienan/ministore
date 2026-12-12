@@ -1,0 +1,158 @@
+# The stateful infrastructure - TASK-173, which resolves Q-008.
+#
+# Q-008 asked: run PostgreSQL, MongoDB, Redis and Kafka inside the cluster, or
+# point at managed instances? Its own recommendation was "in-cluster
+# StatefulSets for a learning deployment; managed services for anything
+# production-facing", and this is a learning deployment - so that is the
+# answer, taken deliberately rather than by default.
+#
+# WHAT THAT COSTS, stated rather than glossed: self-managing stateful systems
+# in Kubernetes is substantially harder than running the stateless services,
+# and nothing here does backups, point-in-time recovery, failover, or a
+# version upgrade that preserves data. A single replica each means a node
+# drain is an outage. That is acceptable for a deployment whose purpose is to
+# exercise the stack and would not be acceptable for anything holding real
+# orders.
+#
+# REVERSAL TRIGGER, and it is specific: the first time this deployment needs
+# to survive losing a node, or holds data whose loss would matter, each of
+# these is replaced by a managed instance and the only change is the host in
+# the ConfigMap. That is why every application already addresses its datastore
+# through a ConfigMap value rather than a hard-coded name.
+#
+# ---------------------------------------------------------------------------
+# WHY redis-cache IS A Deployment AND NOT A StatefulSet
+# ---------------------------------------------------------------------------
+# Because it is a CACHE, and the Compose file says so in its own flags:
+# `--save ""`, `--appendonly no`, `--maxmemory-policy allkeys-lru`. It is
+# expected to lose everything on restart, TASK-160's TTL work assumes exactly
+# that, and nothing reads it that cannot miss. A StatefulSet with a
+# volumeClaimTemplate would imply a durability it does not have and has never
+# needed - and would leave a PersistentVolume behind for data nobody wants.
+#
+# redis-state is the opposite: `--appendonly yes`, `--maxmemory-policy
+# noeviction`, and it holds shoppers' carts (Q-006). Evicting a cart under
+# memory pressure is precisely what noeviction exists to prevent, so that one
+# is a StatefulSet with a claim.
+#
+# Each StatefulSet also gets a HEADLESS Service for its `serviceName`,
+# alongside the ordinary ClusterIP Service the applications address. With one
+# replica the clients only need the latter - but a StatefulSet without the
+# former has no stable per-pod DNS, which is the whole reason to use one.
+---
+# Headless, for the StatefulSet's stable per-pod DNS. Not what clients use.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-headless
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/component: datastore
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/component: datastore
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/component: datastore
+spec:
+  serviceName: postgres-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+    spec:
+      securityContext:
+        # The official image's postgres user. runAsNonRoot with a numeric uid,
+        # the same reasoning as every application pod.
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: ministore-credentials
+                  key: POSTGRES_SUPERUSER
+                  optional: true
+            - name: POSTGRES_DB
+              value: postgres
+            # PGDATA in a SUBDIRECTORY of the mount, not the mount itself: a
+            # PersistentVolume often arrives with a lost+found, and postgres
+            # refuses to initialise a non-empty directory. This is the single
+            # commonest reason a postgres StatefulSet will not start.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          envFrom:
+            - secretRef:
+                name: ministore-credentials
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          readinessProbe:
+            exec:
+              command: [ "pg_isready", "-U", "postgres", "-d", "postgres" ]
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command: [ "pg_isready", "-U", "postgres", "-d", "postgres" ]
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+            defaultMode: 0o555
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ ReadWriteOnce ]
+        resources:
+          requests:
+            storage: 2Gi
