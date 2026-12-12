@@ -26,3 +26,4 @@ labels:
 
 resources:
   - namespace.yaml
+  - configmap.yaml

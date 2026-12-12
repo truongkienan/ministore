@@ -317,6 +317,28 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-171's OBJECTS ARE DONE; PHASE 17's FRONTIER IS TASK-172 (v13.9).** One ConfigMap of 61
+  entries, credentials generated at apply time from git-ignored files, `KubernetesSecretTest`
+  (6 tests, 7/7 probes). **"Pods read configuration from cluster objects" needs Deployments, so
+  the objects exist and nothing reads them yet.**
+- **THE DISTINCTION IS COMMITTED VERSUS NOT-COMMITTED, NOT SECRET VERSUS NOT-SECRET (v13.9).** I
+  put `PAYPAL_CLIENT_ID` and `PAYPAL_WEBHOOK_ID` in the ConfigMap as "identifiers, not
+  credentials" - true about what they are, wrong about where they go, because **a committed
+  ConfigMap is not `infra/.env`** and a PayPal client id names a specific account. Ask "does
+  committing this disclose anything about the owner's accounts?" The three
+  `*_SERVICE_CLIENT_ID` values stay, since their values are literally service names.
+- **ASSERT THE GITIGNORE, NOT THE ABSENCE OF VALUES (v13.9).** A manifest directory with no
+  credentials today proves nothing about tomorrow: **an un-ignored `secrets.env` is committed by
+  the next `git add -A`** - rule 6 broken by an omission no diff of manifests would show.
+- **`git check-ignore` EXITS 0 FOR A NEGATION MATCH TOO (v13.9).** So it cannot tell you a file
+  is ignored, and I nearly "fixed" a working `.gitignore` on its say-so. **`git add --dry-run`**
+  is the instrument that answers it.
+- **A `Secret` MANIFEST HOLDS BASE64, AND BASE64 IS NOT ENCRYPTION (v13.9).** Committing one
+  publishes the credential to every clone and fork for ever. `secretGenerator` reads git-ignored
+  files at apply time, so the repository holds the SHAPE and never the contents - the same
+  arrangement `infra/.env` already has. With no material the overlay **fails with "cannot find
+  the file specified"**, which is intended: a missing credential should stop a deploy, not
+  produce a pod that starts and then refuses every request.
 - **TASK-170 IS DONE AND PHASE 17's FRONTIER IS TASK-171 (v13.8).** `deploy/k8s/base` +
   `overlays/local`, one `ministore` namespace, the standard `app.kubernetes.io/*` labels, and
   `KubernetesManifestTest` (7 tests, no kubectl needed). **The overlay build was verified with
@@ -1775,7 +1797,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.8. Read the recent entries before starting a task — several record
+- Change Log is at v13.9. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

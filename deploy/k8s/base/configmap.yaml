@@ -1,0 +1,144 @@
+# Non-secret configuration for every service - TASK-171.
+#
+# ONE ConfigMap rather than thirteen, because almost every value here is read
+# by more than one service: nine services need KAFKA_BOOTSTRAP_SERVERS, six
+# need the internal issuer and audience, and a per-service ConfigMap would
+# repeat each of those and then drift. The exceptions - a service's own port
+# and its own database URL - are cheap to carry in a shared map and expensive
+# to get wrong in thirteen separate ones.
+#
+# WHAT IS *NOT* HERE: anything secret. The split is recorded in
+# docs/kubernetes.md, and four values look secret and are not:
+#   - *_PASSWORD_MIN_LENGTH is a policy NUMBER, not a password.
+#   - *_KEY_PATH is a PATH; the key FILE is the secret, and in-cluster the path
+#     is just where the Secret is mounted.
+#   - *_SERVICE_CLIENT_ID and PAYPAL_CLIENT_ID are identifiers; the matching
+#     _CLIENT_SECRET is the credential. Keeping the id greppable is what an
+#     operator wants when a service-token call is refused.
+#   - PAYPAL_WEBHOOK_ID is an identifier, and blank until TASK-178 gives the
+#     webhook a publicly reachable URL to register (TASK-106).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ministore-config
+  labels:
+    app.kubernetes.io/name: ministore-config
+    app.kubernetes.io/component: configuration
+data:
+  # ---------------------------------------------------------------------------
+  # Datastore and broker addresses. Service names, not localhost - the same
+  # change TASK-166 had to make for Compose, and the same trap: a localhost
+  # address inside a pod points at the pod itself, so the service starts
+  # perfectly and fails on first use with an error naming the datastore.
+  # ---------------------------------------------------------------------------
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+
+  # kafka:29092 is the INTERNAL listener. A client bootstrapping on 9092 gets
+  # metadata advertising localhost:9092 and then cannot reach the broker - so
+  # the connection succeeds and every produce and consume fails (TASK-166).
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+  # 6379 for BOTH, because a port mapping is a Compose concept: redis-state
+  # listens on 6379 and Compose published it as 6380 on the host. In-cluster
+  # there is no mapping, so 6380 would reach nothing (TASK-166).
+  ADDRESS_REDIS_HOST: redis-cache
+  ADDRESS_REDIS_PORT: "6379"
+  CATALOG_REDIS_HOST: redis-cache
+  CATALOG_REDIS_PORT: "6379"
+  CART_REDIS_HOST: redis-state
+  CART_REDIS_PORT: "6379"
+
+  MAIL_HOST: mailhog
+  MAIL_PORT: "1025"
+
+  # ---------------------------------------------------------------------------
+  # Service-to-service addresses. Plain service names: one namespace means the
+  # short name resolves, which is part of why TASK-170 chose one.
+  # ---------------------------------------------------------------------------
+  CUSTOMER_AUTH_URI: http://customer-auth-service:8091
+  INTERNAL_IDENTITY_URI: http://internal-identity-service:8092
+  ADDRESS_URI: http://address-service:8093
+  CATALOG_URI: http://catalog-service:8094
+  INVENTORY_URI: http://inventory-service:8095
+  CUSTOMER_URI: http://customer-service:8096
+  CART_URI: http://cart-service:8097
+  ORDER_URI: http://order-service:8098
+  PAYMENT_URI: http://payment-service:8099
+  NOTIFICATION_URI: http://notification-service:8100
+
+  # The gRPC HOST was hard-coded in the yaml until TASK-166 - only the port was
+  # configurable - so a containerised cart-service dialled its own container.
+  CATALOG_GRPC_HOST: catalog-service
+  CATALOG_GRPC_PORT: "9094"
+  INVENTORY_GRPC_HOST: inventory-service
+  INVENTORY_GRPC_PORT: "9095"
+
+  # ---------------------------------------------------------------------------
+  # Token issuers, audiences and lifetimes. Not secret: an issuer and an
+  # audience are published claims, and the key that signs them is what matters.
+  # ---------------------------------------------------------------------------
+  CUSTOMER_AUTH_ISSUER: ministore-customer-auth
+  CUSTOMER_AUTH_AUDIENCE: ministore-storefront
+  INTERNAL_AUTH_ISSUER: ministore-internal-identity
+  INTERNAL_AUTH_AUDIENCE: ministore-dashboard
+  INTERNAL_AUTH_INTERNAL_AUDIENCE: ministore-internal
+
+  CUSTOMER_ACCESS_TOKEN_TTL: PT15M
+  CUSTOMER_REFRESH_TOKEN_TTL: PT12H
+  INTERNAL_ACCESS_TOKEN_TTL: PT15M
+  INTERNAL_REFRESH_TOKEN_TTL: PT12H
+  INTERNAL_SERVICE_TOKEN_TTL: PT10M
+
+  # Where the Secret's key files are mounted. A PATH is configuration; the FILE
+  # is the secret, and conflating them is how a "secret" ends up holding the
+  # string /run/keys/x.pem.
+  CUSTOMER_AUTH_PRIVATE_KEY_PATH: /run/keys/customer-auth-private.pem
+  CUSTOMER_AUTH_PUBLIC_KEY_PATH: /run/keys/customer-auth-public.pem
+  INTERNAL_AUTH_PRIVATE_KEY_PATH: /run/keys/internal-identity-private.pem
+  INTERNAL_AUTH_PUBLIC_KEY_PATH: /run/keys/internal-identity-public.pem
+
+  # ---------------------------------------------------------------------------
+  # Policy and tuning. These LOOK like secrets and are not.
+  # ---------------------------------------------------------------------------
+  CUSTOMER_PASSWORD_MIN_LENGTH: "12"
+  INTERNAL_PASSWORD_MIN_LENGTH: "12"
+
+  # Identifiers whose matching _CLIENT_SECRET lives in the Secret.
+  CART_SERVICE_CLIENT_ID: cart-service
+  ORDER_SERVICE_CLIENT_ID: order-service
+  NOTIFICATION_SERVICE_CLIENT_ID: notification-service
+
+  CART_GUEST_TTL: P30D
+  CART_CUSTOMER_TTL: P90D
+  CART_MAX_QUANTITY_PER_LINE: "999"
+
+  # PAYPAL_CLIENT_ID and PAYPAL_WEBHOOK_ID are deliberately NOT here, and the
+  # reason corrects an earlier draft of this file. Neither is a credential - an
+  # identifier is not a secret - but THIS ConfigMap IS COMMITTED, where
+  # infra/.env never was. So the question is not "is it a credential?" but
+  # "does committing this value disclose anything about the owner's accounts?",
+  # and a PayPal client id names a specific PayPal account. They live in the
+  # generated Secret with the client secret.
+  #
+  # The three *_SERVICE_CLIENT_ID values above stay, because they are literally
+  # the service names - `cart-service` discloses nothing.
+  PAYPAL_BASE_URL: https://api-m.sandbox.paypal.com
+  PAYPAL_TIMEOUT: 10s
+  # The measured settleable set - VND returns 422 DECIMALS_NOT_SUPPORTED before
+  # it even reports CURRENCY_NOT_SUPPORTED, so a VND catalogue cannot take
+  # PayPal at all (v11.74).
+  PAYPAL_SUPPORTED_CURRENCIES: USD,EUR
+
+  ORDER_PAYMENT_EVENTS_ENABLED: "true"
+  CATALOG_OUTBOX_POLL_MS: "1000"
+  INVENTORY_OUTBOX_POLL_MS: "1000"
+  ORDER_OUTBOX_POLL_MS: "1000"
+  PAYMENT_OUTBOX_POLL_MS: "1000"
+  CUSTOMER_AUTH_OUTBOX_POLL_MS: "1000"
+
+  MAIL_BATCH_SIZE: "50"
+  MAIL_INTERVAL_MS: "60000"
+  MAIL_MAX_ATTEMPTS: "5"
+  SERVICE_TOKEN_RENEW_BEFORE: 60s
+  CUSTOMER_TIMEOUT: 5s
