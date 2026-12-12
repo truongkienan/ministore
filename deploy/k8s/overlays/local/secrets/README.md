@@ -65,6 +65,23 @@ keys/internal-identity-public.pem
 Copy them from `infra/keys/`. The **path** is configuration and lives in the ConfigMap; the
 **file** is the secret and lives here.
 
+## The registry pull secret, which is NOT generated here
+
+TASK-168's images live in GHCR, and a private repository's packages are private — so without a
+pull secret every pod fails with `ImagePullBackOff` and `401 Unauthorized`, **which reads as a
+missing image rather than a missing credential.**
+
+It is created out-of-band rather than from a file in this directory, because it needs a GitHub
+personal access token with `read:packages` — a credential only the repository owner can issue, and
+one that should never pass through this repository at all:
+
+```
+kubectl create secret docker-registry ghcr-pull   --namespace ministore   --docker-server=ghcr.io   --docker-username=<github-username>   --docker-password=<a PAT with read:packages>
+```
+
+The overlay patches `imagePullSecrets: [{name: ghcr-pull}]` onto every Deployment, so a
+fourteenth service inherits it rather than being forgotten.
+
 ## Why a generator rather than a committed Secret manifest
 
 A `Secret` manifest holds base64, and base64 is not encryption — committing one publishes the

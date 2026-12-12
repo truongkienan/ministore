@@ -1,0 +1,125 @@
+# Deployments and Services - TASK-172.
+#
+# One file per service, each holding the Deployment and the ClusterIP Service
+# that are only ever changed together - the convention docs/kubernetes.md
+# records. Thirteen of these; the two frontends differ enough to be separate.
+#
+# WHAT EVERY ONE OF THEM SHARES, and why:
+#
+# `envFrom` on the ConfigMap and both Secrets rather than forty `env:` entries
+# per service. A service reads what it reads; listing each variable per
+# Deployment would be thirteen copies of the same list and would drift the
+# first time a variable was added. The cost is that a pod sees variables it
+# does not use, which is harmless - and the ConfigMap is the single place a
+# value changes.
+#
+# `startupProbe` is the one that matters, not liveness tuning. TASK-167
+# measured container startup at 13.5s to 43.2s with seven containers running,
+# and 74 SECONDS for the gateway's web context alone with thirteen booting
+# together. A livenessProbe sized for that is useless afterwards; a
+# startupProbe with a high failureThreshold lets liveness keep a tight period
+# while still tolerating a cold start. This is the Kubernetes equivalent of the
+# 90s start_period TASK-167 chose for Compose, justified by the same numbers.
+#
+# The probe PATHS are /actuator/health/{liveness,readiness}, which exist
+# because the ConfigMap sets MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED - not
+# because Kubernetes was auto-detected. Spring Boot creates those groups only
+# when it detects a Kubernetes platform, from the KUBERNETES_SERVICE_HOST
+# variable the kubelet injects, and resting a probe on an implicit platform
+# detection is the class of thing v11.45 and v11.98 were both caught by.
+#
+# securityContext repeats what the image already does, deliberately: the
+# Dockerfiles set USER 10001 (TASK-164), and runAsNonRoot here makes the
+# cluster REFUSE a pod whose image was rebuilt without it. A numeric UID
+# because runAsNonRoot cannot resolve a name out of an image.
+#
+# Resources: 512m limit, matching the Compose figure TASK-167 measured, with a
+# 256m request so the scheduler can pack honestly. MaxRAMPercentage=75 in the
+# image reads the cgroup LIMIT, so the limit is what sizes the heap - and with
+# no limit at all it would read the whole node, which is the defect v13.4
+# found in the Compose file.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  labels:
+    app.kubernetes.io/name: api-gateway
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api-gateway
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: api-gateway
+          image: ghcr.io/truongkienan/ministore/api-gateway:main
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ministore-config
+            - secretRef:
+                name: ministore-credentials
+          ports:
+            - name: http
+              containerPort: 8090
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            # 5s x 36 = three minutes, which covers the 74s the gateway took
+            # with thirteen JVMs booting together and leaves room for a slower
+            # machine. Failures here do not count against livenessProbe.
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+      volumes:
+        - name: keys
+          secret:
+            secretName: ministore-keys
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  labels:
+    app.kubernetes.io/name: api-gateway
+    app.kubernetes.io/component: gateway
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: api-gateway
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http

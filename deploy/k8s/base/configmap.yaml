@@ -49,6 +49,21 @@ data:
   CART_REDIS_HOST: redis-state
   CART_REDIS_PORT: "6379"
 
+  # The probe groups /actuator/health/{liveness,readiness} exist because THIS
+  # is set, not because Kubernetes was auto-detected - TASK-172. Spring Boot
+  # creates them only when it detects a Kubernetes platform, from the
+  # KUBERNETES_SERVICE_HOST variable the kubelet injects, and resting every
+  # pod's probes on an implicit platform detection is the class of thing
+  # v11.45 and v11.98 were both caught by. One line makes it explicit, and a
+  # guard can then assert the probe paths against a property that is set.
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+
+  # Read by the two nginx frontends, which resolve the upstream through a
+  # VARIABLE plus a resolver (TASK-165) - so a frontend pod starts whether or
+  # not the gateway is up.
+  GATEWAY_HOST: api-gateway
+  GATEWAY_PORT: "8090"
+
   MAIL_HOST: mailhog
   MAIL_PORT: "1025"
 

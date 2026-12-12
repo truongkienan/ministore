@@ -1,0 +1,77 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: address-service
+  labels:
+    app.kubernetes.io/name: address-service
+    app.kubernetes.io/component: service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: address-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: address-service
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: address-service
+          image: ghcr.io/truongkienan/ministore/address-service:main
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ministore-config
+            - secretRef:
+                name: ministore-credentials
+          ports:
+            - name: http
+              containerPort: 8093
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            # 5s x 36 = three minutes, which covers the 74s the gateway took
+            # with thirteen JVMs booting together and leaves room for a slower
+            # machine. Failures here do not count against livenessProbe.
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: address-service
+  labels:
+    app.kubernetes.io/name: address-service
+    app.kubernetes.io/component: service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: address-service
+  ports:
+    - name: http
+      port: 8093
+      targetPort: http

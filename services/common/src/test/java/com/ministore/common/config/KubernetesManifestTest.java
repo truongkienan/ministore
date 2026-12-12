@@ -10,6 +10,12 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Guards the manifest conventions under {@code deploy/k8s} - TASK-170.
@@ -48,6 +54,12 @@ class KubernetesManifestTest {
     private static final String NAMESPACE = "ministore";
     private static final String LABEL_PREFIX = "app.kubernetes.io/";
     private static final String REGISTRY = "ghcr.io/truongkienan/ministore";
+
+    private static final List<String> FRONTENDS = List.of("client-web", "dashboard-web");
+
+    /** start-all.sh's SERVICES array, the same source ServicePortTest reads. */
+    private static final Pattern LAUNCHER =
+        Pattern.compile("\"([a-z-]+):([0-9]+):(services/[a-z-]+)\"");
 
     @Test
     @DisplayName("the layout is base plus overlays, and the base is never applied directly")
@@ -179,6 +191,179 @@ class KubernetesManifestTest {
     }
 
     @Test
+    @DisplayName("every service has a Deployment and a Service, on its own ports")
+    void everyServiceHasADeploymentAndAService() throws IOException {
+        List<String> wrong = new ArrayList<>();
+        Map<String, Integer> ports = launcherPorts();
+
+        for (Map.Entry<String, Integer> entry : ports.entrySet()) {
+            String service = entry.getKey();
+            Path manifest = K8S.resolve("base/" + service + ".yaml");
+            if (!Files.isRegularFile(manifest)) {
+                wrong.add(service + " has no manifest at base/" + service + ".yaml");
+                continue;
+            }
+            String text = read(manifest);
+            if (!text.contains("kind: Deployment")) {
+                wrong.add(service + " has no Deployment");
+            }
+            if (!text.contains("kind: Service")) {
+                wrong.add(service + " has no Service");
+            }
+            if (!text.contains("containerPort: " + entry.getValue())) {
+                wrong.add(service + " should expose containerPort " + entry.getValue());
+            }
+            if (!text.contains("type: ClusterIP")) {
+                wrong.add(service + "'s Service should be ClusterIP - a NodePort or "
+                    + "LoadBalancer per service would publish eleven internal APIs");
+            }
+        }
+        for (String frontend : FRONTENDS) {
+            Path manifest = K8S.resolve("base/" + frontend + ".yaml");
+            if (!Files.isRegularFile(manifest)) {
+                wrong.add(frontend + " has no manifest");
+                continue;
+            }
+            if (!read(manifest).contains("containerPort: 8080")) {
+                wrong.add(frontend + " should expose containerPort 8080 - nginx-unprivileged "
+                    + "cannot bind a privileged port");
+            }
+        }
+        assertThat(wrong).isEmpty();
+    }
+
+    @Test
+    @DisplayName("every Service selector matches its own Deployment's pod labels")
+    void everyServiceSelectorMatchesItsPodLabels() throws IOException {
+        List<String> wrong = new ArrayList<>();
+        Set<String> all = new LinkedHashSet<>(launcherPorts().keySet());
+        all.addAll(FRONTENDS);
+
+        for (String name : all) {
+            Path manifest = K8S.resolve("base/" + name + ".yaml");
+            if (!Files.isRegularFile(manifest)) {
+                continue;
+            }
+            // Counted rather than parsed: the name appears as the Deployment's own label, its
+            // selector.matchLabels, the pod template's label, the Service's own label and the
+            // Service's selector. Fewer than five means one of them was renamed alone.
+            long occurrences = read(manifest).lines()
+                .filter(l -> l.strip().equals("app.kubernetes.io/name: " + name))
+                .count();
+            if (occurrences < 5) {
+                wrong.add(name + " names itself " + occurrences + " times; expected 5");
+            }
+        }
+        assertThat(wrong)
+            .as("""
+                A Service whose selector does not match its pods is the quietest failure in \
+                Kubernetes: the Service exists, its DNS name resolves, and it has NO \
+                ENDPOINTS - so every caller gets a connection refused that looks like the \
+                other service being down. Nothing logs it and `kubectl get svc` looks \
+                entirely healthy.""")
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("every pod declares the probes, and a startup probe for a slow JVM")
+    void everyPodDeclaresItsProbes() throws IOException {
+        List<String> wrong = new ArrayList<>();
+
+        for (String service : launcherPorts().keySet()) {
+            String text = read(K8S.resolve("base/" + service + ".yaml"));
+            if (!text.contains("startupProbe:")) {
+                wrong.add(service + " has no startupProbe");
+            }
+            if (!text.contains("/actuator/health/readiness")) {
+                wrong.add(service + " has no readiness probe on the probe group");
+            }
+            if (!text.contains("/actuator/health/liveness")) {
+                wrong.add(service + " has no liveness probe on the probe group");
+            }
+        }
+
+        assertThat(read(K8S.resolve("base/configmap.yaml")))
+            .as("""
+                /actuator/health/liveness and /actuator/health/readiness exist only when \
+                Spring Boot's probe groups are enabled. Boot enables them when it DETECTS a \
+                Kubernetes platform, from the KUBERNETES_SERVICE_HOST variable - and resting \
+                thirteen pods' probes on an implicit platform detection is the class of thing \
+                v11.45 and v11.98 were both caught by. Without it a readiness probe 404s, and \
+                a pod that never becomes ready takes its Service's endpoints with it.""")
+            .contains("MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED");
+
+        assertThat(wrong)
+            .as("""
+                A startupProbe is the one that matters here. TASK-167 measured container \
+                startup at 13.5s-43.2s with seven containers running, and 74 SECONDS for the \
+                gateway's web context alone with thirteen booting together - so a \
+                livenessProbe sized for a cold start is useless afterwards, while one sized \
+                for steady state kills a pod that is merely booting.""")
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("every pod refuses to run as root, by numeric UID")
+    void everyPodRefusesToRunAsRoot() throws IOException {
+        List<String> wrong = new ArrayList<>();
+        Set<String> all = new LinkedHashSet<>(launcherPorts().keySet());
+        all.addAll(FRONTENDS);
+
+        for (String name : all) {
+            String text = read(K8S.resolve("base/" + name + ".yaml"));
+            if (!text.contains("runAsNonRoot: true")) {
+                wrong.add(name + " does not set runAsNonRoot");
+            }
+            if (!text.contains("runAsUser: 10001") && !text.contains("runAsUser: 101")) {
+                wrong.add(name + " does not set a numeric runAsUser");
+            }
+        }
+        assertThat(wrong)
+            .as("""
+                This repeats what the images already do, deliberately: the Dockerfiles set \
+                USER 10001, and runAsNonRoot here makes the CLUSTER refuse a pod whose image \
+                was rebuilt without it. A NUMERIC uid because runAsNonRoot cannot resolve a \
+                name out of an image - which is why TASK-164 chose numeric users.""")
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("every pod has a memory limit, so MaxRAMPercentage means something")
+    void everyPodHasAMemoryLimit() throws IOException {
+        List<String> wrong = new ArrayList<>();
+        Set<String> all = new LinkedHashSet<>(launcherPorts().keySet());
+        all.addAll(FRONTENDS);
+
+        for (String name : all) {
+            String text = read(K8S.resolve("base/" + name + ".yaml"));
+            if (!text.contains("limits:")) {
+                wrong.add(name + " has no resource limits");
+            }
+        }
+        assertThat(wrong)
+            .as("""
+                The images set -XX:MaxRAMPercentage=75.0 and UseContainerSupport makes the JVM \
+                read its CGROUP limit - so with no limit it reads the whole NODE and thirteen \
+                JVMs each size a heap to 75% of it. v13.4 found exactly that defect in the \
+                Compose file, where it took the Docker engine down four times.""")
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("the overlay gives every Deployment a registry pull secret")
+    void theOverlayGivesEveryDeploymentAPullSecret() throws IOException {
+        assertThat(read(K8S.resolve("overlays/local/kustomization.yaml")))
+            .as("""
+                GHCR packages of a PRIVATE repository are private, so without a pull secret \
+                every pod fails with ImagePullBackOff and 401 Unauthorized - which reads as a \
+                MISSING IMAGE rather than a missing credential. Measured: 13 of 13 \
+                Deployments had none until the overlay patched them, and a patch rather than \
+                thirteen edits means a fourteenth service inherits it.""")
+            .contains("imagePullSecrets")
+            .contains("ghcr-pull");
+    }
+
+    @Test
     @DisplayName("the scan found its input")
     void theScanFoundItsInput() throws IOException {
         assertThat(K8S).as("deploy/k8s must exist").exists();
@@ -188,7 +373,7 @@ class KubernetesManifestTest {
                 onwards add more. If this ever reaches zero, every assertion above is passing \
                 over an empty list - the vacuous pass three scanners in this project have \
                 shipped before.""")
-            .hasSizeGreaterThanOrEqualTo(3);
+            .hasSizeGreaterThanOrEqualTo(16);
         assertThat(read(ROOT.resolve("docs/kubernetes.md")))
             .as("the conventions belong in their owning document, not only in the manifests")
             .contains(LABEL_PREFIX)
@@ -197,6 +382,16 @@ class KubernetesManifestTest {
     }
 
     // ---------------------------------------------------------------------------------------
+
+    /** Service name to HTTP port, so the manifests are checked against the real ports. */
+    private static Map<String, Integer> launcherPorts() throws IOException {
+        Matcher m = LAUNCHER.matcher(read(ROOT.resolve("start-all.sh")));
+        Map<String, Integer> found = new LinkedHashMap<>();
+        while (m.find()) {
+            found.put(m.group(3).substring("services/".length()), Integer.parseInt(m.group(2)));
+        }
+        return found;
+    }
 
     private static String read(Path p) throws IOException {
         return Files.readString(p).replace("\r\n", "\n").replace("\r", "\n");

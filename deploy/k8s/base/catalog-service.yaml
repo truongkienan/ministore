@@ -1,0 +1,99 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-service
+  labels:
+    app.kubernetes.io/name: catalog-service
+    app.kubernetes.io/component: service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: catalog-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: catalog-service
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: catalog-service
+          image: ghcr.io/truongkienan/ministore/catalog-service:main
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ministore-config
+            - secretRef:
+                name: ministore-credentials
+          ports:
+            - name: http
+              containerPort: 8094
+            - name: grpc
+              containerPort: 9094
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            # 5s x 36 = three minutes, which covers the 74s the gateway took
+            # with thirteen JVMs booting together and leaves room for a slower
+            # machine. Failures here do not count against livenessProbe.
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+            - name: media
+              mountPath: /app/media
+      volumes:
+        - name: keys
+          secret:
+            secretName: ministore-keys
+        # catalog-service is the only service that writes to disk
+        # (CATALOG_MEDIA_PATH, TASK-089). emptyDir for now: a
+        # PersistentVolumeClaim is Q-008's territory, and an
+        # emptyDir that loses uploads on a restart is honest
+        # where a PVC written before that decision would not be.
+        - name: media
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-service
+  labels:
+    app.kubernetes.io/name: catalog-service
+    app.kubernetes.io/component: service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: catalog-service
+  ports:
+    - name: http
+      port: 8094
+      targetPort: http
+    - name: grpc
+      port: 9094
+      targetPort: grpc

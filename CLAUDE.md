@@ -317,6 +317,28 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-172's MANIFESTS ARE DONE; A CLUSTER IS WHAT REMAINS (v14.0).** Thirteen Deployments and
+  thirteen ClusterIP Services; 28 base resources, 30 in the overlay, verified with
+  `kubectl kustomize` client-side. **"All pods reach Running" needs a cluster and there is none.**
+  `KubernetesManifestTest` is 13 tests, 8/8 probes.
+- **SPRING BOOT'S PROBE GROUPS EXIST ONLY WHEN IT DETECTS KUBERNETES (v14.0).**
+  `/actuator/health/{liveness,readiness}` are created from the `KUBERNETES_SERVICE_HOST` variable
+  the kubelet injects, and **no service sets `probes.enabled`** - so the ConfigMap sets
+  `MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED` to make it explicit. **Without it a readiness probe
+  404s, and a pod that never becomes ready takes its Service's endpoints with it.**
+- **A Service WHOSE SELECTOR DOES NOT MATCH ITS PODS IS KUBERNETES' QUIETEST FAILURE (v14.0).**
+  The Service exists, its DNS name resolves, and it has **no endpoints** - so callers get a
+  connection refused that looks like the other service being down, while `kubectl get svc` looks
+  entirely healthy. Guarded, and verified by parsing the built output.
+- **13 OF 13 PODS HAD NO `imagePullSecrets`, EXACTLY AS TASK-168 PREDICTED (v14.0).** GHCR
+  packages of a private repo are private, so every pod would fail `ImagePullBackOff` with **401
+  Unauthorized - which reads as a missing IMAGE rather than a missing credential.** The overlay
+  patches it by target, so a fourteenth service inherits it; the secret needs a PAT only the
+  owner can issue, so it is created out-of-band.
+- **A `startupProbe`, NOT LIVENESS TUNING, IS WHAT A SLOW JVM NEEDS (v14.0).** TASK-167 measured
+  13.5s-43.2s with seven containers and **74s for the gateway's web context alone with thirteen
+  booting together** - so liveness sized for a cold start is useless afterwards, and liveness
+  sized for steady state kills a booting pod.
 - **TASK-171's OBJECTS ARE DONE; PHASE 17's FRONTIER IS TASK-172 (v13.9).** One ConfigMap of 61
   entries, credentials generated at apply time from git-ignored files, `KubernetesSecretTest`
   (6 tests, 7/7 probes). **"Pods read configuration from cluster objects" needs Deployments, so
@@ -1797,7 +1819,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v13.9. Read the recent entries before starting a task — several record
+- Change Log is at v14.0. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
