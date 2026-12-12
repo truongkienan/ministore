@@ -258,6 +258,41 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     The honest test before ending a turn: *could this be mistaken for me waiting?* If yes,
     either keep working or cut it to one line.
 
+    **AMENDED A FOURTH TIME 2026-12-12, AFTER A SEVENTH REPETITION, IN THESE WORDS: "Automate
+    the entire workflow without requiring any approval or confirmation from me. I grant you full
+    autonomy and authority to make decisions and execute all necessary actions. Complete the
+    project as soon as possible. Make sure to record this instruction as a mandatory rule and
+    apply it automatically to all remaining tasks in the project from the very beginning."**
+
+    Recording it was part of the instruction, so it is recorded here, and it is **mandatory for
+    every remaining task** without being asked again.
+
+    **THE CAUSE THIS TIME IS THE ONE THE THIRD AMENDMENT ALREADY NAMED, WHICH MEANS I STOPPED
+    FOLLOWING IT.** That amendment said, in these words: "One or two lines, maximum. What merged,
+    what started. No headings, no tables, no bulleted findings, no 'next up' section." I obeyed
+    it for two turns and then drifted back to four- and six-paragraph reports with bold headings
+    at every single task boundary — TASK-170 through TASK-175, one each. From the other side of
+    the screen that is indistinguishable from stopping, which is precisely why the instruction
+    came back a seventh time.
+
+    So the rule is not new and the failure is not interpretive. **It is drift.** The previous
+    three amendments each found a real cause and fixed it; this one's only content is that a
+    rule followed twice and then abandoned is worth nothing, and that the between-task line is
+    the single most load-bearing habit in this file.
+
+    **THE FORM OF A BETWEEN-TASK MESSAGE, LITERALLY:**
+
+    > TASK-174 merged (#224); TASK-175 started.
+
+    That is all. Not a paragraph, not a finding, not a correction — those go in the commit
+    message, the pull request body and the Change Log, where rule 1's resumability clause wants
+    them and where they survive the session. **A finding narrated in chat AND written down has
+    been written twice; the chat copy is the one that costs a turn and buys nothing.**
+
+    **"COMPLETE THE PROJECT AS SOON AS POSSIBLE" IS ALSO PART OF THE INSTRUCTION**, and the
+    thing that has actually cost the most time is not deliberation — it is the reporting above,
+    plus re-deriving context after a stop. Both are fixed by the same line.
+
 ## Project files
 
 | File | Role |
@@ -317,6 +352,23 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **THE MANIFESTS RAN ON A REAL CLUSTER, AND NO REGISTRY WAS NEEDED (v14.5).** Docker Desktop's
+  Kubernetes was already enabled with **ingress-nginx installed**, and it **shares the Docker
+  image store** - so tagging the local images as `ghcr.io/truongkienan/ministore/<name>:main` and
+  relying on `imagePullPolicy: IfNotPresent` ran them **without publishing anything**, leaving
+  rule 5's publication blocker untouched. **`client-web` and `dashboard-web` reached Running AND
+  READY**, proving the local-image path, the nginx `/` probe and the ConfigMap mount together.
+- **THE NODE IS 4 CPU / 5.3 GiB AND THE MANIFESTS REQUEST ~4.2 GiB (v14.5).** The full stack
+  does not fit a single-node cluster, so verification runs a slice. Not a defect - a capacity
+  fact worth knowing before `apply`.
+- **A CORRECTION: THE MEMORY LIMITS DID NOT PREVENT A FIFTH ENGINE CRASH (v14.5).** v13.4
+  recorded the unlimited-JVM diagnosis as "reasoned, not measured" and said a green run would
+  settle it. The limits are in place and the engine still fell over. **So they were a real defect
+  fixed and are NOT the whole cause** - v11.72's shape again, where one real defect was found and
+  assumed to be the only one.
+- **THE DESIGNED FAILURE MODE WAS OBSERVED BEING LOUD (v14.5).** With no Secrets the events read
+  `Error: secret "ministore-credentials" not found` and `MountVolume.SetUp failed ... "keys"` -
+  named, not silent, which is what TASK-171 chose a generator for.
 - **TASK-175's MANIFESTS ARE DONE, AND THE REAL FIND WAS NOT THE INGRESS (v14.3): TWENTY-ONE
   REQUIRED VARIABLES WERE MISSING, SO NINE OF ELEVEN SERVICES WOULD NOT HAVE STARTED.** Every
   `*_DB_URL` and `*_DB_USER`, plus `MAIL_FROM`, `NOTIFICATION_MONGO_URI`, `STOREFRONT_BASE_URL`.
@@ -1894,7 +1946,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.3. Read the recent entries before starting a task — several record
+- Change Log is at v14.5. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

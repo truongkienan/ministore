@@ -40,6 +40,7 @@ resources:
   - kafka.yaml
   - mailhog.yaml
   - ingress.yaml
+  - hpa.yaml
   - api-gateway.yaml
   - customer-auth-service.yaml
   - internal-identity-service.yaml

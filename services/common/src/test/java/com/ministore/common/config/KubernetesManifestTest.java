@@ -57,6 +57,13 @@ class KubernetesManifestTest {
 
     private static final List<String> FRONTENDS = List.of("client-web", "dashboard-web");
 
+    /** Services running an AbstractOutboxRelay, which cannot be scaled until TASK-216. */
+    private static final List<String> RELAY_SERVICES = List.of(
+        "catalog-service", "order-service", "inventory-service", "payment-service",
+        "customer-auth-service");
+
+    private static final String NL_MARKER = System.lineSeparator();
+
     /** The six workloads whose liveness must be a socket rather than their own command. */
     private static final Set<String> DATASTORES = Set.of(
         "mongo", "kafka", "redis-cache", "redis-state", "mailhog");
@@ -444,7 +451,7 @@ class KubernetesManifestTest {
 
         for (Path manifest : manifests()) {
             String text = read(manifest);
-            if (!text.contains("kind: StatefulSet")) {
+            if (!text.lines().anyMatch(l -> l.equals("kind: StatefulSet"))) {
                 continue;
             }
             String name = manifest.getFileName().toString().replace(".yaml", "");
@@ -564,15 +571,8 @@ class KubernetesManifestTest {
         List<String> wrong = new ArrayList<>();
 
         for (Path manifest : manifests()) {
-            // A kustomization names kinds in its PATCH TARGETS, so a contains("kind:
-            // Deployment") matches one. It is not a workload - the same exclusion the label
-            // test makes, and found here by this test failing on the overlay's pull-secret
-            // patch.
-            if (manifest.getFileName().toString().equals("kustomization.yaml")) {
-                continue;
-            }
             String text = read(manifest);
-            if (!text.contains("kind: Deployment") && !text.contains("kind: StatefulSet")) {
+            if (!declaresAWorkload(text)) {
                 continue;
             }
             String name = manifest.getFileName().toString().replace(".yaml", "");
@@ -599,11 +599,8 @@ class KubernetesManifestTest {
         List<String> wrong = new ArrayList<>();
 
         for (Path manifest : manifests()) {
-            if (manifest.getFileName().toString().equals("kustomization.yaml")) {
-                continue;
-            }
             String text = stripComments(read(manifest));
-            if (!text.contains("kind: Deployment") && !text.contains("kind: StatefulSet")) {
+            if (!declaresAWorkload(text)) {
                 continue;
             }
             String name = manifest.getFileName().toString().replace(".yaml", "");
@@ -672,6 +669,57 @@ class KubernetesManifestTest {
     }
 
     @Test
+    @DisplayName("only workloads that can be scaled have an autoscaler")
+    void onlyScalableWorkloadsHaveAnAutoscaler() throws IOException {
+        String hpa = read(K8S.resolve("base/hpa.yaml"));
+        List<String> wrong = new ArrayList<>();
+
+        // api-gateway is the only workload that qualifies: a router with no datastore, no
+        // scheduled work, no relay and no consumer group to rebalance.
+        // The scaleTargetRef, not merely the string. A probe renamed the TARGET to
+        // `nothing` and this passed, because `metadata.name` still said api-gateway - the
+        // same substring weakness a probe found in the namespace assertion. What matters is
+        // what the HPA SCALES, which is the name under scaleTargetRef.
+        if (!scaleTargets(hpa).contains("api-gateway")) {
+            wrong.add("the HPA should target api-gateway - it is the one component every "
+                + "request passes through and the only one whose replicas are interchangeable");
+        }
+
+        // Anything that runs an outbox relay must NOT be scaled until TASK-216 claims rows.
+        // The relay has no lock, so two replicas can deliver an older event after a newer one -
+        // which breaks the per-aggregate ordering v11.96 records, and idempotency does nothing
+        // about it because they are different events.
+        for (String relayService : RELAY_SERVICES) {
+            // Line-based, so no escape is needed: a scaleTargetRef names the workload on
+            // its own line. A `contains` on the bare name would also match this file's own
+            // comments, which explain at length why these five are excluded.
+            if (scaleTargets(hpa).contains(relayService)) {
+                wrong.add(relayService + " runs an outbox relay and must not be autoscaled "
+                    + "until TASK-216 adds SKIP LOCKED to the row claim");
+            }
+        }
+
+        // And the stateful workloads, which do not scale by replicas at all.
+        for (String stateful : List.of("postgres", "mongo", "kafka", "redis-state",
+                                       "redis-cache")) {
+            if (hpa.contains("kind: StatefulSet") && hpa.contains("name: " + stateful)) {
+                wrong.add(stateful + " cannot scale by replicas - a second pod is a replica "
+                    + "needing replication and a primary election, or a second writer against "
+                    + "the same volume");
+            }
+        }
+
+        assertThat(wrong).isEmpty();
+
+        assertThat(hpa)
+            .as("""
+                scaleUp prompt and scaleDown slow, written out because the asymmetry IS the                 decision: removing a gateway pod drops its in-flight requests, so a flapping                 gateway costs real responses.""")
+            .contains("scaleUp:")
+            .contains("scaleDown:")
+            .contains("stabilizationWindowSeconds: 300");
+    }
+
+    @Test
     @DisplayName("the scan found its input")
     void theScanFoundItsInput() throws IOException {
         assertThat(K8S).as("deploy/k8s must exist").exists();
@@ -710,6 +758,48 @@ class KubernetesManifestTest {
             }
         }
         return out.toString();
+    }
+
+    /**
+     * True when this file declares a workload, rather than merely naming one.
+     *
+     * <p>A Deployment or StatefulSet declares its kind as a TOP-LEVEL document key. A
+     * kustomization's patch target and an HPA's {@code scaleTargetRef} both name the kind
+     * NESTED under another key - so {@code contains("kind: Deployment")} matches them too,
+     * and each needed its own filename exclusion before this existed. Two instances of one
+     * mistake is the signal to fix the class: the kind at a line start is a declaration,
+     * anywhere else it is a reference.
+     */
+    /**
+     * The workload names an HPA actually scales - the {@code name} under each
+     * {@code scaleTargetRef}, not every {@code name:} in the file.
+     *
+     * <p>A break probe renamed the target and the test passed, because {@code metadata.name}
+     * still carried the old value. An HPA's own name and the thing it scales are different
+     * facts that happen to agree here, and only one of them matters.
+     */
+    private static List<String> scaleTargets(String hpa) {
+        List<String> targets = new ArrayList<>();
+        String[] lines = hpa.split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].strip().equals("scaleTargetRef:")) {
+                continue;
+            }
+            for (int j = i + 1; j < lines.length && lines[j].startsWith("    "); j++) {
+                String entry = lines[j].strip();
+                if (entry.startsWith("name:")) {
+                    targets.add(entry.substring("name:".length()).strip());
+                    break;
+                }
+            }
+        }
+        return targets;
+    }
+
+    private static boolean declaresAWorkload(String text) {
+
+        return text.lines().anyMatch(l -> l.equals("kind: Deployment")
+            || l.equals("kind: StatefulSet"));
     }
 
     private static String read(Path p) throws IOException {
