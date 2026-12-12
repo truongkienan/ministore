@@ -1,0 +1,107 @@
+# The Ingress - TASK-175.
+#
+# TWO HOSTNAMES, NOT ONE HOST WITH PATH PREFIXES, and that is forced rather
+# than preferred. Both Angular apps are built with `<base href="/">` and a
+# production `apiBaseUrl` that is EMPTY - same-origin - so serving the
+# dashboard under `/dashboard` would break every route it has unless the base
+# href changed, which is a REBUILD rather than a manifest change. v11.25
+# records the environment mechanism those builds use.
+#
+# Separate hosts let each app keep `base href="/"` and reach the API at `/api`
+# on its own origin, which is exactly what the built bundles already expect.
+#
+# `/api` AND `/media` ARE ROUTED AT THE INGRESS, not left to the frontends'
+# own nginx. The Ingress controller is already the edge proxy, so routing
+# there is one hop fewer - and path rules take precedence over the `/` rule
+# below, so the frontend's own proxy is simply not reached in-cluster.
+#
+# That leaves TASK-165's `location /api/` in the image as dead configuration
+# HERE and load-bearing in COMPOSE, where there is no Ingress. One image
+# serves both, so the duplication is real and deliberate rather than an
+# oversight - and docs/kubernetes.md says so.
+#
+# /media is public at the gateway by design (v11.21): an <img> cannot send an
+# Authorization header, so it must not sit behind one.
+#
+# THE TLS SECRET IS NOT IN THIS REPOSITORY. A certificate and key are
+# credentials, so `ministore-tls` is created out-of-band - the same
+# arrangement as the registry pull secret. secrets/README.md has the command.
+# Without it the Ingress still routes, over HTTP only, which is a visible
+# degradation rather than a silent one.
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ministore
+  labels:
+    app.kubernetes.io/name: ministore
+    app.kubernetes.io/component: ingress
+  annotations:
+    # Send HTTP to HTTPS. The storefront sets an HttpOnly refresh cookie
+    # (TASK-209) and a cookie sent once over HTTP is a cookie disclosed.
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # The gateway already strips inbound X-User-* headers
+    # (IdentityHeaderStrippingFilter), and nothing downstream reads one - but
+    # this is the edge, so it is the right place to not invent them either.
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - ministore.local
+        - dashboard.ministore.local
+      secretName: ministore-tls
+  rules:
+    # ---------------------------------------------------------------------
+    # The storefront
+    # ---------------------------------------------------------------------
+    - host: ministore.local
+      http:
+        paths:
+          # Longest-prefix rules first for readability; the controller orders
+          # by specificity regardless.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8090
+          - path: /media
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8090
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: client-web
+                port:
+                  number: 4200
+    # ---------------------------------------------------------------------
+    # The dashboard
+    # ---------------------------------------------------------------------
+    # A separate host, not a path, for the base-href reason above - and
+    # separately because the two account domains must stay apart: a customer
+    # token must never reach the dashboard, and sharing an origin would share
+    # cookies and storage between them.
+    - host: dashboard.ministore.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8090
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dashboard-web
+                port:
+                  number: 4201

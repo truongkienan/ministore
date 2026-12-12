@@ -638,6 +638,40 @@ class KubernetesManifestTest {
     }
 
     @Test
+    @DisplayName("the Ingress routes both apps and the API, over TLS")
+    void theIngressRoutesBothAppsAndTheApi() throws IOException {
+        String ingress = read(K8S.resolve("base/ingress.yaml"));
+
+        assertThat(ingress)
+            .as("""
+                TWO HOSTNAMES, not one host with path prefixes, and that is forced rather than                 preferred: both Angular apps are built with <base href="/"> and an EMPTY                 production apiBaseUrl, so serving the dashboard under /dashboard would break                 every route it has unless the base href changed - a REBUILD, not a manifest                 change. Separately, the two account domains must stay apart: sharing an origin                 would share cookies and storage between a customer token and a staff one.""")
+            .contains("host: ministore.local")
+            .contains("host: dashboard.ministore.local");
+
+        assertThat(ingress)
+            .as("both apps and the API must be reachable - TASK-175 names all three")
+            .contains("name: client-web")
+            .contains("name: dashboard-web")
+            .contains("name: api-gateway");
+
+        assertThat(ingress)
+            .as("""
+                TLS termination with a secret that is NOT in this repository - a certificate                 and key are credentials, so ministore-tls is created out-of-band like the                 registry pull secret. secrets/README.md carries the command.""")
+            .contains("tls:")
+            .contains("secretName: ministore-tls");
+
+        assertThat(ingress)
+            .as("""
+                HTTP must redirect to HTTPS. The storefront sets an HttpOnly refresh cookie                 (TASK-209), and a cookie sent once over HTTP is a cookie disclosed.""")
+            .contains("ssl-redirect");
+
+        assertThat(ingress)
+            .as("""
+                /media is routed too, and is public at the gateway by design (v11.21): an                 <img> cannot send an Authorization header, so it must not sit behind one.""")
+            .contains("path: /media");
+    }
+
+    @Test
     @DisplayName("the scan found its input")
     void theScanFoundItsInput() throws IOException {
         assertThat(K8S).as("deploy/k8s must exist").exists();

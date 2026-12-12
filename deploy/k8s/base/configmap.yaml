@@ -64,6 +64,60 @@ data:
   GATEWAY_HOST: api-gateway
   GATEWAY_PORT: "8090"
 
+  # ---------------------------------------------------------------------------
+  # Per-service database URLs and users - TASK-175 found these MISSING.
+  # ---------------------------------------------------------------------------
+  # Nine of eleven services would not have started: every *_DB_URL and
+  # *_DB_USER is an UNDEFAULTED ${VAR}, so an absent one binds to null and
+  # the datasource bean cannot be built - taking the whole context down with
+  # an error that names neither the yaml nor the property.
+  #
+  # FOUND BY A SYSTEMATIC CHECK, NOT BY READING: comparing every undefaulted
+  # ${VAR} across the eleven services against what the ConfigMap and Secret
+  # provide returned TWENTY-ONE missing, where reading the file had turned up
+  # one. That check is now KubernetesRequiredConfigTest, which is the
+  # Kubernetes twin of EnvExampleCoverageTest - same rule, different target:
+  # required means UNDEFAULTED.
+  #
+  # The host is `postgres`, the Service name, for the same reason every other
+  # host here is a Service name rather than localhost.
+  CUSTOMER_AUTH_DB_URL: jdbc:postgresql://postgres:5432/ministore_customer_auth
+  CUSTOMER_AUTH_DB_USER: customer_auth_user
+  INTERNAL_IDENTITY_DB_URL: jdbc:postgresql://postgres:5432/ministore_internal_identity
+  INTERNAL_IDENTITY_DB_USER: internal_identity_user
+  ADDRESS_DB_URL: jdbc:postgresql://postgres:5432/ministore_address
+  ADDRESS_DB_USER: address_user
+  CATALOG_DB_URL: jdbc:postgresql://postgres:5432/ministore_catalog
+  CATALOG_DB_USER: catalog_user
+  INVENTORY_DB_URL: jdbc:postgresql://postgres:5432/ministore_inventory
+  INVENTORY_DB_USER: inventory_user
+  CUSTOMER_DB_URL: jdbc:postgresql://postgres:5432/ministore_customer
+  CUSTOMER_DB_USER: customer_user
+  CART_DB_URL: jdbc:postgresql://postgres:5432/ministore_cart
+  CART_DB_USER: cart_user
+  ORDER_DB_URL: jdbc:postgresql://postgres:5432/ministore_order
+  ORDER_DB_USER: order_user
+  PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/ministore_payment
+  PAYMENT_DB_USER: payment_user
+
+  # notification-service's Mongo URI is NOT here: it embeds the password, so
+  # it belongs in the Secret. A ConfigMap cannot interpolate a Secret value,
+  # and splitting it into host/user/password would mean three new properties
+  # for a service that reads one.
+
+  MAIL_FROM: no-reply@ministore.local
+
+  # The browser-facing storefront origin, which is the INGRESS host - TASK-175.
+  # payment-service redirects a shopper here on the way back from PayPal, and
+  # StorefrontProperties.isOwn validates the return target by PARSING it and
+  # comparing scheme, host and port (v11.78, after a string prefix match
+  # accepted http://localhost:4200.evil.example.com). So this must be exactly
+  # the origin a browser sees, and https because the Ingress terminates TLS.
+  #
+  # It is an UNDEFAULTED ${STOREFRONT_BASE_URL} in payment-service, so an
+  # absent value is a context-load failure rather than a wrong redirect.
+  STOREFRONT_BASE_URL: https://ministore.local
+
   MAIL_HOST: mailhog
   MAIL_PORT: "1025"
 

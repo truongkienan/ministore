@@ -37,6 +37,11 @@ NOTIFICATION_SERVICE_CLIENT_SECRET=
 PAYPAL_CLIENT_SECRET=
 PAYPAL_CLIENT_ID=
 PAYPAL_WEBHOOK_ID=
+
+# notification-service's Mongo connection string, which EMBEDS the password and
+# so cannot live in the ConfigMap. The host is `mongo`, the Service name:
+# mongodb://notification_user:<MONGO_APP_PASSWORD>@mongo:27017/ministore_notification?authSource=ministore_notification
+NOTIFICATION_MONGO_URI=
 ```
 
 **`PAYPAL_CLIENT_ID` and `PAYPAL_WEBHOOK_ID` are here, and an earlier draft of this file said
