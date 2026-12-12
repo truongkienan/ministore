@@ -27,3 +27,16 @@ labels:
 resources:
   - namespace.yaml
   - configmap.yaml
+  - api-gateway.yaml
+  - customer-auth-service.yaml
+  - internal-identity-service.yaml
+  - address-service.yaml
+  - catalog-service.yaml
+  - inventory-service.yaml
+  - customer-service.yaml
+  - cart-service.yaml
+  - order-service.yaml
+  - payment-service.yaml
+  - notification-service.yaml
+  - client-web.yaml
+  - dashboard-web.yaml

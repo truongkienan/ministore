@@ -67,3 +67,30 @@ secretGenerator:
 # manifest is worse than an explicit name; TASK-172 should turn it back on.
 generatorOptions:
   disableNameSuffixHash: true
+
+# ---------------------------------------------------------------------------
+# The registry pull secret - TASK-172, closing a gap TASK-168 predicted.
+# ---------------------------------------------------------------------------
+# TASK-168's images live in GHCR, and a PRIVATE repository's packages are
+# private - so without this every one of the thirteen pods fails with
+# ImagePullBackOff and `401 Unauthorized`, which reads as a MISSING IMAGE
+# rather than a missing credential. Measured in the built manifests: 13 of 13
+# Deployments had no imagePullSecrets until this patch.
+#
+# The secret itself is NOT generated from a file here, unlike the others. It
+# needs a GitHub personal access token with read:packages, and that is a
+# credential only the repository owner can issue - so it is created
+# out-of-band and never passes through this repository:
+#
+#   kubectl create secret docker-registry ghcr-pull #     --namespace ministore #     --docker-server=ghcr.io #     --docker-username=<github-username> #     --docker-password=<a PAT with read:packages>
+#
+# A patch rather than thirteen edits: one `imagePullSecrets` applied to every
+# Deployment, so a fourteenth service inherits it instead of being forgotten.
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value:
+          - name: ghcr-pull

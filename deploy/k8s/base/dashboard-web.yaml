@@ -1,0 +1,88 @@
+# dashboard-web - TASK-172.
+#
+# The frontends differ from the eleven services in every detail that matters,
+# which is why they are not generated from the same template:
+#
+#   - uid 101, not 10001: nginx-unprivileged runs as its own user (TASK-165).
+#   - port 8080 inside, because an unprivileged process cannot bind below 1024.
+#   - the probe asks for `/`, not /actuator/health - nginx has no actuator at
+#     all, and asking for / exercises the SPA fallback TASK-165 exists to
+#     provide, so this probe fails if index.html is missing. That is the
+#     dist/<project>/browser mistake which would otherwise serve a directory
+#     with no index at its root.
+#   - 64Mi, not 512Mi: nginx serving static files needs very little, and the
+#     limit is what keeps the web tier from competing with eleven JVMs.
+#   - no startupProbe: nginx is ready in about a second, so the three minutes
+#     the services need would only delay a failure being noticed.
+#
+# GATEWAY_HOST and GATEWAY_PORT come from the ConfigMap, and nginx resolves its
+# upstream through a VARIABLE plus a resolver (TASK-165) - so this pod starts
+# whether or not api-gateway is up, and an absent gateway is a 502 on /api/
+# only. A literal proxy_pass hostname would make nginx REFUSE TO START, which
+# would couple the web tier's startup to the gateway's.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard-web
+  labels:
+    app.kubernetes.io/name: dashboard-web
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dashboard-web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+      containers:
+        - name: dashboard-web
+          image: ghcr.io/truongkienan/ministore/dashboard-web:main
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ministore-config
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard-web
+  labels:
+    app.kubernetes.io/name: dashboard-web
+    app.kubernetes.io/component: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: dashboard-web
+  ports:
+    - name: http
+      port: 4201
+      targetPort: http

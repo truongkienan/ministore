@@ -1,0 +1,85 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer-auth-service
+  labels:
+    app.kubernetes.io/name: customer-auth-service
+    app.kubernetes.io/component: service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: customer-auth-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: customer-auth-service
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: customer-auth-service
+          image: ghcr.io/truongkienan/ministore/customer-auth-service:main
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ministore-config
+            - secretRef:
+                name: ministore-credentials
+          ports:
+            - name: http
+              containerPort: 8091
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            # 5s x 36 = three minutes, which covers the 74s the gateway took
+            # with thirteen JVMs booting together and leaves room for a slower
+            # machine. Failures here do not count against livenessProbe.
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+      volumes:
+        - name: keys
+          secret:
+            secretName: ministore-keys
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: customer-auth-service
+  labels:
+    app.kubernetes.io/name: customer-auth-service
+    app.kubernetes.io/component: service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: customer-auth-service
+  ports:
+    - name: http
+      port: 8091
+      targetPort: http
