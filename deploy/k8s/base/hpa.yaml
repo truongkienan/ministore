@@ -1,0 +1,127 @@
+# Horizontal scaling - TASK-176.
+#
+# ONE HorizontalPodAutoscaler, ON api-gateway ONLY - and the task description
+# names three. The other two cannot be scaled as they stand, for a reason the
+# description could not have known, and this file is where that is recorded.
+#
+# ---------------------------------------------------------------------------
+# WHY catalog-service AND order-service ARE EXCLUDED
+# ---------------------------------------------------------------------------
+# Both run an outbox relay (AbstractOutboxRelay, @Scheduled), and the relay
+# claims rows with:
+#
+#     findByPublishedAtIsNullOrderByCreatedAtAsc(Limit)
+#
+# No lock. No SKIP LOCKED. No claim of any kind. So two replicas both read the
+# same unpublished rows and both publish them, and the consequence is worse
+# than duplication:
+#
+#   - DUPLICATES are survivable. All nine consumers are idempotent by four
+#     mechanisms (TASK-149), so the same event twice is absorbed.
+#   - REORDERING IS NOT. Two relays polling independently can put an OLDER
+#     event on the partition AFTER a newer one: relay 1 sends A then B while
+#     relay 2, slightly behind, sends A again - a consumer sees A, B, A. The
+#     second A is the same event, so idempotency catches it; but with two
+#     aggregates in flight the interleaving can genuinely deliver an older
+#     event after a newer one, and idempotency keyed on eventId does nothing
+#     about that because they are DIFFERENT events.
+#
+# v11.96 records the ordering guarantee this would break, in its own words:
+# "AbstractOutboxRelay always keys on aggregateId from its single send site,
+# so one aggregate's events share a partition BY CONSTRUCTION." Sharing a
+# partition keeps them ordered only while a SINGLE writer appends them. Two
+# relays make the key necessary and no longer sufficient.
+#
+# So these two are SINGLETON workloads today, and that is a property of the
+# relay rather than of the service. TASK-216 is raised to add SKIP LOCKED, and
+# scaling them is its business rather than this task's. Scaling them now would
+# trade a documented ordering guarantee for throughput nobody has asked for.
+#
+# inventory-service, payment-service and customer-auth-service run relays too,
+# and are excluded for the same reason.
+#
+# ---------------------------------------------------------------------------
+# WHY THE STATEFUL WORKLOADS ARE EXCLUDED
+# ---------------------------------------------------------------------------
+# Replicas are not how any of them scales:
+#
+#   - postgres and mongo: a second replica is a REPLICA, needing replication,
+#     a primary election and a failover story. An HPA would start a second
+#     writer against the same PersistentVolume, which is data loss rather
+#     than capacity.
+#   - kafka: brokers scale by partition reassignment, and this one is a
+#     single-node KRaft controller. A second pod with the same node id would
+#     not join a quorum, it would fail to start.
+#   - redis-state: carts, with no clustering configured. A second replica
+#     holds DIFFERENT carts, so a shopper's cart would appear and disappear
+#     depending on which pod answered.
+#   - redis-cache: scaling a cache by replicas DIVIDES the hit rate rather
+#     than multiplying throughput - each pod caches what it happened to be
+#     asked, so N pods mean N cold caches and N times the upstream load.
+#
+# ---------------------------------------------------------------------------
+# WHY THE FRONTENDS ARE EXCLUDED
+# ---------------------------------------------------------------------------
+# They could be scaled safely - nginx serving static files is stateless - but
+# there is nothing to gain: each pod requests 10m of CPU and serves files from
+# its own image. The Ingress controller is the component that would saturate
+# first, and that is not in this namespace.
+#
+# ---------------------------------------------------------------------------
+# WHY api-gateway IS THE ONE THAT QUALIFIES
+# ---------------------------------------------------------------------------
+# It is a router. No datastore, no scheduled work, no relay, no Kafka
+# consumer group to rebalance, and v12.5 established that it holds only the
+# internal public key and validates nothing else - so a second replica is
+# genuinely interchangeable with the first. It is also the only component
+# every request passes through, which makes it the first thing to saturate.
+#
+# METRICS: cpu at 70%. Requests are 100m, so a target of 70% scales at 70
+# millicores - low in absolute terms, which is correct for a router whose work
+# is per-request rather than per-byte. The behavior block is explicit because
+# the defaults are asymmetric in the wrong direction for a gateway: scaling UP
+# should be prompt and scaling DOWN slow, since a flapping gateway drops
+# in-flight requests on every pod it removes.
+#
+# THIS NEEDS metrics-server, which is not part of Kubernetes. Without it the
+# HPA reports "unknown" for the metric and never scales - it does not error,
+# which is the failure mode worth knowing. docs/kubernetes.md says so.
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-gateway
+  labels:
+    app.kubernetes.io/name: api-gateway
+    app.kubernetes.io/component: gateway
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api-gateway
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleUp:
+      # Prompt: a gateway under load is the thing every request waits on.
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    scaleDown:
+      # Slow, and deliberately five minutes: removing a gateway pod drops its
+      # in-flight requests, so flapping costs real responses. The default is
+      # also 300s; it is written out because the asymmetry is the decision.
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
