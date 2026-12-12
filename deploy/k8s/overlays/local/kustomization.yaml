@@ -13,3 +13,57 @@ kind: Kustomization
 
 resources:
   - ../../base
+
+# ---------------------------------------------------------------------------
+# The credentials - TASK-171.
+# ---------------------------------------------------------------------------
+# GENERATED at apply time from git-ignored files, not committed as a manifest.
+# A Secret manifest holds base64, and base64 is not encryption: committing one
+# publishes the credential to everyone with repository access and to every
+# clone and fork for ever. So the repository holds the SHAPE of the secret and
+# never its contents, which is the same arrangement infra/.env and infra/keys/
+# already have for Compose - one habit to learn rather than two.
+#
+# secrets/README.md lists exactly what to create. `.gitignore` covers
+# `deploy/k8s/overlays/*/secrets/*` with an exception for that README, and
+# KubernetesSecretTest asserts THE IGNORE rather than merely asserting no
+# values are present today - absence today proves nothing about tomorrow.
+#
+# Accepted cost: `kubectl apply -k` fails with a clear "no such file" until
+# somebody populates the directory, rather than deploying something
+# half-configured. That is the right way round - a missing credential should
+# stop a deploy, not produce a pod that starts and then refuses every request.
+#
+# Reversal trigger: a real cluster with a secrets manager (External Secrets,
+# Sealed Secrets, a cloud KMS) replaces the generator with a reference and
+# nothing is copied by hand at all. That is the proper answer beyond a local
+# cluster, and this is explicitly the LOCAL overlay.
+secretGenerator:
+  - name: ministore-credentials
+    envs:
+      - secrets/secrets.env
+    options:
+      labels:
+        app.kubernetes.io/name: ministore-credentials
+        app.kubernetes.io/component: credentials
+
+  # The two JWT key PAIRS, as files. The PATH is configuration and lives in the
+  # ConfigMap; the FILE is the secret and lives here. Conflating them is how a
+  # "secret" ends up holding the string /run/keys/x.pem.
+  - name: ministore-keys
+    files:
+      - secrets/keys/customer-auth-private.pem
+      - secrets/keys/customer-auth-public.pem
+      - secrets/keys/internal-identity-private.pem
+      - secrets/keys/internal-identity-public.pem
+    options:
+      labels:
+        app.kubernetes.io/name: ministore-keys
+        app.kubernetes.io/component: credentials
+
+# A name suffix would make every rollout reference a new Secret name, which is
+# how a config change triggers a restart. Disabled for now because TASK-172 has
+# not written the Deployments yet and a dangling hash in a hand-applied
+# manifest is worse than an explicit name; TASK-172 should turn it back on.
+generatorOptions:
+  disableNameSuffixHash: true

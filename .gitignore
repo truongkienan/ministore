@@ -45,3 +45,14 @@ Thumbs.db
 # Uploaded product images — content, not source
 media/
 services/*/media/
+
+# Kubernetes secret material - TASK-171. The manifests carry the SHAPE of the
+# secret; these files carry its contents and are created by hand from
+# infra/.env and infra/keys/. A Secret manifest would hold base64, and base64
+# is not encryption: committing one publishes the credential to every clone and
+# fork for ever. KubernetesSecretTest asserts THIS IGNORE rather than merely
+# asserting no values are present today, because absence today proves nothing
+# about tomorrow - an un-ignored secrets.env is committed by the next
+# `git add -A`.
+deploy/k8s/overlays/*/secrets/*
+!deploy/k8s/overlays/*/secrets/README.md
