@@ -1,0 +1,94 @@
+# redis-cache - TASK-173.
+#
+# A Deployment with an emptyDir, NOT a StatefulSet with a claim, and that is
+# the decision rather than an oversight.
+#
+# The Compose file's own flags say what this is: `--save ""`, `--appendonly
+# no`, `--maxmemory-policy allkeys-lru`. It is a cache. It is expected to lose
+# everything on restart, TASK-160's TTL work assumes exactly that, and every
+# reader of it tolerates a miss - `@Cacheable` repopulates from PostgreSQL.
+#
+# A volumeClaimTemplate here would imply a durability it does not have and has
+# never needed, and would leave a PersistentVolume behind holding data nobody
+# wants. redis-state is the opposite case and gets a claim.
+#
+# allkeys-lru is also what makes the memory limit safe: under pressure Redis
+# evicts rather than refusing writes, which is right for a cache and wrong for
+# a cart.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-cache
+  labels:
+    app.kubernetes.io/name: redis-cache
+    app.kubernetes.io/component: datastore
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: redis-cache
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-cache
+  labels:
+    app.kubernetes.io/name: redis-cache
+    app.kubernetes.io/component: datastore
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis-cache
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis-cache
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          # The password reaches redis through the ENVIRONMENT, not the command
+          # line: a --requirepass on argv is visible in `ps` to anything in the
+          # pod and in `kubectl describe`, where the Secret exists precisely to
+          # avoid putting it.
+          command:
+            - sh
+            - -c
+            - >
+              exec redis-server
+              --requirepass "$REDIS_CACHE_PASSWORD"
+              --maxmemory 256mb
+              --maxmemory-policy allkeys-lru
+              --save ""
+              --appendonly no
+          envFrom:
+            - secretRef:
+                name: ministore-credentials
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: [ "sh", "-c", "redis-cli -a \"$REDIS_CACHE_PASSWORD\" ping | grep -q PONG" ]
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            # Above --maxmemory 256mb, so Redis evicts by its own policy before
+            # the kernel OOM-kills the container. A limit AT maxmemory means the
+            # process dies instead of evicting, which is the opposite of what
+            # allkeys-lru is for.
+            limits:
+              memory: 384Mi
+      volumes: []

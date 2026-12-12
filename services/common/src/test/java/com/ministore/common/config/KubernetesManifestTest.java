@@ -57,6 +57,11 @@ class KubernetesManifestTest {
 
     private static final List<String> FRONTENDS = List.of("client-web", "dashboard-web");
 
+    private static final String NL_S = System.lineSeparator().contains("\r") ? "\n" : "\n";
+
+    /** Matches a Service's own name, for the host-to-Service check. */
+    private static final Pattern SERVICE_NAME = Pattern.compile("(?m)^kind: Service$\\s+^metadata:$\\s+^  name: ([a-z][a-z0-9-]*)$");
+
     /** start-all.sh's SERVICES array, the same source ServicePortTest reads. */
     private static final Pattern LAUNCHER =
         Pattern.compile("\"([a-z-]+):([0-9]+):(services/[a-z-]+)\"");
@@ -177,8 +182,26 @@ class KubernetesManifestTest {
             if (text.contains("ministore/") && text.contains(":local")) {
                 wrong.add(name + " pins :local, which is never pushed to a registry");
             }
-            if (text.contains("image:") && !text.contains(REGISTRY)) {
-                wrong.add(name + " names an image outside " + REGISTRY);
+            // OUR images must come from our registry; UPSTREAM images legitimately do not
+            // (postgres, mongo, redis, kafka, mailhog). What both owe is a PINNED TAG - and
+            // an image written with no tag at all IS :latest implicitly, which is the very
+            // thing this test exists to prevent and the easiest form to miss.
+            for (String line : text.split("\n")) {
+                String stripped = line.strip();
+                if (!stripped.startsWith("image:")) {
+                    continue;
+                }
+                String image = stripped.substring("image:".length()).strip();
+                String lastSegment = image.substring(image.lastIndexOf('/') + 1);
+                if (!lastSegment.contains(":")) {
+                    wrong.add(name + " pins no tag on " + image + ", which means :latest");
+                }
+                if (image.startsWith("ministore/") || image.contains("/ministore/")) {
+                    if (!image.startsWith(REGISTRY)) {
+                        wrong.add(name + " names one of our images outside " + REGISTRY
+                            + ": " + image);
+                    }
+                }
             }
         }
         assertThat(wrong)
@@ -364,6 +387,174 @@ class KubernetesManifestTest {
     }
 
     @Test
+    @DisplayName("every host the ConfigMap names has a Service")
+    void everyConfigMapHostHasAService() throws IOException {
+        String config = read(K8S.resolve("base/configmap.yaml"));
+        Set<String> services = new LinkedHashSet<>();
+        for (Path manifest : manifests()) {
+            Matcher m = SERVICE_NAME.matcher(read(manifest));
+            while (m.find()) {
+                services.add(m.group(1));
+            }
+        }
+
+        List<String> unresolvable = new ArrayList<>();
+        for (String line : config.split(NL_S)) {
+            String stripped = line.strip();
+            if (stripped.startsWith("#") || !stripped.contains(":")) {
+                continue;
+            }
+            String key = stripped.substring(0, stripped.indexOf(':')).strip();
+            String value = stripped.substring(stripped.indexOf(':') + 1).strip()
+                .replace("\"", "");
+            if (value.isEmpty()) {
+                continue;
+            }
+            String host = null;
+            if (key.endsWith("_HOST")) {
+                host = value;
+            } else if (key.equals("KAFKA_BOOTSTRAP_SERVERS")) {
+                host = value.contains(":") ? value.substring(0, value.indexOf(':')) : value;
+            }
+            if (host != null && !services.contains(host)) {
+                unresolvable.add(key + "=" + value);
+            }
+        }
+
+        assertThat(unresolvable)
+            .as("""
+                A host in the ConfigMap that names no Service resolves to nothing, and the \
+                service that reads it fails on first use with a connection refused that \
+                names the datastore rather than the configuration. THIS CHECK FOUND A REAL \
+                GAP: MAIL_HOST named mailhog and no manifest declared it, so \
+                notification-service's EmailDeliveryWorker would have failed every delivery \
+                - and its retry is "the row is still there" (v11.88), so FAILED rows would \
+                accumulate quietly while the in-app notifications carried on working.""")
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("every StatefulSet names a headless Service and claims a volume")
+    void everyStatefulSetIsWiredForState() throws IOException {
+        List<String> wrong = new ArrayList<>();
+
+        for (Path manifest : manifests()) {
+            String text = read(manifest);
+            if (!text.contains("kind: StatefulSet")) {
+                continue;
+            }
+            String name = manifest.getFileName().toString().replace(".yaml", "");
+            if (!text.contains("serviceName: " + name + "-headless")) {
+                wrong.add(name + "'s StatefulSet should name " + name + "-headless");
+            }
+            if (!text.contains("clusterIP: None")) {
+                wrong.add(name + " has no headless Service - a StatefulSet without one has no "
+                    + "stable per-pod DNS, which is the whole reason to use a StatefulSet");
+            }
+            if (!text.contains("volumeClaimTemplates:")) {
+                wrong.add(name + " is a StatefulSet with no volumeClaimTemplate, so its data "
+                    + "lives in the pod and TASK-173's expected result - surviving a restart - "
+                    + "cannot hold");
+            }
+        }
+        assertThat(wrong).isEmpty();
+    }
+
+    @Test
+    @DisplayName("redis-cache claims no volume and redis-state does")
+    void theTwoRedisInstancesDifferDeliberately() throws IOException {
+        String cache = stripComments(read(K8S.resolve("base/redis-cache.yaml")));
+        String state = stripComments(read(K8S.resolve("base/redis-state.yaml")));
+
+        assertThat(cache)
+            .as("""
+                redis-cache is a CACHE and its own flags say so: --save "", --appendonly no, \
+                --maxmemory-policy allkeys-lru. It is expected to lose everything on restart, \
+                TASK-160's TTL work assumes that, and every reader tolerates a miss. A \
+                volumeClaimTemplate would imply a durability it has never had and would leave \
+                a PersistentVolume behind holding data nobody wants. Note the word appears in \
+                that file's COMMENT explaining its absence, which is why this strips comments \
+                first - v12.3's lesson.""")
+            .doesNotContain("volumeClaimTemplates:")
+            .contains("kind: Deployment")
+            .contains("allkeys-lru");
+
+        assertThat(state)
+            .as("""
+                redis-state holds shoppers' CARTS (Q-006), runs --appendonly yes, and must \
+                REFUSE a write under memory pressure rather than silently discard one: a \
+                shopper seeing an error is recoverable, a shopper whose cart quietly emptied \
+                is not. That is what noeviction is for, and why this one claims a volume.""")
+            .contains("volumeClaimTemplates:")
+            .contains("kind: StatefulSet")
+            .contains("noeviction");
+    }
+
+    @Test
+    @DisplayName("kafka advertises the service name, not localhost")
+    void kafkaAdvertisesTheServiceName() throws IOException {
+        String kafka = stripComments(read(K8S.resolve("base/kafka.yaml")));
+
+        assertThat(kafka)
+            .as("""
+                A broker tells clients where to reach it. If that address is wrong a client \
+                CONNECTS to the bootstrap address, is handed metadata pointing somewhere \
+                unreachable, and then every produce and consume fails - the connection \
+                succeeds and all traffic dies, which is the worst shape available because \
+                bootstrap is the step an operator tests. TASK-166 measured exactly this in \
+                Compose.""")
+            .contains("INTERNAL://kafka:29092")
+            // Narrowed to the ADVERTISED value, not localhost anywhere: the readiness probe
+            // uses localhost:29092 and is right to - it runs INSIDE the pod, where localhost
+            // is the broker. The first version of this assertion forbade the string outright
+            // and failed on a correct manifest, which is the "nine uniform failures is a
+            // broken guard" shape from v12.3 in miniature.
+            .doesNotContain("INTERNAL://localhost")
+            .doesNotContain("INTERNAL://127.0.0.1");
+
+        assertThat(kafka)
+            .as("""
+                auto.create.topics.enable stays false, as in Compose: the services declare \
+                their own topics, and an undeclared dead-letter destination makes the \
+                recoverer's own publish fail and LOSES the record it was parking (v11.97).""")
+            .contains("KAFKA_AUTO_CREATE_TOPICS_ENABLE");
+    }
+
+    @Test
+    @DisplayName("the init ConfigMaps still match the scripts they were copied from")
+    void theInitConfigMapsMatchTheirSources() throws IOException {
+        String manifest = read(K8S.resolve("base/datastore-init.yaml"));
+        List<String> drifted = new ArrayList<>();
+
+        for (String[] pair : new String[][] {
+            {"infra/postgres/init/01-create-databases.sh", "01-create-databases.sh"},
+            {"infra/mongo/init/01-create-user-and-indexes.js", "01-create-user-and-indexes.js"},
+        }) {
+            String source = read(ROOT.resolve(pair[0]));
+            // Compared line by line with trailing whitespace stripped: the manifest indents
+            // every line to embed it, so bytes cannot match and normalised lines can.
+            for (String line : source.split(NL_S)) {
+                String wanted = line.stripTrailing();
+                if (wanted.isEmpty()) {
+                    continue;
+                }
+                if (!manifest.contains(wanted)) {
+                    drifted.add(pair[1] + " is missing: " + wanted.strip());
+                    break;
+                }
+            }
+        }
+        assertThat(drifted)
+            .as("""
+                Compose bind-mounts these scripts; a cluster has no host directory, so they \
+                travel as ConfigMaps - and the copy is the accepted cost. The failure mode of \
+                drift is silent: postgres comes up with no ministore_* databases and nine \
+                services fail to connect with "database does not exist", which reads as a \
+                broken service rather than a stale manifest.""")
+            .isEmpty();
+    }
+
+    @Test
     @DisplayName("the scan found its input")
     void theScanFoundItsInput() throws IOException {
         assertThat(K8S).as("deploy/k8s must exist").exists();
@@ -391,6 +582,17 @@ class KubernetesManifestTest {
             found.put(m.group(3).substring("services/".length()), Integer.parseInt(m.group(2)));
         }
         return found;
+    }
+
+    /** v12.3: the comments here quote the very values being searched for. */
+    private static String stripComments(String text) {
+        StringBuilder out = new StringBuilder();
+        for (String line : text.split("\n", -1)) {
+            if (!line.stripLeading().startsWith("#")) {
+                out.append(line).append('\n');
+            }
+        }
+        return out.toString();
     }
 
     private static String read(Path p) throws IOException {

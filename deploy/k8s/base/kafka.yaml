@@ -1,0 +1,150 @@
+# kafka - TASK-173.
+#
+# Single-node KRaft, the same mode the Compose file runs: broker and
+# controller in one process, no ZooKeeper.
+#
+# KAFKA_ADVERTISED_LISTENERS IS THE LINE THAT MATTERS, and it is the trap
+# TASK-166 measured in Compose. A broker tells clients where to reach it; if
+# that address is wrong, a client CONNECTS to the bootstrap address, is handed
+# metadata pointing somewhere unreachable, and then every produce and consume
+# fails - the connection succeeds and all traffic dies, which is the worst
+# shape available because bootstrap is the step an operator tests.
+#
+# So the advertised host is the in-cluster DNS name of the pod's own Service,
+# not localhost and not the pod IP: `kafka:29092`, which is exactly what the
+# ConfigMap hands every client as KAFKA_BOOTSTRAP_SERVERS. One listener, one
+# name, one value in one place.
+#
+# auto.create.topics.enable stays FALSE, as it is in Compose. v11.6 records
+# why that matters: the services declare their own topics, and an undeclared
+# dead-letter destination makes the recoverer's own publish fail and loses the
+# record it was parking (v11.97).
+#
+# Replication factors are 1 because there is one broker. On a multi-broker
+# cluster these are the first values to change, and leaving them at 1 there
+# would mean a single node's loss takes the consumer offsets with it.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-headless
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/component: datastore
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: kafka
+  ports:
+    - name: internal
+      port: 29092
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/component: datastore
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: kafka
+  ports:
+    - name: internal
+      port: 29092
+      targetPort: 29092
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/component: datastore
+spec:
+  serviceName: kafka-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: apache/kafka:4.0.0
+          ports:
+            - name: internal
+              containerPort: 29092
+            - name: controller
+              containerPort: 9093
+          env:
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: KAFKA_PROCESS_ROLES
+              value: broker,controller
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: 1@kafka-0.kafka-headless:9093
+            - name: KAFKA_LISTENERS
+              value: INTERNAL://:29092,CONTROLLER://:9093
+            # The in-cluster Service name, which is what the ConfigMap hands
+            # every client. Not localhost, and not the pod IP.
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: INTERNAL://kafka:29092
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: INTERNAL
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: CONTROLLER
+            - name: KAFKA_LOG_DIRS
+              value: /var/lib/kafka/data
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+              value: "0"
+            - name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
+              value: "false"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kafka/data
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 >/dev/null 2>&1
+            # 30s, not 10s. TASK-167 measured this exact command answering
+            # CORRECTLY in exactly ten seconds, because it is a JVM launch -
+            # so a 10s timeout fails on the boundary while the broker is
+            # serving every topic. The Compose health check carries the same
+            # value for the same measured reason.
+            periodSeconds: 15
+            timeoutSeconds: 30
+            failureThreshold: 15
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ ReadWriteOnce ]
+        resources:
+          requests:
+            storage: 2Gi

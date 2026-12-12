@@ -317,6 +317,37 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **Q-008 IS RESOLVED AND TASK-173's MANIFESTS ARE DONE (v14.1): IN-CLUSTER StatefulSets.** Its
+  status said "Blocked" when it was a DECISION - **v11.59's trap exactly**, which warns about
+  status lines written under the old agreement. Q-008 carried its own recommendation and the
+  task's description says "decide ... and justify the choice". The cost is stated: no backups, no
+  point-in-time recovery, no failover, and one replica each means a node drain is an outage.
+  **Reversal trigger: each datastore becomes managed and the only change is the host in the
+  ConfigMap** - which is why every application reads its datastore host from there.
+- **redis-cache IS A Deployment WITH NO CLAIM, AND redis-state IS A StatefulSet WITH ONE
+  (v14.1).** The flags decide it: redis-cache runs `--save ""`, `--appendonly no`,
+  `allkeys-lru` - a cache expected to lose everything, which TASK-160's TTL work assumes - so a
+  claim would imply a durability it has never had. redis-state runs `--appendonly yes` and
+  **`noeviction`, which is load-bearing**: it must REFUSE a write under memory pressure rather
+  than silently discard a cart, because a shopper seeing an error is recoverable and one whose
+  cart quietly emptied is not.
+- **A REDIS PASSWORD ON argv IS VISIBLE IN `ps` AND `kubectl describe` (v14.1).** Both instances
+  take it from the ENVIRONMENT instead - which is the whole point of the Secret.
+- **`PGDATA` MUST POINT AT A SUBDIRECTORY OF THE MOUNT, NOT THE MOUNT (v14.1).** A
+  PersistentVolume often arrives carrying a `lost+found`, and postgres refuses to initialise a
+  non-empty directory - **the commonest reason a postgres StatefulSet will not start.**
+- **A GAP FOUND BY A CHECK RATHER THAN BY MEMORY: `MAIL_HOST` NAMED A SERVICE THAT DID NOT EXIST
+  (v14.1).** Comparing every `*_HOST` in the ConfigMap against the Services the base builds
+  turned up exactly one. Without it notification-service fails every delivery, and **its retry is
+  "the row is still there" (v11.88), so FAILED rows accumulate quietly** while the in-app
+  notifications carry on working. **The check is now a test, so the class is closed rather than
+  the instance.**
+- **TWO OF MY OWN GUARD ASSERTIONS WERE WRONG AND THE TESTS CAUGHT THEM (v14.1).** One demanded
+  every image come from our registry and failed on `postgres:17-alpine`; it now separates ours
+  from upstream and also catches an image with **no tag at all, which IS `:latest` implicitly.**
+  The other forbade `localhost:29092` anywhere and failed on a readiness probe that is **right**
+  to use localhost, because it runs inside the pod - v12.3's "uniform failures mean a broken
+  guard" in miniature.
 - **TASK-172's MANIFESTS ARE DONE; A CLUSTER IS WHAT REMAINS (v14.0).** Thirteen Deployments and
   thirteen ClusterIP Services; 28 base resources, 30 in the overlay, verified with
   `kubectl kustomize` client-side. **"All pods reach Running" needs a cluster and there is none.**
@@ -1814,12 +1845,12 @@ phases arrive (TASK-016).
   them would have broken startup (v11.6 — `auto.create.topics.enable=false` and
   order-service starts ninth), and order-service's per-class broker pin is now asserted on
   the resolved value (v11.7).
-- **Open questions:** Q-007 (PayPal sandbox, blocks TASK-104) and Q-008 (datastores
-  in-cluster, blocks TASK-173). Resolved: Q-009 (no jQuery or Bootstrap JS in the
+- **Open questions: NONE.** Q-008 resolved 2026-12-12 (v14.1, in-cluster StatefulSets);
+  Q-007 resolved by TASK-104. Resolved: Q-009 (no jQuery or Bootstrap JS in the
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.0. Read the recent entries before starting a task — several record
+- Change Log is at v14.1. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

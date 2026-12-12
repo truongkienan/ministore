@@ -27,6 +27,18 @@ labels:
 resources:
   - namespace.yaml
   - configmap.yaml
+  # The stateful infrastructure - TASK-173, which resolves Q-008 in favour of
+  # in-cluster StatefulSets for a learning deployment. Declared BEFORE the
+  # services, which has no effect on apply order - Kubernetes is declarative
+  # and TASK-167's depends_on has no equivalent here - but reads in the order
+  # somebody would want to understand it.
+  - datastore-init.yaml
+  - postgres.yaml
+  - mongo.yaml
+  - redis-cache.yaml
+  - redis-state.yaml
+  - kafka.yaml
+  - mailhog.yaml
   - api-gateway.yaml
   - customer-auth-service.yaml
   - internal-identity-service.yaml
