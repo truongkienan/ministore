@@ -24,10 +24,19 @@ invariant guards are what grew, and they are the cheap half — `RestContractTes
 
 Plus **36** client spec files and **27** dashboard spec files under vitest.
 
-Totals: **1,053 backend tests, 529 client, 352 dashboard — 1,934.** The backend figure is
-summed from the thirteen per-module totals in CI's own log (run 48340341469, TASK-162's merge),
-not from a local run; three payment-service tests are skipped. **All three numbers are now
-produced by CI** — see below.
+Totals: **1,177 backend tests, 529 client, 352 dashboard — 2,058.** The backend figure is
+summed from the thirteen per-module totals of a full `./mvnw -fae test`, measured on 2026-12-13
+under TASK-216; three payment-service tests are skipped. The two frontend figures were measured
+at TASK-163 and are carried forward rather than re-measured, because nothing has touched either
+Angular app since.
+
+**THIS LINE HAD DRIFTED BY 124 TESTS AND 20 FILES, which is worth more than the numbers.** It
+read 1,053 and "131 backend test files"; the real counts are 1,177 and **151**. Both were
+published at TASK-162/163 and never revised, so eighteen test files and six tasks' worth of tests
+arrived without the figure moving — the same drift Phase 20 found in four documents, in the one
+document that is about checking things. **A count in prose is unguarded by construction**: there
+is no assertion behind either number, and re-measuring is the only way to know. Re-measure before
+quoting them.
 
 The classic advice is many unit tests, fewer integration tests, fewest end-to-end. This
 suite inverts it because **almost every defect this project has actually shipped lived in
@@ -443,8 +452,9 @@ observed on TASK-162, where two runs for the same pull request ran to completion
 
 ## Naming and placement
 
-- **`*Test.java`, always.** All 131 backend test files use it — no `*Tests`, no `*IT`. One
-  suffix means one Surefire pattern and no file that silently never runs.
+- **`*Test.java`, always.** All **151** backend test files use it — no `*Tests`, no `*IT`,
+  measured on 2026-12-13 and zero exceptions. One suffix means one Surefire pattern and no file
+  that silently never runs.
 - Mirror the production package. `com.ministore.order.web.OrderControllerTest` sits beside
   `OrderController`.
 - `*.spec.ts` on the frontend, beside the file under test.

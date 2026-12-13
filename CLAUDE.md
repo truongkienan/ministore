@@ -379,8 +379,11 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **TASK-216 IS DONE: THE OUTBOX CLAIM IS AGGREGATE-SCOPED, AND TEN OF ELEVEN SERVICES CAN NOW
-  TAKE A SECOND REPLICA (v14.20).** The claim locks **exactly one row per aggregate** - its
+- **TASK-216 IS DONE: THE OUTBOX CLAIM IS AGGREGATE-SCOPED, AND THE FIVE RELAY SERVICES CAN NOW
+  TAKE A SECOND REPLICA (v14.20).** **Five, not the "ten of eleven" v14.18 and TASK-216's own
+  description both said** - a correction worth making, because only catalog, customer-auth,
+  inventory, order and payment ever ran a relay, and the other five application services were
+  never blocked by it. The claim locks **exactly one row per aggregate** - its
   oldest unpublished one, isolated by a `NOT EXISTS` - and treats it as that aggregate's claim
   token, so a replica that cannot lock it **cannot see the aggregate at all**. `FOR UPDATE` is
   rejected alongside `GROUP BY` and `DISTINCT`, which is why an aggregate lock has to be built
