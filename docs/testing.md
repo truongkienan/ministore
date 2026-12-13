@@ -269,7 +269,8 @@ every `/run/keys/` mount read-only.
 ### An anchored-regex guard is line-ending dependent
 
 Worth recording because it cost a debugging round and would have been worse in CI. This guard
-needs to know where a service block *begins*, so its patterns anchor on `:$` — and a `` before
+needs to know where a service block *begins*, so its patterns anchor on `:$` — and a `
+` before
 the line end defeats that silently: the scan finds fewer services, and every assertion built on
 the result then asks a different question. It reported 2 services where the file has 13.
 
@@ -578,6 +579,18 @@ the only way to see it for real — the payment stays AUTHORIZED and waits for t
 `final_capture: true`, approved by `sb-osqhl52287113@personal.example.com`. The eCheck variant
 has **not** been run against the live sandbox; its behaviour in this codebase comes from
 PayPal's documented shape, which `PayPalCaptureShapeTest` pins and the code says plainly.
+
+## The end-to-end scenarios live next door — TASK-182
+
+[e2e-scenarios.md](e2e-scenarios.md) is the specification for Phase 19: what each run does and
+what must be true afterwards **in every service the flow touched**. It is a separate file
+because it answers a different question. Everything in *this* document is a test inside the
+service it covers; that one exists for the only thing no per-service test can see — **whether
+the services agree with each other after a real flow.** Every defect Phase 16 and 17 turned up
+was of that kind.
+
+It was written **before** the runs, deliberately, so that a run cannot quietly redefine success
+once its result is known.
 
 ## What tests do not cover, and is known not to
 
