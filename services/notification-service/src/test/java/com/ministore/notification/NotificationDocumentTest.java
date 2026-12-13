@@ -357,7 +357,7 @@ class NotificationDocumentTest {
         notifications.save(notification(ALICE, NotificationType.ORDER_DELIVERED,
             NotificationChannel.IN_APP, now.minus(5, ChronoUnit.HOURS), UUID.randomUUID()));
 
-        List<Notification> queue = notifications.findByStatusInAndCreatedAtBeforeOrderByCreatedAtAsc(
+        List<Notification> queue = notifications.findByStatusInAndCreatedAtLessThanEqualOrderByCreatedAtAsc(
             List.of(NotificationStatus.PENDING, NotificationStatus.FAILED),
             now, PageRequest.of(0, 10));
 
@@ -365,6 +365,37 @@ class NotificationDocumentTest {
         /* The one waiting longest comes first, or it starves. */
         assertThat(queue.get(0).getType()).isEqualTo(NotificationType.ORDER_SHIPPED);
         assertThat(queue.get(1).getType()).isEqualTo(NotificationType.ORDER_CREATED);
+    }
+
+    /**
+     * THE BOUNDARY, DETERMINISTICALLY - TASK-177.
+     *
+     * <p>The sibling test above uses hour-old rows, so it passes whether the comparison is
+     * strict or inclusive. This one pins the one instant where they differ.
+     *
+     * <p>CI found the strict version by accident: `EmailDeliveryTest` queues a notification and
+     * runs a pass in the same breath, and on a runner fast enough to do both inside ONE
+     * MILLISECOND - which is all the precision MongoDB stores - `createdAt` compared EQUAL to the
+     * query instant, a strict `Before` excluded it, and the worker reported nothing to send. A
+     * test that fails only on a fast machine reads exactly like a flake, so the boundary is
+     * asserted here where no clock is involved.
+     */
+    @Test
+    @DisplayName("a notification created in the query's own millisecond is still owed")
+    void theQueueIncludesItsOwnBoundary() {
+        Instant exactly = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        notifications.save(notification(ALICE, NotificationType.ORDER_CREATED,
+            NotificationChannel.EMAIL, exactly, UUID.randomUUID()));
+
+        List<Notification> queue = notifications.findByStatusInAndCreatedAtLessThanEqualOrderByCreatedAtAsc(
+            List.of(NotificationStatus.PENDING, NotificationStatus.FAILED),
+            exactly, PageRequest.of(0, 10));
+
+        assertThat(queue)
+            .as("createdAt == the query instant must still be owed; MongoDB stores "
+                + "milliseconds, so a strict comparison drops a notification written in the "
+                + "same millisecond as the pass (TASK-177)")
+            .hasSize(1);
     }
 
     // =====================================================================

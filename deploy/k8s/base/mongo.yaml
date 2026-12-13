@@ -67,6 +67,19 @@ spec:
                   name: ministore-credentials
                   key: MONGO_ROOT_USER
                   optional: true
+            # Same one-line-short defect as postgres, same cause - TASK-177.
+            # `envFrom` cannot rename a key, so the container saw
+            # MONGO_ROOT_PASSWORD and mongo refused to create a user with
+            # "missing 'MONGO_INITDB_ROOT_USERNAME' or
+            # 'MONGO_INITDB_ROOT_PASSWORD'" - naming the variable it wanted
+            # rather than the key we supplied, which is why reading the manifest
+            # against the Secret's key list does not find it.
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ministore-credentials
+                  key: MONGO_ROOT_PASSWORD
+                  optional: true
           envFrom:
             - configMapRef:
                 name: ministore-config

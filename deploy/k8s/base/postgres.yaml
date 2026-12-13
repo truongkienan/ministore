@@ -110,6 +110,22 @@ spec:
                   name: ministore-credentials
                   key: POSTGRES_SUPERUSER
                   optional: true
+            # The PASSWORD needs its own entry for the same reason the USER does,
+            # and the first version of this file stopped one line short - TASK-177.
+            #
+            # `envFrom` below injects every Secret key UNDER ITS OWN NAME: it
+            # cannot rename. So the container received POSTGRES_SUPERUSER_PASSWORD,
+            # which this image does not read, and postgres refused to initialise
+            # with "Database is uninitialized and superuser password is not
+            # specified" - MEASURED on a real cluster, and invisible to every
+            # client-side `kubectl kustomize` check, because the manifest is
+            # perfectly valid and the key genuinely exists in the Secret.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ministore-credentials
+                  key: POSTGRES_SUPERUSER_PASSWORD
+                  optional: true
             - name: POSTGRES_DB
               value: postgres
             # PGDATA in a SUBDIRECTORY of the mount, not the mount itself: a

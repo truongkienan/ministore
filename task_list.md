@@ -1435,19 +1435,155 @@ and puts everything in CI.
   - Description: distinguish the three possible roles and choose deliberately: serving the built Angular static files, acting as the edge reverse proxy in front of the API gateway, and acting as the Kubernetes ingress controller. Document how NGINX and Spring Cloud Gateway divide responsibility, so the two do not duplicate each other (NGINX handles transport concerns such as TLS, compression, static assets, and rate limiting; the gateway handles application concerns such as routing, token validation, and per-route policy).
   - Dependencies: TASK-032, TASK-169
   - Expected result: the role split documented in `docs/architecture.md`.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-13) - see Change Log v14.6.** The role split is in
+    `docs/architecture.md`, and `NginxRoleSplitTest` (6 tests, no Docker) guards its
+    non-duplication clauses. **Its dependency on TASK-169 is ORDERING rather than need** -
+    v11.38's distinction, already applied to TASK-170 - because deciding where a concern lives
+    requires no verified container run, and Docker's engine is down again.
+    - **ALL THREE ROLES ARE ANSWERED SEPARATELY, and the answers differ.** Static files: yes,
+      one nginx image per app (TASK-165). Ingress controller: yes, ingress-nginx (TASK-175).
+      Edge reverse proxy: **yes, but never as a hop of its own** - and that is FORCED by a
+      decision already taken, not preferred. Both production bundles carry an EMPTY `apiBaseUrl`
+      (v11.25), so the app calls `/api` against its own origin, so **whatever serves the app must
+      also answer `/api`**. The thing already serving the app is nginx. A separate edge nginx
+      would make the chain browser -> edge -> web -> gateway -> service, with the edge
+      contributing a `proxy_pass` the web tier already has.
+    - **THE RULE, NOT JUST THE TABLE: does the concern need to know what the request MEANS?** If
+      the bytes, headers and socket suffice it is nginx's; if answering it needs to know which
+      service owns the path, which issuer signed the token, or what the business rule is, it is
+      the gateway's. A table of today's concerns settles today's cases; the question settles the
+      next one.
+    - **WHAT NEEDED A TEST WAS THE NON-DUPLICATION, NOT THE SPLIT.** A concern implemented on
+      both sides does not fail - **it works twice, and then gets fixed in whichever copy the next
+      person finds.** Three near-duplicates are resolved explicitly: **CORS is the gateway's
+      alone** (in production both apps are same-origin so **no preflight is ever issued**, and
+      two implementations would mean development exercises one and production the other);
+      **identity headers are the gateway's alone** (the edge is configured not to INVENT one,
+      which is a different thing from stripping it); and **body size is NOT a duplicate** though
+      both sides limit it - the Ingress refuses the bytes before a thread is taken, Spring's
+      limit is what makes it a typed 400.
+    - **`/media` STAYS WITH catalog-service, WHICH REVERSES WHAT v5.4 INTENDED FOR THIS TASK.**
+      That entry says "TASK-178 moves it to NGINX". It does not move: nginx can serve it from
+      disk only with the media volume mounted into the **web tier**, which in Kubernetes needs
+      **ReadWriteMany** that this storage class does not offer - **v5.4's own reversal trigger
+      for object storage was "catalog-service running more than one replica", the same
+      constraint from the other side** - and it would give the write path and the read path
+      different owners across a shared mutable volume, the coupling a service boundary exists to
+      prevent. Nothing stored changes either way, since `product_images.url` is relative by
+      v5.4's design.
+    - **WRITING IT DOWN FOUND A DEFECT, WHICH IS THE USUAL YIELD HERE: EVERY PRODUCT IMAGE
+      REVALIDATES ON EVERY PAGE VIEW.** A media filename is a generated UUID
+      (`ImageStorageService`), so a `/media/...` URL is **immutable by construction** - replacing
+      an image produces a new UUID, never a new body at the old one. But `/media/` is proxied
+      with **no cache headers at all**, and the `^~` on that prefix deliberately stops the
+      immutable-asset regex from matching it - it has to, because that regex ends in
+      `try_files $uri =404` and would 404 every image (measured, v12.9). **TASK-179 adds the
+      header**; it is configuration, which is that task.
+    - **A PROBE CAME BACK UNCAUGHT AND FOUND A REAL DEFECT IN MY OWN GUARD - v11.33's
+      REDUNDANT-GUARD SHAPE, FOUND THE SAME WAY.** `codeOf` stripped whole-line comments in one
+      branch and truncated trailing ones in another; disabling the first changed **nothing**,
+      because the second was already truncating an INDENTED whole-line comment to its leading
+      spaces. The two overlapped everywhere except a comment at column 0, and the input has no
+      `X-User-*` there. Replaced with **one** mechanism implementing yaml's actual rule - a `#`
+      opens a comment at line start or after whitespace - after which disabling it fails 2 tests.
+      **6 of 6 caught; 181 tests green in `common`.**
+    - **COMMENT-STRIPPING IS LOAD-BEARING HERE AND THE INPUT PROVES IT (v12.3's trap).** The
+      Ingress explains the `X-User-*` position in prose directly above satisfying it, so a naive
+      absence check fails on the project's own documentation. One test asserts the raw file
+      CONTAINS `X-User-*` and the stripped file does not, so the stripping cannot quietly become
+      a no-op.
 
 - **TASK-179 — NGINX configuration for the frontends**
   - Description: write the configuration serving each Angular application with SPA history fallback, correct cache headers for hashed assets, and proxying of API paths.
   - Dependencies: TASK-178
   - Expected result: both applications load, deep links work, and API calls proxy correctly.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-13) - see Change Log v14.8.** **AN AUDIT FOUND ALL
+    THREE CLAUSES ALREADY BUILT BY TASK-165, AND ONE REAL GAP BESIDE THEM** - the v5.6 shape,
+    where a later task's work turns out to be mostly assertion.
+    - **SPA history fallback, hashed-asset cache headers and API proxying were all built and
+      MEASURED over HTTP by TASK-165** (v12.9), against running containers rather than inferred:
+      every deep link resolves, `index.html` is `no-store` while fingerprinted assets are
+      `immutable`, and `/api/` proxies through a variable upstream so the container starts
+      without the gateway. **An audit is not a substitute for an assertion**, so
+      `NginxRoleSplitTest` now pins all four properties per app rather than leaving them to
+      `FrontendImageConsistencyTest`'s line list.
+    - **THE GAP: EVERY PRODUCT IMAGE REVALIDATED ON EVERY PAGE VIEW.** `/media/**` was served with
+      **no `Cache-Control` at all**, so each image cost a 304 round trip for ever. A media
+      filename is `UUID.randomUUID() + extension` (`ImageStorageService`), so a `/media/...` URL
+      is **immutable BY CONSTRUCTION** - replacing an image produces a new UUID, never a new body
+      at the old one, which is exactly the precondition `immutable` states and lets a browser skip
+      even the conditional request. One year, public, immutable.
+    - **THE HEADER GOES AT THE SERVICE, NOT THE PROXY, BY TASK-178's OWN RULE.** Deciding that a
+      `/media` URL is immutable requires knowing filenames are generated UUIDs, which is
+      application knowledge - nginx would have to be told, and this class already knows. It is
+      also **one place instead of three** (both frontend templates and the Ingress) and correct
+      whichever of them is in front, **including none**. The guard asserts the frontends do NOT
+      add their own, because two `Cache-Control` headers on one response is precisely the
+      duplication TASK-178 forbids.
+    - **A COMMENT THAT HAD BECOME FALSE WAS CORRECTED RATHER THAN LEFT.** `WebMvcConfig`'s javadoc
+      opened "Temporary by design: TASK-178 assigns static assets to NGINX" - and TASK-178
+      decided the opposite. A stale comment naming a task that has since gone the other way is
+      worse than none, because it reads as a plan.
+    - **3 of 3 probes caught; `NginxRoleSplitTest` is 8 tests; 185 tests green in `common`.**
 
 - **TASK-180 — Edge concerns**
   - Description: configure TLS termination, gzip or brotli compression, security headers, request size limits, and rate limiting on authentication endpoints.
   - Dependencies: TASK-179
   - Expected result: security headers are present and repeated login attempts are throttled.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-13) - see Change Log v14.9.** TLS and compression were
+    already in place and are now asserted; security headers, the request size limit and
+    authentication rate limiting are new. `NginxRoleSplitTest` is **12 tests**, 5 of 5 probes
+    caught.
+    - **THE REQUEST SIZE LIMIT WAS A REAL DEFECT, AND IT IS TASK-166's SHAPE AGAIN - RIGHT IN ONE
+      ENVIRONMENT AND WRONG IN THE OTHER.** `client_max_body_size` was absent from both frontend
+      templates, so **nginx defaulted to 1m** while catalog-service accepts a 5MB file inside a
+      10MB request and the Ingress allows `10m`. **A product image between 1MB and 5MB was
+      accepted by the service, allowed by the cluster, and refused by the Compose proxy with
+      nginx's own 413** - which carries no error envelope and names no field, so it reads as a
+      broken backend. The limit the application configures was unreachable through the front
+      door. The figure is now written in three places by hand and **a test compares all three.**
+    - **THE SECURITY HEADERS HIT nginx's add_header INHERITANCE TRAP, WHICH IS THE WHOLE REASON
+      THEY ARE REPEATED.** nginx inherits `add_header` from an outer level **only if the current
+      level defines none of its own** - so setting them at server level silently DROPS them in
+      every block that sets its own `Cache-Control`, **including `index.html`, the one response
+      where a missing `X-Frame-Options` actually matters.** They are repeated in all three
+      blocks and the guard asserts the pairing, so the duplication cannot drift.
+    - **THE TIDIER FIX WAS DECLINED, WITH THE REASON WRITTEN DOWN.** A `map` driving one
+      server-level `Cache-Control` would need no `add_header` in any location. It restructures
+      configuration whose behaviour was **measured** - v12.9's regex-over-prefix finding came from
+      running it - and **the engine cannot currently run nginx to re-measure.** Reversal trigger:
+      a fourth block needing `add_header`.
+    - **RATE LIMITING IS CONFIGURED TWICE BECAUSE IT IS REACHED IN TWO DIFFERENT PLACES, AND
+      TASK-178's SPLIT IS WHY.** The Ingress routes `/api` itself, so the frontends' `limit_req`
+      is **load-bearing in Compose and never reached in the cluster** - without a cluster-side
+      limit, Kubernetes would have had **no throttle at all.** A second Ingress object carries it,
+      because ingress-nginx's rate-limit annotations apply to a whole Ingress rather than one path
+      rule; merging is by longest path, so `/api/v1/auth` beats the `/api` rule and the limit
+      applies to exactly those paths. **The CONCERN is duplicated on purpose; the configuration
+      is not shared, because there is nothing to share between an nginx directive and a
+      controller annotation.**
+    - **IT IS THE EDGE'S JOB AND NOT THE GATEWAY'S, AND IT IS NOT THE SAME CONTROL AS THE ACCOUNT
+      LOCKOUT.** Refusing before the request costs a thread is the point; a limiter inside the
+      thing being protected still pays for the attack. TASK-040's lockout protects **one
+      account**; this protects **the service**, and 10/min leaves a person mistyping a password
+      unimpeded while making an enumeration run useless. `limit_req_status 429`, not nginx's
+      default 503: a rate limit is the client's to back off from, where 503 says the server is
+      broken and invites a harder retry.
+    - **BOTH ACCOUNT DOMAINS ARE COVERED** - `/api/v1/auth/customers/**` and
+      `/api/v1/auth/internal/**` - and staff credentials are the more valuable of the two.
+    - **A CLAIM OF MINE WAS WRONG AND WAS REMOVED RATHER THAN LEFT TO LOOK LIKE PROTECTION.** I
+      first added `limit-whitelist: ""` with a comment saying it made the limit count the real
+      client. **It does not** - that annotation is a CIDR exclusion list, and which address
+      ingress-nginx counts depends on the controller's own `use-forwarded-headers`, which this
+      repository does not own. The annotation is gone and **the limitation is recorded in its
+      place**: behind a cloud load balancer every client could share one bucket.
+    - **NOT SYNTAX-CHECKED BY nginx, AND THAT IS STATED RATHER THAN IMPLIED (v11.78's standard).**
+      The substituted config was prepared and `nginx -t` attempted; **the Docker engine answered
+      500 on `_ping`**, so no container could run. Every directive's placement was checked against
+      its documented context - `limit_req_zone` is at http level, which is where `conf.d` is
+      included - but **a config error here kills BOTH frontends**, which is exactly v12.9's class
+      of failure. **CI does not run nginx either**, so the first execution is whoever next starts
+      Compose or the cluster.
 
 - **TASK-181 — Verify NGINX in both environments**
   - Description: verify the configuration under Docker Compose and its Ingress equivalent in Kubernetes.
@@ -1466,7 +1602,41 @@ and puts everything in CI.
   - Description: write the scenarios to be executed, each with preconditions, steps, and expected observable results across every affected service.
   - Dependencies: TASK-181
   - Expected result: `docs/testing.md` section "System scenarios" with a numbered scenario list.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-13) - see Change Log v14.10.** `docs/e2e-scenarios.md`
+    (162 lines) holds six scenario groups with preconditions, steps and **expected observable
+    results across every affected service**, plus `E2EScenarioCatalogueTest` (3 tests, no Docker)
+    and a pointer from `docs/testing.md`. 3 of 3 probes caught.
+    - **ITS DEPENDENCY ON TASK-181 IS ORDERING RATHER THAN NEED** - v11.38's distinction, the
+      fourth time it has applied this session. Writing down what the scenarios ARE requires
+      knowing the system, not running it; **executing them is TASK-183 onward and the document
+      says so in its own status line**, which a test asserts.
+    - **WRITTEN BEFORE THE RUNS, DELIBERATELY, AND THAT IS THE POINT OF THE TASK.** A scenario
+      specified after its result is known cannot fail - success gets redefined to whatever
+      happened. **One test asserts the document still says nothing has been executed**, so the
+      status cannot quietly become a claim.
+    - **"OBSERVABLE" IS DEFINED RATHER THAN ASSUMED: a thing a SECOND party can check** - a row, a
+      document, a Kafka record, an HTTP status. **A log line is evidence of intent, not of
+      effect.** Results a different service owns than the one the step called are marked `->`,
+      because those are the only interesting lines: **a scenario with no `->` is a unit test
+      wearing a costume.**
+    - **FIVE SHARED PRECONDITIONS, EACH STATED BECAUSE ASSUMING IT HAS ALREADY COST SOMETHING
+      HERE.** Ready-not-just-Running (v14.0); a **published** product with **non-zero** stock,
+      since stock starts at zero and only an adjust changes it (v11.22); a ward that exists, the
+      fixture's codes being **invented**; a seeded role, there being **no seeded SUPPORT_AGENT**
+      (v11.19); and **a currency PayPal will settle** - the dev catalogue's only product is
+      VND-priced and **VND cannot settle**, so a PayPal run needs a USD product created first
+      (v11.74). That last one would have stopped TASK-184 dead on its first step.
+    - **THE GUARD IS AGAINST THE DOCUMENT GOING STALE, NOT AGAINST IT BEING WRONG TODAY.** Every
+      `/api/v1/...` prefix it names must be routed at the gateway. **The gateway is the right
+      oracle rather than the controllers**, because it is the door the scenarios knock on - a
+      controller can exist and be unreachable, which has happened **three times** here (v11.34).
+      Rename a route and the catalogue fails rather than misleading whoever follows it, since
+      **a scenario following a dead path reads as the SYSTEM being broken.**
+    - **THREE THINGS ARE DELIBERATELY NOT SCRIPTED, each named rather than omitted silently**:
+      anything needing TASK-053's published CSVs (asserting an invented ward code would be
+      asserting fabricated data), the eCheck PayPal variant, and browser-rendered appearance -
+      **jsdom has no concept of opacity**, which is how fourteen invisible elements across nine
+      pages survived four tasks (v11.58).
 
 - **TASK-183 — Full purchase flow with Cash on Delivery**
   - Description: execute register, login, browse, search, view product, add to cart, checkout with a hierarchical address, choose COD, create the order, and confirm delivery.
@@ -1515,7 +1685,37 @@ and puts everything in CI.
   - Description: update `docs/architecture.md` to match the built system: services, responsibilities, communication, dependencies, and every architectural decision with its reasoning.
   - Dependencies: TASK-188
   - Expected result: a newcomer can understand the system from this document alone.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-13) - see Change Log v14.11.** `docs/architecture.md`
+    is 569 lines with **20 recorded decisions**, and `ArchitectureDocTest` (3 tests, no Docker)
+    guards it against the system. 3 of 3 probes caught. Its dependency on TASK-188 is **ordering
+    rather than need** - the document describes the system as BUILT, which it is; running it is a
+    different question.
+    - **THE DOCUMENT CONTRADICTED A DECISION RECORDED IN ITSELF, AND THAT IS THE DEFECT WORTH
+      HAVING FOUND.** The Services table credited `api-gateway` with "CORS, **rate limiting**, and
+      correlation IDs" - which TASK-178 and TASK-180 had already moved to NGINX, **350 lines
+      further down the same file.** Nobody notices, because **both halves read plausibly on their
+      own**: a gateway that rate-limits is unremarkable, and so is an edge that does. Only
+      comparing them finds it. That is now a test.
+    - **PHASE 17 HAD NO ARCHITECTURAL DECISION RECORDED AT ALL.** Docker (TASK-164) and Compose
+      (TASK-166) each had one; Kubernetes had none, so **Q-008's answer existed only in
+      `docs/kubernetes.md` and the Change Log** - neither of which is where someone reads the
+      decomposition. Two entries added: **in-cluster StatefulSets with the cost stated plainly**
+      (no backups, no point-in-time recovery, no failover, one replica each, so a node drain is an
+      outage), and **the measured single-node capacity constraint** (4 CPU / ~5.3 GiB against
+      ~4.2 GiB of requests) with the requests-everywhere, memory-limits-everywhere, **no-CPU-limits**
+      policy it follows from.
+    - **A SECTION THAT NAMED NO OPEN QUESTION AND MISDIRECTED THE READER ABOUT THE ONES IT CLOSED.**
+      "Open, not decided here" held two parentheses pointing at decisions "below" - which were
+      **above** it, being the end of the file. **Every Q- question is resolved**, checked against
+      `task_list.md` rather than from memory, so the heading states the answers. What genuinely
+      remains is named and is **not architectural**: TASK-053's published CSVs and TASK-168's one
+      publish decision.
+    - **THE GUARD READS start-all.sh's SERVICES ARRAY, THE SAME SOURCE `ServicePortTest` USES** -
+      so a twelfth service cannot be launched without a row in the decomposition. **My first
+      version read the wrong field and failed on a correct document**: the launcher's first field
+      is a short label (`customer-auth`) and the module directory is the real name
+      (`customer-auth-service`), so the test demanded a row for a service that exists under no
+      such name. Caught on its first run.
 
 - **TASK-190 — Finalize database documentation**
   - Description: update `docs/database-design.md` with the final schemas, ownership, engine choices, indexes, and constraints as actually implemented.
@@ -2572,3 +2772,9 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-12-12 | v14.3 | **TASK-175's MANIFESTS ARE DONE, AND THE REAL FIND IS NOT THE INGRESS: TWENTY-ONE REQUIRED VARIABLES WERE MISSING FROM THE ConfigMap, SO NINE OF ELEVEN SERVICES WOULD NOT HAVE STARTED.** Every `*_DB_URL` and `*_DB_USER`, plus `MAIL_FROM`, `NOTIFICATION_MONGO_URI` and `STOREFRONT_BASE_URL` - **all UNDEFAULTED `${VAR}`s**, so each binds to null, the bean reading it cannot be built, and the context fails with an error naming neither the yaml nor the property. In a cluster: nine CrashLoopBackOffs whose logs blame a datasource. **The manifests built, all twenty guards passed, and `kubectl apply` would have produced that.** **FOUND BY ASKING THE QUESTION SYSTEMATICALLY RATHER THAN BY READING**: looking for the storefront URL turned up ONE, comparing every undefaulted `${VAR}` against what the ConfigMap and Secret provide turned up **twenty-one**. That ratio is the argument for the test over the fix - the fix closes instances, the test closes the CLASS, and the class is what would otherwise produce a twenty-second with TASK-176. **`KubernetesRequiredConfigTest` is the Kubernetes twin of `EnvExampleCoverageTest`**: required means UNDEFAULTED, and it reads the Secret's keys **from its README** because the credentials are generated from git-ignored files - which makes that README load-bearing documentation rather than prose. **`NOTIFICATION_MONGO_URI` went to the SECRET because it EMBEDS THE PASSWORD** - a ConfigMap cannot interpolate a Secret, and **a connection URI that embeds a password is a credential however it is named.** **TWO HOSTNAMES, NOT PATH PREFIXES, AND THAT IS FORCED**: both apps are built with `<base href="/">` and an empty production `apiBaseUrl`, so `/dashboard` would need a REBUILD not a manifest change - and the two account domains must stay apart, since sharing an origin shares cookies between a customer token and a staff one. **`/api` and `/media` route at the Ingress**, one hop fewer, which leaves TASK-165's `location /api/` dead in-cluster and load-bearing in Compose - one image, deliberate duplication. **`STOREFRONT_BASE_URL` is `https://ministore.local` and the scheme matters**: `StorefrontProperties.isOwn` PARSES the return target and compares scheme, host and port (v11.78, after a prefix match accepted `http://localhost:4200.evil.example.com`). **TLS secret and hosts file are out-of-band**, with `subjectAltName` called out because a `CN`-only certificate is rejected by every current browser and both hosts must be listed. **ANOTHER OF MY OWN ASSERTIONS WAS WRONG AND THE TEST CAUGHT IT**: the spot check listed `KAFKA_BOOTSTRAP_SERVERS` as required when it carries a default - **"important" and "required" are different properties.** **21 + 3 tests, 8 of 8 probes, 47 base resources, 174 tests green in `common`** |
 | 2026-12-12 | v14.4 | **TASK-176's MANIFESTS ARE DONE: ONE HPA, ON api-gateway ONLY - AND THE TASK NAMES THREE.** **catalog-service and order-service both run an outbox relay, and the relay claims rows with NO LOCK**: `findByPublishedAtIsNullOrderByCreatedAtAsc(Limit)` has no `FOR UPDATE` and no `SKIP LOCKED`, so two replicas both read the same unpublished rows and both publish them. **Duplicates are survivable** - nine idempotent consumers by four mechanisms (TASK-149) - **but reordering is not**, and **idempotency keyed on `eventId` does nothing about it because an out-of-order older event is a DIFFERENT event.** **It would break a guarantee v11.96 records in its own words**: one aggregate's events share a partition BY CONSTRUCTION - which keeps them ordered **only while a SINGLE writer appends them.** Two relays make the key necessary and no longer sufficient. So these are singleton workloads today, and that is a property of the RELAY rather than of either service; inventory, payment and customer-auth run one too. **TASK-216 raised** for `FOR UPDATE SKIP LOCKED` - one change in `common`, since the five relays share one base class and one repository (TASK-202). **The stateful exclusions are four different reasons, not one**: a second postgres or mongo pod is a REPLICA needing a primary election, and an HPA would start a second writer against the same volume - data loss rather than capacity; kafka scales by PARTITION REASSIGNMENT and a second pod with the same node id would fail to start; a second redis-state holds DIFFERENT carts, so a cart appears and disappears depending which pod answered; and **scaling a CACHE by replicas DIVIDES the hit rate** - N pods, N cold caches, N times the upstream load. The frontends could scale safely and are still excluded, because **the Ingress controller would saturate first** and it is not in this namespace. **It needs metrics-server, which is not part of Kubernetes**: without it the HPA reports `<unknown>` and **never scales without erroring.** **TWO INSTANCES OF ONE MISTAKE IN MY OWN GUARD, AND THE SECOND MADE ME FIX THE CLASS**: `contains("kind: Deployment")` matched the overlay's patch target and then the HPA's `scaleTargetRef`, both naming a kind NESTED under another key. A filename exclusion papered over the first; there is now a positive rule - **a workload declares its kind as a top-level document key** - and both exclusions are gone. **And a probe caught the namespace substring weakness again**: renaming only the HPA's TARGET left `metadata.name` intact and `contains` passed, so `scaleTargets` now reads the name under `scaleTargetRef` - **an HPA's own name and what it scales are different facts that happen to agree.** **22 tests, 4 of 4 probes, 175 tests green in `common`** |
 | 2026-12-12 | v14.5 | **THE MANIFESTS WERE APPLIED TO A REAL CLUSTER AND PART OF Phase 17's EXPECTED RESULTS IS NOW MEASURED RATHER THAN REASONED.** Docker came back, and **Docker Desktop's Kubernetes was already enabled with ingress-nginx installed (125 days)**. The images needed no registry: Docker Desktop's Kubernetes **shares the Docker image store**, so tagging the thirteen local images as `ghcr.io/truongkienan/ministore/<name>:main` and relying on `imagePullPolicy: IfNotPresent` - which TASK-172 already set - let them run **without publishing anything**, which also leaves rule 5's publication blocker untouched. **WHAT WAS VERIFIED**: `kubectl apply -k` created the namespace, 3 ConfigMaps, **2 generated Secrets from the git-ignored files**, 15 Deployments, 4 StatefulSets, 23 Services and the Ingress; **`client-web` and `dashboard-web` both reached Running AND READY**, which proves the local-image path, the nginx `/` probe, and the ConfigMap mount together. **The secret material was assembled from `infra/.env` into the git-ignored directory the README documents, values never printed, and `git add --dry-run` refused every one of them** (rule 6). **AND THE DESIGNED FAILURE MODE WAS OBSERVED BEING LOUD**: before the Secrets existed, the events read `Error: secret "ministore-credentials" not found` and `MountVolume.SetUp failed for volume "keys": secret "ministore-keys" not found` - named, not silent, which is what TASK-171 chose a generator for. **THE NODE IS 4 CPU AND 5.3 GiB, AND THE MANIFESTS' REQUESTS SUM TO ~4.2 GiB**, so the full stack does not fit a single-node cluster - a real capacity finding, and the reason the run was a slice. **A CORRECTION I OWE: THE MEMORY LIMITS DID NOT PREVENT A FIFTH ENGINE CRASH.** v13.4 recorded the unlimited-JVM diagnosis as "reasoned, not measured" and said a green cold start would settle it; the limits are in place and the engine still fell over under the Kubernetes workload. So **the limits were a real defect fixed and are NOT the whole cause** - the same error shape v11.72 records about TASK-208, where one real defect was found and assumed to be the only one. **ONE THING UNRESOLVED**: the first `apply` did not create the Secrets although `secrets.env` already existed, and the second said `secret/ministore-credentials configured`. Both observations are recorded rather than explained, because the cluster went down with the engine before it could be chased |
+| 2026-12-13 | v14.6 | **TASK-178 IS DONE: NGINX'S THREE POSSIBLE ROLES ARE ANSWERED SEPARATELY, AND THE ANSWERS DIFFER.** Static files: **yes**, one `nginxinc/nginx-unprivileged:1.29-alpine` image per app (TASK-165). Kubernetes ingress controller: **yes**, ingress-nginx, `ingressClassName: nginx` (TASK-175). Edge reverse proxy in front of the gateway: **yes, but never as a hop of its own - and that is FORCED rather than preferred.** Both production bundles carry an EMPTY `apiBaseUrl` (v11.25), so each app calls `/api` against its own origin, so **whatever serves the app must also answer `/api`** - and the thing already serving it is nginx. A separate edge nginx would make the chain browser -> edge -> web -> gateway -> service, the edge contributing a `proxy_pass` the web tier already has. **THE DIVISION IS RECORDED AS A QUESTION, NOT ONLY A TABLE: does the concern need to know what the request MEANS?** Bytes, headers and socket -> nginx; which service owns the path, which issuer signed the token, what the business rule is -> the gateway. A table settles today's cases, the question settles the next one. **WHAT NEEDED A TEST WAS THE NON-DUPLICATION, NOT THE SPLIT: a concern implemented on both sides does not fail, it works TWICE and then gets fixed in whichever copy the next person finds.** `NginxRoleSplitTest` (6 tests, no Docker) pins three near-duplicates. **CORS is the gateway's alone** - in production both apps are same-origin so **no preflight is ever issued**, and two implementations would mean development exercises one and production the other, the configuration nobody runs being the one that matters. **Identity headers are the gateway's alone** - the edge is configured not to INVENT one, which is a different thing from stripping it. **Body size is NOT a duplicate** although both sides limit it: the Ingress refuses the bytes before a request thread is taken, Spring's multipart limit is what turns the same request into a typed 400 a client can act on. **`/media` STAYS WITH catalog-service, REVERSING WHAT v5.4 INTENDED FOR THIS TASK** ("TASK-178 moves it to NGINX"): nginx can serve it from disk only with the media volume mounted into the **web tier**, which in Kubernetes needs **ReadWriteMany** that this storage class does not offer - **v5.4's own reversal trigger for object storage was "catalog-service running more than one replica", the same constraint seen from the other side** - and it would give the write path and the read path different owners across a shared mutable volume, the coupling a service boundary exists to prevent. Nothing stored changes either way: `product_images.url` is relative by v5.4's design. **WRITING IT DOWN FOUND A DEFECT, WHICH IS THE USUAL YIELD: EVERY PRODUCT IMAGE REVALIDATES ON EVERY PAGE VIEW.** A media filename is a generated UUID (`ImageStorageService`), so a `/media/...` URL is **immutable by construction** - a replacement image gets a new UUID, never a new body at the old one - but `/media/` is proxied with **no cache headers at all**, and the `^~` on that prefix deliberately stops the immutable-asset regex from matching it, because that regex ends in `try_files $uri =404` and would 404 every image (measured, v12.9). **TASK-179 adds the header**, being configuration. **A PROBE CAME BACK UNCAUGHT AND FOUND A REAL DEFECT IN MY OWN GUARD - v11.33's REDUNDANT-GUARD SHAPE, FOUND THE SAME WAY.** `codeOf` dropped whole-line comments in one branch and truncated trailing ones in another; disabling the first changed **nothing**, because the second was already truncating an INDENTED whole-line comment to its leading spaces. **The two overlapped everywhere except a comment at column 0, and the input has no `X-User-*` there.** Replaced with ONE mechanism implementing yaml's actual rule - a `#` opens a comment at line start or after whitespace - after which disabling it fails 2 tests. **COMMENT-STRIPPING IS LOAD-BEARING AND THE INPUT PROVES IT (v12.3's trap):** the Ingress explains its `X-User-*` position in prose directly above satisfying it, so a naive absence check fails on the project's own documentation - one test asserts the RAW file contains it and the STRIPPED file does not, so the stripping cannot quietly become a no-op. **6 of 6 caught, clean tree green, 181 tests in `common`.** | TASK-178, TASK-165, TASK-175, TASK-179, TASK-180, TASK-169 |
+| 2026-12-13 | v14.7 | **CI WENT RED ON A MODULE TASK-178 DOES NOT TOUCH, AND IT WAS A REAL DEFECT RATHER THAN THE FLAKE IT LOOKED LIKE.** `EmailDeliveryTest.thePassSendsTheQueuedEmailAndMarksItSent` failed with "zero interactions with this mock" in 0.017s - the worker ran and found nothing to send. **The cause is `findByStatusInAndCreatedAtBeforeOrderByCreatedAtAsc` being STRICTLY before.** MongoDB stores a date at **millisecond precision**, and that test queues a notification and runs a pass in the same breath - so on a runner fast enough to do both inside one millisecond `createdAt` compares **EQUAL** to `Instant.now()`, a strict `Before` excludes it, and the queue comes back empty. **The predicate was also doing no work**: nothing in this service creates a future-dated notification, so every row already satisfied it - it bought nothing and cost the boundary. Now `LessThanEqual`, which keeps whatever future-date guard was intended. **v11.72's RULE WAS WHAT FOUND IT: do not re-run until green.** A test that fails only on a fast machine reads exactly like a flake, and one re-run would have merged it. **The existing test catches this only by luck of timing, so `theQueueIncludesItsOwnBoundary` pins the instant deterministically with no clock involved** - the sibling test uses hour-old rows and passes either way. **NOT RUN LOCALLY AND THAT IS STATED RATHER THAN IMPLIED (v11.78's standard):** the Docker engine answers **500 on the `docker_engine` pipe Testcontainers uses** while the CLI works on `dockerDesktopLinuxEngine`, so no `@SpringBootTest` here can start. It compiles, and **CI is its first execution.** | TASK-177, TASK-114, TASK-178 |
+| 2026-12-13 | v14.8 | **TASK-179 IS DONE, AND AN AUDIT FOUND ALL THREE OF ITS CLAUSES ALREADY BUILT BY TASK-165 - THE v5.6 SHAPE.** SPA history fallback, immutable hashed-asset headers and API proxying were measured over HTTP against running containers by TASK-165 (v12.9), not inferred. **An audit is not a substitute for an assertion**, so `NginxRoleSplitTest` pins all four properties per app. **THE REAL GAP WAS BESIDE THEM: EVERY PRODUCT IMAGE REVALIDATED ON EVERY PAGE VIEW.** `/media/**` was served with **no `Cache-Control` at all** - a 304 round trip per image, for ever. A media filename is `UUID.randomUUID() + extension` (`ImageStorageService`), so a `/media/...` URL is **immutable BY CONSTRUCTION**: replacing an image produces a new UUID, never a new body at the old one, which is exactly the precondition `immutable` states and is what lets a browser skip even the conditional request. **THE HEADER GOES AT THE SERVICE, NOT THE PROXY, BY TASK-178's OWN RULE** - deciding a `/media` URL is immutable requires knowing filenames are generated UUIDs, which is application knowledge; nginx would have to be told and this class already knows. It is **one place instead of three** (both frontend templates and the Ingress) and correct whichever is in front, **including none**. The guard also asserts the frontends do NOT add their own, since two `Cache-Control` headers on one response is the duplication TASK-178 forbids. **A COMMENT THAT HAD BECOME FALSE WAS CORRECTED RATHER THAN LEFT**: `WebMvcConfig`'s javadoc opened "Temporary by design: TASK-178 assigns static assets to NGINX", and TASK-178 decided the opposite - a stale comment naming a task that went the other way is worse than none, because it reads as a plan. **3 of 3 probes caught, clean tree green, 185 tests in `common`.** | TASK-179, TASK-178, TASK-165, TASK-064 |
+| 2026-12-13 | v14.9 | **TASK-180 IS DONE: TLS AND COMPRESSION WERE ALREADY THERE, AND THE THREE NEW CONCERNS EACH FOUND SOMETHING.** **THE REQUEST SIZE LIMIT WAS A REAL DEFECT AND IT IS TASK-166's SHAPE - RIGHT IN ONE ENVIRONMENT AND WRONG IN THE OTHER.** `client_max_body_size` was absent from both frontend templates, so **nginx defaulted to 1m** while catalog-service accepts a 5MB file inside a 10MB request and the Ingress allows `10m` - so **a product image between 1MB and 5MB was accepted by the service, allowed by the cluster, and refused by the Compose proxy with nginx's own 413**, which carries no error envelope and names no field. The limit the application configures was unreachable through the front door; the figure is now in three places and a test compares all three. **THE SECURITY HEADERS HIT nginx's add_header INHERITANCE TRAP, WHICH IS WHY THEY ARE REPEATED:** nginx inherits `add_header` from an outer level **only if the current level defines none of its own**, so setting them at server level silently DROPS them in every block that sets its own `Cache-Control` - **including `index.html`, the one response where a missing `X-Frame-Options` matters.** Repeated in all three blocks with the pairing asserted. **The tidier `map` fix was DECLINED with the reason recorded**: it restructures configuration whose behaviour was MEASURED (v12.9 came from running it) and **the engine cannot currently run nginx to re-measure**; reversal trigger is a fourth block needing `add_header`. **RATE LIMITING IS CONFIGURED TWICE BECAUSE IT IS REACHED IN TWO PLACES, AND TASK-178's SPLIT IS WHY:** the Ingress routes `/api` itself, so the frontends' `limit_req` is load-bearing in Compose and **never reached in the cluster** - without a cluster-side limit Kubernetes had **no throttle at all**. A second Ingress object carries it, since ingress-nginx's annotations apply to a whole Ingress rather than one path rule, and merging is by longest path so `/api/v1/auth` beats `/api`. **The CONCERN is duplicated on purpose; the configuration is not**, there being nothing to share between an nginx directive and a controller annotation. **IT IS NOT THE SAME CONTROL AS TASK-040's ACCOUNT LOCKOUT** - that protects one ACCOUNT, this protects the SERVICE - and `limit_req_status 429` rather than nginx's default 503, because a rate limit is the client's to back off from where 503 says the server is broken and invites a harder retry. **A CLAIM OF MINE WAS WRONG AND WAS REMOVED RATHER THAN LEFT LOOKING LIKE PROTECTION:** I added `limit-whitelist: ""` saying it made the limit count the real client; **it does not** - that is a CIDR exclusion list, and which address is counted depends on the controller's `use-forwarded-headers`, which this repository does not own. The limitation is recorded in its place. **NOT SYNTAX-CHECKED BY nginx AND THAT IS STATED (v11.78):** the substituted config was prepared and `nginx -t` attempted, but the engine answered **500 on `_ping`** so no container could run; every directive was checked against its documented context, but **a config error here kills BOTH frontends**, v12.9's class exactly, and **CI does not run nginx either**. **5 of 5 probes caught, clean tree green, `NginxRoleSplitTest` is 12 tests, 189 in `common`.** | TASK-180, TASK-178, TASK-179, TASK-165, TASK-175, TASK-040 |
+| 2026-12-13 | v14.10 | **TASK-182 IS DONE: `docs/e2e-scenarios.md` SPECIFIES PHASE 19's RUNS BEFORE THEY HAPPEN.** Six scenario groups - COD purchase, PayPal purchase, failure and compensation, the cross-service side-effect matrix, dashboard flows, performance smoke - each with preconditions, steps naming endpoints rather than UI controls, and **expected observable results across every affected service**. **ITS DEPENDENCY ON TASK-181 IS ORDERING RATHER THAN NEED** (v11.38, the fourth application this session): writing down what the scenarios ARE requires knowing the system, not running it. **WRITTEN BEFORE THE RUNS DELIBERATELY, WHICH IS THE WHOLE POINT** - a scenario specified after its result is known cannot fail, because success gets redefined to whatever happened; **one test asserts the document still says nothing has been executed**, so its status cannot quietly become a claim. **"OBSERVABLE" IS DEFINED RATHER THAN ASSUMED: something a SECOND party can check** - a row, a document, a Kafka record, an HTTP status - because **a log line is evidence of intent, not of effect**; results owned by a different service than the step called are marked `->`, since **a scenario with no `->` is a unit test wearing a costume**. **FIVE SHARED PRECONDITIONS, EACH ONE SOMETHING THAT HAS ALREADY COST SOMETHING HERE**: Ready and not merely Running (v14.0), a published product with non-zero stock (v11.22), a ward that exists (the fixture's codes being invented), a seeded role (**there is no seeded SUPPORT_AGENT**, v11.19), and **a currency PayPal will settle** - the dev catalogue's only product is VND-priced and **VND cannot settle**, so a PayPal run needs a USD product created first (v11.74), **which would have stopped TASK-184 dead on its first step**. **THE GUARD IS AGAINST STALENESS, NOT AGAINST BEING WRONG TODAY:** every `/api/v1/...` prefix the catalogue names must be routed at the gateway, and **the gateway is the right oracle rather than the controllers** because it is the door the scenarios knock on - a controller can exist and be unreachable, which has happened **three times** here (v11.34). **A document nobody can trust is worse than none, because someone acts on it.** **THREE EXCLUSIONS ARE NAMED RATHER THAN OMITTED SILENTLY**: anything needing TASK-053's CSVs, the eCheck variant, and browser-rendered appearance - **jsdom has no concept of opacity**, which is how fourteen invisible elements survived four tasks (v11.58). **3 of 3 probes caught, 192 tests in `common`.** | TASK-182, TASK-183, TASK-184, TASK-185, TASK-186, TASK-187, TASK-188, TASK-155 |
+| 2026-12-13 | v14.11 | **TASK-189 IS DONE, AND THE DOCUMENT CONTRADICTED A DECISION RECORDED IN ITSELF.** `docs/architecture.md`'s Services table credited `api-gateway` with "CORS, **rate limiting**, and correlation IDs" - which TASK-178 and TASK-180 had already moved to NGINX, **350 lines further down the same file.** **Nobody notices because both halves read plausibly alone**: a gateway that rate-limits is unremarkable and so is an edge that does; only comparing them finds it. Now a test. **PHASE 17 HAD NO ARCHITECTURAL DECISION RECORDED AT ALL** - Docker and Compose each had one, so **Q-008's answer existed only in `docs/kubernetes.md` and the Change Log**, neither of which is where someone reads the decomposition. Two entries added: **in-cluster StatefulSets with the cost stated plainly** (no backups, no PITR, no failover, one replica each, so a node drain is an outage; `redis-cache` the one exception, because `--save ""` plus `allkeys-lru` is a cache expected to lose everything and a claim would imply durability it never had, while `redis-state`'s **`noeviction` is load-bearing** - it must REFUSE a write rather than silently discard a cart), and **the measured single-node capacity constraint** (4 CPU / ~5.3 GiB against ~4.2 GiB requested) with the no-CPU-limits policy it follows from. **A SECTION THAT NAMED NO OPEN QUESTION AND MISDIRECTED THE READER ABOUT THE ONES IT CLOSED:** "Open, not decided here" pointed at decisions "below" that were **above** it, being the end of the file. **Every Q- question is resolved**, checked against `task_list.md` rather than from memory; what remains is named and is **not architectural** - TASK-053's CSVs and TASK-168's publish. **THE GUARD READS start-all.sh's SERVICES ARRAY**, the same source `ServicePortTest` uses, so a twelfth service cannot launch undocumented - and **my first version read the wrong field and failed on a correct document**, the launcher's first field being a short label (`customer-auth`) where the module directory is the real name. Caught on its first run. **3 of 3 probes caught, 195 tests in `common`.** | TASK-189, TASK-178, TASK-180, TASK-173, TASK-174, TASK-002 |

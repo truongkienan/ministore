@@ -113,7 +113,18 @@ public interface NotificationRepository extends MongoRepository<Notification, UU
      * OLDEST FIRST, matching `{status: 1, createdAt: 1}`'s ascending second
      * key: a notification that has been waiting longest is the one most worth
      * sending, and a descending scan would starve it.
+     *
+     * LESS-THAN-OR-EQUAL, NOT LESS-THAN, AND THE DIFFERENCE IS A REAL DEFECT THAT CI FOUND
+     * (TASK-177). MongoDB stores a date at MILLISECOND precision, so a notification written
+     * and a pass run in the same millisecond compare EQUAL - and a strict `Before` excluded
+     * it. The queue then came back empty, the worker returned without sending, and
+     * `EmailDeliveryTest` failed with "zero interactions" on a runner fast enough to do both
+     * inside one millisecond.
+     *
+     * The predicate was also doing no work: nothing in this service creates a future-dated
+     * notification, so every row already satisfies it. Inclusive keeps whatever guard against
+     * a future date was intended and drops the boundary case that was never intended.
      */
-    List<Notification> findByStatusInAndCreatedAtBeforeOrderByCreatedAtAsc(
+    List<Notification> findByStatusInAndCreatedAtLessThanEqualOrderByCreatedAtAsc(
         List<NotificationStatus> statuses, Instant before, Pageable pageable);
 }

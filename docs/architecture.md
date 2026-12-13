@@ -12,7 +12,7 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
 
 | Service | Responsibility | Explicitly does NOT |
 |---|---|---|
-| `api-gateway` | Single entry point for both Angular apps. Routes requests, validates tokens, applies CORS, rate limiting, and correlation IDs. | Own any business data, hold business logic, or talk to a database. |
+| `api-gateway` | Single entry point for both Angular apps. Routes requests, validates tokens, applies CORS and correlation IDs. | Own any business data, hold business logic, talk to a database, or handle transport concerns — **TLS, compression, static files, request size limits and rate limiting are NGINX's** (TASK-178). |
 | `customer-auth-service` | Storefront account credentials: registration, login/logout, password hashing, JWT issuance and refresh. | Store profile or address data. Issue any token accepted by the dashboard. |
 | `internal-identity-service` | Employee accounts, roles, permissions, role assignment, RBAC enforcement data. Issues dashboard tokens only. | Share tables, users, or token audience with customer accounts. |
 | `customer-service` | Customer profile and customer addresses. References the administrative hierarchy by ID but does not own it. | Authenticate anyone, store credentials, or own the address hierarchy. |
@@ -393,6 +393,136 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   make the development file's host-services mode redundant, the two can merge — at which point
   the port-clash objection disappears because nothing would be running on the host.
 
+- **The stateful datastores run IN-CLUSTER, as StatefulSets** (Q-008, TASK-173). PostgreSQL,
+  MongoDB, Kafka and the two Redis instances are deployed beside the services rather than consumed
+  as managed services.
+
+  Rationale: Q-008 asked the question and carried its own recommendation, and the task's own
+  description says "decide … and justify the choice". A managed datastore per engine is five
+  external dependencies and five bills for a system whose purpose is to demonstrate the
+  decomposition; in-cluster keeps one `kubectl apply -k` as the whole deployment.
+
+  **The cost is stated plainly rather than discovered later: no backups, no point-in-time
+  recovery, no failover, and one replica each — so a node drain is an outage.** Anyone reading
+  this as production-ready should stop here.
+
+  **`redis-cache` is the one exception and the flags decide it**: it runs `--save ""`,
+  `--appendonly no` and `allkeys-lru`, so it is a cache expected to lose everything and a
+  PersistentVolumeClaim would imply a durability it has never had. `redis-state` runs
+  `--appendonly yes` and **`noeviction`, which is load-bearing** — it must REFUSE a write under
+  memory pressure rather than silently discard a cart, because a shopper who sees an error is
+  recoverable and one whose cart quietly emptied is not.
+
+  Reversal trigger: **each datastore becomes managed and the only change is the host in the
+  ConfigMap** — which is exactly why every application reads its datastore host from there and
+  never from a literal. That property is what keeps this decision cheap, and it was designed in
+  from TASK-171 rather than retrofitted.
+
+- **One node cannot hold the whole system, and that is a measured constraint rather than a
+  defect** (TASK-174, TASK-177). The development cluster is **4 CPU and ~5.3 GiB**; the manifests
+  request **~4.2 GiB**. A single-node verification therefore runs a slice, and a load test on a
+  node already at 84% of its memory requests measures the node rather than the application.
+
+  This follows from the resource policy rather than contradicting it: **requests everywhere,
+  memory limits everywhere, and no CPU limits.** A memory limit stops one pod taking down a node
+  and is what makes `-XX:MaxRAMPercentage` mean anything — eleven JVMs with no limit each sized a
+  heap to 75% of the whole Docker VM and killed the engine four times (v13.4). A CPU limit causes
+  CFS **throttling**, which produces latency spikes worse than the overcommit it prevents, **with
+  no signal beyond being slow.**
+
+  Accepted cost: the full stack is verified under Compose, and in Kubernetes a slice at a time.
+  Reversal trigger for the CPU half: a noisy-neighbour problem traced to one workload.
+- **NGINX serves the static apps and owns the edge; the gateway owns everything that has to
+  understand the request** (TASK-178). The task names three possible roles and the answer
+  differs for each, so they are answered separately rather than as one choice:
+
+  | Role | Answer | Where it is |
+  |---|---|---|
+  | Serving the built Angular static files | **Yes** | one `nginxinc/nginx-unprivileged:1.29-alpine` image per app (TASK-165) |
+  | Edge reverse proxy in front of the API gateway | **Yes — but never as a hop of its own** | the frontends' own server block under Compose; the Ingress controller in Kubernetes |
+  | Kubernetes ingress controller | **Yes — ingress-nginx** | `ingressClassName: nginx` (TASK-175) |
+
+  **There is deliberately no standalone edge-proxy container, and that is forced by a decision
+  already taken.** Both production bundles are built with an EMPTY `apiBaseUrl` (v11.25), so the
+  app calls `/api/v1/...` against **its own origin** — which means whatever serves the app must
+  also answer `/api` on that origin. The thing already serving the app is NGINX. Adding a
+  separate edge NGINX in front of it would make the chain browser → edge → web → gateway →
+  service, where the edge's entire contribution is a `proxy_pass` the web tier already has.
+
+  So the same concern is configured in two places and they do not overlap at runtime: under
+  Compose the frontend's `location ^~ /api/` carries it, and in Kubernetes the Ingress's `/api`
+  path rule takes precedence over its `/` rule, so the frontend's proxy is **never reached**.
+  One image serves both. The duplication is real and deliberate, not an oversight.
+
+  **The division of responsibility, and the rule that decides a new case:**
+
+  | Concern | Owner | Why that side |
+  |---|---|---|
+  | TLS termination, HTTP→HTTPS | NGINX | One place holds the certificate. Terminating per service would mean mounting a key into eleven pods to protect traffic that never leaves the pod network. |
+  | Static files, SPA history fallback | NGINX | A JVM serving `index.html` spends a request thread and heap on a file read. |
+  | Compression | NGINX | Depends on bytes and `Accept-Encoding`, nothing else. |
+  | Request size limits | NGINX **and** the service — not a duplicate; see below | |
+  | Rate limiting on authentication endpoints | NGINX (TASK-180) | It must refuse **before** the request costs a thread; a limiter inside the thing being protected still pays for the attack. |
+  | Routing a path to a service | Gateway | Routes change when services change, and `RouteCoverageTest` already guards that pairing. |
+  | Token validation | Gateway | Two issuers, two key pairs, two account domains; selecting a decoder by route family is an application decision (TASK-047). |
+  | CORS | Gateway | |
+  | Stripping inbound `X-User-*` | Gateway | |
+  | Correlation IDs | `common`, via the gateway | |
+
+  **The deciding question for anything new: does this concern need to know what the request
+  MEANS?** If the bytes, the headers and the socket are enough, it is NGINX's. If answering it
+  requires knowing which service owns the path, which issuer signed the token, or what the
+  business rule is, it is the gateway's.
+
+  **Three near-duplicates, resolved explicitly, because a concern implemented twice is one that
+  gets fixed in the wrong copy:**
+  - **CORS belongs to the gateway alone.** The Ingress sets no `cors-allow-origin` annotation.
+    In production both apps are same-origin and **no preflight is ever issued**; development is
+    cross-origin and the gateway's `corsConfigurationSource` with `setAllowCredentials(true)` is
+    what answers it. Two implementations would mean development exercises one and production the
+    other — the configuration nobody runs being the one that matters.
+  - **Identity-header stripping belongs to the gateway alone.** `IdentityHeaderStrippingFilter`
+    removes any inbound `X-User-*`, and nothing downstream reads such a header anyway (v12.4).
+    The edge is configured not to **invent** one, which is a different thing from stripping it.
+  - **Body size is NOT a duplicate although both sides have a limit.** The Ingress's
+    `proxy-body-size: 10m` refuses the bytes before a request thread is taken; catalog-service's
+    multipart limit is what turns an oversized upload into a typed 400 with a code a client can
+    act on. Different failure at a different cost, and both are wanted.
+
+  **`/media` STAYS WITH catalog-service, which reverses what v5.4 intended for this task.** That
+  entry reads "serving is temporarily done by catalog-service via a `WebMvcConfigurer`; TASK-178
+  moves it to NGINX". It does not move, for two reasons that only became visible once Phase 17
+  existed:
+  - NGINX can serve `/media` from disk only with the media volume mounted into the **web tier**.
+    Under Compose that is a shared named volume; in Kubernetes it needs **ReadWriteMany**, which
+    the storage class here does not offer. v5.4's own reversal trigger for object storage was
+    "catalog-service running more than one replica" — the same constraint from the other side.
+  - It would give the write path and the read path **different owners across a shared mutable
+    volume**, which is the coupling a service boundary exists to prevent. Upload validates by
+    magic bytes and names the file itself (`UUID.randomUUID() + extension`,
+    `ImageStorageService`); a second process serving that directory would depend on an invariant
+    nothing enforces at the boundary between them.
+
+  Nothing stored changes either way — `product_images.url` is relative by v5.4's design — so
+  this stays cheap to reverse.
+
+  **Writing it down found a defect, which is the usual yield here.** A media filename is a
+  generated UUID, so a `/media/...` URL is **immutable by construction**: replacing an image
+  produces a new UUID, never a new body at the old one. But `/media/` is proxied today with **no
+  cache headers at all**, and the `^~` on that prefix deliberately stops the immutable-asset
+  regex from matching it — it has to, because that regex ends in `try_files $uri =404` and would
+  404 every product image (measured, v12.9). So every image on every page revalidates against
+  catalog-service for ever. **TASK-179 adds the header**; it is configuration, which is that
+  task, not this one.
+
+  Accepted cost: `/media` is the one path where the JVM does work NGINX would do better — an
+  image request occupies a Tomcat thread and a heap buffer in catalog-service. With the cache
+  header above, a returning visitor pays it once per image.
+
+  Reversal trigger: media traffic showing as a measurable share of catalog-service's thread pool
+  or heap, or the move to object storage v5.4 already holds a trigger for — at which point
+  `/media` points at that store and neither NGINX nor catalog-service serves the bytes.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for
@@ -417,7 +547,23 @@ table, plus denormalized `average_rating` and `review_count` on `products` so th
 never join to compute a star rating. Both are specified in `database-design.md` and recorded in
 the Change Log against TASK-006.
 
-## Open, not decided here
+## Nothing is open
 
-*(Optional services were decided by TASK-003 — see the decision record below.)*
-*(Token validation placement was resolved by TASK-007 — see the decision below.)*
+**Every Q- question is resolved** (TASK-189 checked this against `task_list.md` rather than
+from memory). Q-001 reviews to catalog-service, Q-002 no service registry, Q-003 token
+propagation, Q-004 a dedicated address-service, Q-005 catalog on PostgreSQL + JSONB, Q-006
+Redis carts with PostgreSQL wishlists, Q-007 the PayPal sandbox and per-variant currency,
+Q-008 in-cluster StatefulSets, Q-009 and Q-010 no jQuery or Bootstrap JS in either Angular app.
+
+This heading used to read "Open, not decided here" and carried two parentheses pointing at
+decisions "below" — which were **above** it, this being the end of the file. A section that
+names no open question and misdirects the reader about the ones it closed is worse than no
+section, so it states the answer instead.
+
+What genuinely remains is not an architectural question:
+
+- **TASK-053's Stages B and C** need the published Vietnam administrative CSVs. No decision
+  causes a file to exist, and inventing the data would put fabricated codes in a reference
+  table — worse than the block.
+- **TASK-168's publish** needs one "Run workflow" decision from the repository owner, because
+  publishing outside this repository is not ours to do.
