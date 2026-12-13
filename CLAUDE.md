@@ -408,6 +408,19 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-214 IS DONE: ALL TWELVE TOPICS CARRY THE DOCUMENTED RETENTION (v14.22), verified from
+  the BROKER.** Before: no dynamic config on any topic, so `log.retention.hours=168` applied to
+  all twelve - **every `.dlt` kept 7 days where the document says 30**, deleting parked events a
+  week after TASK-152 made them alertable. **It took two changes**: a `NewTopic` config applies
+  **only at creation**, so `infra/kafka/apply-retention.sh` does the `--alter` for existing
+  topics. The values live once, in `TopicRetention` - **four topics have multiple declarers and
+  `order-events.dlt` has four**, so disagreement would have been a silent coin toss.
+- **TEN TASKS REMAIN, AND TASK-183-188 ARE THE CHAIN (v14.22).** TASK-183 is E2E-01, which
+  `infra/e2e/` now runs end to end, so it is mostly recording what the scripts prove plus the
+  cross-service checks - **several of which are already measured**: 6 status transitions per
+  order, one CAPTURED COD payment each, 6 audited staff transitions, notifications on both
+  channels, and a SHIP movement. **One orphaned hold remains from before the OrderShipped fix**
+  (`on_hand=100 reserved=2`), because the fix is forward-only.
 - **TASK-169 IS DONE: THE FULL STACK RUNS AND THE PURCHASE FLOW COMPLETES END TO END (v14.21).**
   19 containers healthy, driven from INSIDE the network; scripts at `infra/e2e/` so it repeats.
   **The verification found THREE REAL DEFECTS and that is worth more than the run.**
@@ -490,7 +503,7 @@ phases arrive (TASK-016).
   "the environment is at fault" was comfortable and incomplete in both directions.
 - **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
   Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
-  2026-12-13. **TEN TASKS REMAIN AND NINE OF THEM NEED A RUNNING DOCKER ENGINE** -
+  2026-12-13. **NINE TASKS REMAIN AND EIGHT OF THEM NEED A RUNNING DOCKER ENGINE** -
   TASK-177, TASK-181, TASK-183-188, plus TASK-214's Kafka `--alter`. TASK-216 closed
   on 2026-12-13; TASK-217 was raised by it and needs no engine. **TASK-215 is also effectively blocked**: its own expected result demands
   "the measured before-and-after build time", and its description warns that a change costing
@@ -2177,7 +2190,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.21. Read the recent entries before starting a task — several record
+- Change Log is at v14.22. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

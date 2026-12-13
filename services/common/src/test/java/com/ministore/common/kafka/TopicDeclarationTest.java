@@ -1,10 +1,13 @@
 package com.ministore.common.kafka;
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -84,6 +87,11 @@ class TopicDeclarationTest {
         "^\\|\\s*`([a-z-]+-events)`\\s*\\|[^|]*\\|[^|]*\\|[^|]*\\|\\s*(\\d+)\\s*\\|",
         Pattern.MULTILINE);
 
+    /** The same row, column 6: `| ... | 6 | 30 days |`. */
+    private static final Pattern SPEC_RETENTION = Pattern.compile(
+        "^\\|\\s*`([a-z-]+-events)`\\s*\\|[^|]*\\|[^|]*\\|[^|]*\\|[^|]*\\|\\s*(\\d+) days\\s*\\|",
+        Pattern.MULTILINE);
+
     /** The suffix KafkaErrorHandlingAutoConfiguration appends. */
     private static final String DLT_SUFFIX = ".dlt";
 
@@ -148,6 +156,98 @@ class TopicDeclarationTest {
     }
 
     /** Resolved topic name -> every declaration of it, across all services. */
+    /**
+     * EVERY DECLARATION ASKS FOR ITS RETENTION RATHER THAN CHOOSING ONE - TASK-214.
+     *
+     * Four topics are declared by more than one service and `order-events.dlt`
+     * by four of them, so two declarers disagreeing about retention is a silent
+     * coin toss: Kafka applies a topic config only at CREATION, and whichever
+     * declaration wins the race wins permanently. That is the same property this
+     * class already guards for partition counts, and the cheapest way to hold it
+     * is to let nobody choose - every builder calls
+     * {@code TopicRetention.forTopic(name)}, so agreement is by construction and
+     * this test only has to check that none has opted out.
+     *
+     * Before TASK-214 **no declaration called `.config(...)` at all**, so the
+     * broker default of seven days applied to all twelve topics - including
+     * `audit-events`, which the document gives a year, and every dead-letter
+     * topic, which it gives thirty days.
+     */
+    @Test
+    @DisplayName("every topic declaration takes its retention from the shared source")
+    void everyDeclarationTakesItsRetentionFromTheSharedSource() throws IOException {
+        List<String> missing = new ArrayList<>();
+
+        for (Path config : kafkaConfigs()) {
+            String source = Files.readString(config, StandardCharsets.UTF_8);
+            Matcher m = DECLARATION.matcher(source);
+            while (m.find()) {
+                if (!m.group(2).contains("TopicRetention.forTopic(")) {
+                    missing.add(config.getFileName() + " -> " + m.group(1).trim());
+                }
+            }
+        }
+
+        assertThat(missing)
+            .as("""
+                a NewTopic is declared without TopicRetention.forTopic(...), so it takes                 the broker default - seven days - whatever docs/kafka-events.md says. A                 wrong retention is invisible until the day someone needs to replay, and                 for a dead-letter topic it silently deletes the parked records TASK-152                 made alertable.""")
+            .isEmpty();
+    }
+
+    /**
+     * THE SHARED SOURCE AND THE DOCUMENT AGREE - TASK-214.
+     *
+     * {@code TopicRetention} is where the values live and `kafka-events.md`'s
+     * table is where they are specified; this is the only thing stopping the two
+     * from drifting. Asserted in milliseconds rather than by eye, because "30
+     * days" and 2592000000 are easy to write inconsistently and impossible to
+     * notice afterwards.
+     */
+    @Test
+    @DisplayName("the shared retention matches the document, topic for topic")
+    void theSharedRetentionMatchesTheDocument() throws IOException {
+        String doc = Files.readString(REPO_ROOT.resolve("docs/kafka-events.md"),
+            StandardCharsets.UTF_8);
+
+        Map<String, Long> specified = new LinkedHashMap<>();
+        Matcher m = SPEC_RETENTION.matcher(doc);
+        while (m.find()) {
+            specified.put(m.group(1), Long.parseLong(m.group(2)));
+        }
+
+        assertThat(specified)
+            .as("the retention column was not parsed from the topic table, so this test "
+                + "would compare nothing - check the table's shape before trusting a pass")
+            .hasSize(TopicRetention.declared().size());
+
+        List<String> wrong = new ArrayList<>();
+        specified.forEach((topic, days) -> {
+            String expected = Long.toString(Duration.ofDays(days).toMillis());
+            String actual = TopicRetention.forTopic(topic);
+            if (!expected.equals(actual)) {
+                wrong.add(topic + ": the document says " + days + " days (" + expected
+                    + "ms) and TopicRetention says " + actual + "ms");
+            }
+        });
+
+        assertThat(wrong).isEmpty();
+
+        assertThat(TopicRetention.forTopic("order-events" + DLT_SUFFIX))
+            .as("every {topic}.dlt keeps 30 days, which the document states in prose "
+                + "rather than in the table")
+            .isEqualTo(Long.toString(Duration.ofDays(30).toMillis()));
+    }
+
+    private static List<Path> kafkaConfigs() throws IOException {
+        List<Path> configs = new ArrayList<>();
+        for (Path file : RepoSources.under("main")) {
+            if (file.getFileName().toString().equals("KafkaConfig.java")) {
+                configs.add(file);
+            }
+        }
+        return configs;
+    }
+
     private static Map<String, List<Declaration>> declarations() throws IOException {
         Map<String, List<Declaration>> byTopic = new LinkedHashMap<>();
 

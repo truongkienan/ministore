@@ -1,7 +1,9 @@
 package com.ministore.order.config;
 
 import com.ministore.order.domain.OutboxAggregate;
+import com.ministore.common.kafka.TopicRetention;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.config.TopicConfig;
 import static com.ministore.common.kafka.KafkaErrorHandlingAutoConfiguration.DLT_SUFFIX;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -102,6 +104,7 @@ public class KafkaConfig {
         return TopicBuilder.name(ORDER_EVENTS)
             .partitions(6)
             .replicas(1)
+            .config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(ORDER_EVENTS))
             .build();
     }
 
@@ -140,6 +143,7 @@ public class KafkaConfig {
         return TopicBuilder.name(INVENTORY_EVENTS + DLT_SUFFIX)
             .partitions(1)
             .replicas(1)
+            .config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(INVENTORY_EVENTS + DLT_SUFFIX))
             .build();
     }
 
@@ -148,6 +152,7 @@ public class KafkaConfig {
         return TopicBuilder.name(PAYMENT_EVENTS + DLT_SUFFIX)
             .partitions(1)
             .replicas(1)
+            .config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(PAYMENT_EVENTS + DLT_SUFFIX))
             .build();
     }
 
@@ -162,6 +167,7 @@ public class KafkaConfig {
         return TopicBuilder.name(AUDIT_EVENTS)
             .partitions(3)
             .replicas(1)
+            .config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(AUDIT_EVENTS))
             .build();
     }
 }

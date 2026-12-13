@@ -1,6 +1,8 @@
 package com.ministore.inventory.config;
 
+import com.ministore.common.kafka.TopicRetention;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.config.TopicConfig;
 import static com.ministore.common.kafka.KafkaErrorHandlingAutoConfiguration.DLT_SUFFIX;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -35,12 +37,12 @@ public class KafkaConfig {
 
     @Bean
     public NewTopic inventoryEventsTopic() {
-        return TopicBuilder.name(INVENTORY_EVENTS).partitions(3).replicas(1).build();
+        return TopicBuilder.name(INVENTORY_EVENTS).partitions(3).replicas(1).config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(INVENTORY_EVENTS)).build();
     }
 
     @Bean
     public NewTopic orderEventsTopic() {
-        return TopicBuilder.name(ORDER_EVENTS).partitions(6).replicas(1).build();
+        return TopicBuilder.name(ORDER_EVENTS).partitions(6).replicas(1).config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(ORDER_EVENTS)).build();
     }
 
     // ------------------------------------------- TASK-203, dead-letter topics
@@ -75,11 +77,11 @@ public class KafkaConfig {
      */
     @Bean
     public NewTopic orderEventsDlt() {
-        return TopicBuilder.name(ORDER_EVENTS + DLT_SUFFIX).partitions(1).replicas(1).build();
+        return TopicBuilder.name(ORDER_EVENTS + DLT_SUFFIX).partitions(1).replicas(1).config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(ORDER_EVENTS + DLT_SUFFIX)).build();
     }
 
     @Bean
     public NewTopic productEventsDlt() {
-        return TopicBuilder.name(PRODUCT_EVENTS + DLT_SUFFIX).partitions(1).replicas(1).build();
+        return TopicBuilder.name(PRODUCT_EVENTS + DLT_SUFFIX).partitions(1).replicas(1).config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(PRODUCT_EVENTS + DLT_SUFFIX)).build();
     }
 }

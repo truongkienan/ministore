@@ -1,6 +1,8 @@
 package com.ministore.customer.config;
 
+import com.ministore.common.kafka.TopicRetention;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.config.TopicConfig;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -46,6 +48,6 @@ public class KafkaConfig {
      */
     @Bean
     public NewTopic customerEventsDlt() {
-        return TopicBuilder.name(CUSTOMER_EVENTS + DLT_SUFFIX).partitions(1).replicas(1).build();
+        return TopicBuilder.name(CUSTOMER_EVENTS + DLT_SUFFIX).partitions(1).replicas(1).config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(CUSTOMER_EVENTS + DLT_SUFFIX)).build();
     }
 }
