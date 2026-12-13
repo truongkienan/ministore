@@ -33,28 +33,40 @@ Kafka only needs to hold events long enough for a consumer to recover from an ou
 payment get 30 days because reprocessing them has financial consequences and deserves a wider
 window.
 
-> **THE RETENTION COLUMN IS AN INTENTION, NOT THE RUNNING CONFIGURATION — MEASURED BY TASK-153
-> AGAINST A LIVE BROKER.** Nothing sets it. **No `NewTopic` declaration in this project calls
-> `.config(...)` at all**, so every topic takes the broker default, and that default is
-> `log.retention.hours=168` — **seven days, for all twelve topics.** `kafka-configs.sh
-> --describe` returns an empty dynamic-config set for `order-events` and `audit-events`; the
-> three topics the column says should keep 7 days are correct only by coincidence.
+> **THE RETENTION COLUMN IS NOW THE RUNNING CONFIGURATION — TASK-214, verified by reading it
+> back from the broker rather than from the declarations.** All twelve topics carry it:
 >
-> Two of these matter operationally rather than cosmetically. **`audit-events` is the audit
-> trail** and the column claims 365 days; `internal-identity-service`'s own `KafkaConfig`
-> javadoc even contrasts "audit-events' 365 days" with a parked record's shorter window. And
-> **every `.dlt` is also seven days**, while the dead-letter section below says 30 — so a parked
-> business event, which TASK-152 made an alertable condition precisely because it never took
-> effect, is **deleted a week later** whether or not anyone looked at it.
+> ```
+> audit-events             31536000000 ms  (365 days)
+> order-events             2592000000 ms  (30 days)
+> payment-events           2592000000 ms  (30 days)
+> customer-events          604800000 ms  (7 days)
+> product-events           604800000 ms  (7 days)
+> inventory-events         604800000 ms  (7 days)
+> every {topic}.dlt        2592000000 ms  (30 days)
+> ```
 >
-> Fixing this is a change to the running system rather than to this document, and it is not a
-> one-line one: Kafka applies a `NewTopic` config **only at creation**, so adding `.config(...)`
-> would correct a fresh environment while leaving these twelve topics exactly as they are — an
-> explicit `kafka-configs.sh --alter` is needed for the existing ones. That is the same
-> "whichever declaration wins the race wins permanently" property `TopicDeclarationTest` guards.
-> **TASK-214 is raised for it.** The column is left stating the intention, with this note, rather
-> than rewritten to say "7 days" everywhere — because the reasoning behind 30 and 365 is sound
-> and discarding it to make a table true would be the wrong correction.
+> **It took two changes, not one, and the reason is worth keeping.** Kafka applies a `NewTopic`
+> config **only at creation**, so the `.config(TopicConfig.RETENTION_MS_CONFIG, ...)` now on every
+> declaration fixes a *fresh* environment and would have left the existing twelve exactly as they
+> were. `infra/kafka/apply-retention.sh` does the `kafka-configs --alter` for those, and verifies
+> by asking the broker.
+>
+> **The values live in one place:** `com.ministore.common.kafka.TopicRetention`. Four topics are
+> declared by more than one service and `order-events.dlt` by four of them, so two declarers
+> disagreeing about retention would be a silent coin toss — the same "whichever declaration wins
+> the race wins permanently" property `TopicDeclarationTest` already guarded for partition counts.
+> Letting nobody choose removes the disagreement instead of asserting it afterwards, and that test
+> now also checks this table against the shared constants, in milliseconds, so the two cannot
+> drift.
+>
+> **What it was before, because the gap is instructive.** Measured by TASK-153 against a live
+> broker: **no `NewTopic` called `.config(...)` at all**, so every topic took
+> `log.retention.hours=168` — seven days. Three of the six matched this column by coincidence.
+> `audit-events` is the audit trail and kept a fifty-second of its stated year, and **every `.dlt`
+> kept 7 days where the dead-letter section below says 30** — so a parked business event, which
+> TASK-152 made alertable precisely because it never took effect, was deleted a week later
+> whether or not anyone had looked at it.
 
 **Partition counts are chosen deliberately.** Kafka can increase them later but never decrease,
 and increasing changes the key-to-partition mapping — which silently breaks ordering for keys
@@ -294,7 +306,7 @@ callbacks**. That is the whole point of self-contained events.
 Carries `variantId` and `warehouseId` so `inventory-service` can release the reservation without
 looking anything up.
 
-**`OrderShipped`**
+**`OrderShipped`** — published since TASK-169, and **two of the fields below are not sent**.
 
 ```json
 {
@@ -302,11 +314,23 @@ looking anything up.
   "orderNumber": "MS-20260921-0001",
   "customerId": "3b8d1f04-...",
   "customerEmail": "customer@example.com",
-  "trackingNumber": "VN123456789",
-  "carrier": "GHN",
   "shippedAt": "2026-09-22T08:00:00.000Z"
 }
 ```
+
+> **`trackingNumber` and `carrier` are specified above historically and are NOT populated.**
+> Nothing in order-service holds either: there is no tracking number, no carrier, and no column
+> for one — the "tracking" in `order_status_history` is the customer-facing status timeline
+> (TASK-095), a different thing. Omitting them is the additive-safe direction: a consumer reading
+> them gets null, and neither consumer reads them (inventory uses `orderId` to close holds,
+> notification uses the customer to address a despatch notice). Adding them later is additive;
+> making either **required** would not be. They are left in the record rather than deleted so
+> that the next person does not re-specify them believing they are new.
+>
+> **This event had NO PRODUCER for two phases while two services consumed it.** A comment in
+> order-service said "nothing consumes it yet", true when written and false afterwards, and the
+> cost was a stock figure that never fell — see `docs/docker.md`'s troubleshooting notes.
+> `ProducedEventCoverageTest` now asserts that every consumed type has a producer.
 
 **`OrderDelivered`**
 

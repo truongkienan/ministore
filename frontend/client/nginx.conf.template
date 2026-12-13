@@ -35,7 +35,26 @@ server {
     # 8080, not 80: nginx-unprivileged runs as uid 101 and an unprivileged
     # process cannot bind a port below 1024. Compose and Kubernetes publish
     # this; the backend images' EXPOSE convention is unaffected.
+    #
+    # BOTH ADDRESS FAMILIES, AND THE IPv6 LINE IS WHAT MAKES THE HEALTH CHECK
+    # WORK - TASK-169. `listen 8080` alone binds 0.0.0.0, IPv4 only. Every
+    # container health check in docker-compose.app.yml probes
+    # `http://localhost:<port>/`, and in these images `localhost` resolves to
+    # `::1` first; busybox wget does NOT fall back to the IPv4 address, so the
+    # probe was refused and BOTH frontends sat permanently `unhealthy`.
+    #
+    # The identical check works for the eleven JVM services because a JVM binds
+    # `:::<port>` - dual-stack, accepting IPv4 through the same socket. So the
+    # thirteen checks are the same text, and the two that failed differed in
+    # WHAT THE SERVER BINDS rather than in what the check says. Measured inside
+    # the running containers: 127.0.0.1:8080 OK, [::1]:8080 refused, and
+    # [::1]:8094 OK on catalog-service.
+    #
+    # Fixed here rather than by pointing the check at 127.0.0.1, so that all
+    # thirteen checks stay one form. A check that has to differ per image is
+    # how the next nginx service inherits this bug by copying a working one.
     listen       8080;
+    listen       [::]:8080;
     server_name  _;
 
     root  /usr/share/nginx/html;

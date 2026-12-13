@@ -170,7 +170,125 @@ Note also that **`docker images` and `docker image inspect` disagree**: the form
 342 MB where the latter said 106 MB for the same image, because `docker images` sums the
 multi-platform manifest. Publish the `inspect` figure.
 
+## A verified end-to-end run — TASK-169
+
+Done on 2026-12-13 against the full containerised stack: 19 containers, all healthy, with the
+complete purchase flow driven from **inside** the network. The scripts are committed at
+`infra/e2e/` so the run is repeatable rather than a claim.
+
+### The procedure
+
+```
+cd infra
+docker compose -f docker-compose.yml -f docker-compose.app.yml build
+docker compose -f docker-compose.yml up -d                       # datastores first
+docker compose -f docker-compose.yml -f docker-compose.app.yml up -d
+
+bash infra/e2e/register-service-clients.sh                        # once per fresh database
+docker exec -i ministore-postgres psql -U "$POSTGRES_SUPERUSER" -d ministore_address     < infra/postgres/dev-seed/01-address-hierarchy-dev.sql        # once per fresh volume
+
+docker run -d --name e2e-driver --network ministore     --entrypoint sleep curlimages/curl:latest infinity
+docker cp infra/e2e/purchase-flow.sh e2e-driver:/purchase-flow.sh
+docker exec -e ADMIN_USER -e ADMIN_PASS e2e-driver sh /purchase-flow.sh
+docker exec -e ADMIN_USER -e ADMIN_PASS -e ORDER_ID=... e2e-driver sh /purchase-flow-staff.sh
+```
+
+**Build first, start second**, and the datastores before the application tier: thirteen image
+builds compete with every health check, and each check is a process launch.
+
+**Driven from inside the network, not from the host.** Host port forwarding on this machine
+degrades before the engine does (v13.1) — health answered while POSTs on the same port never
+reached the service. Inside is also the stronger test: it proves service discovery by container
+name, which the host path cannot.
+
+### Two bootstrap steps a fresh database needs, and neither is automatic
+
+Both are deliberate, and both are invisible until something fails oddly.
+
+**Service clients must be registered.** `service_clients` is created with **no seed rows** — that
+migration says why in its own words, "a secret committed to a migration is a secret in git
+history" — and there is no registration *endpoint*. So a fresh database has an empty registry and
+the first service-to-service call fails. `infra/e2e/register-service-clients.sh` does it, reading
+secrets from git-ignored `infra/.env`, hashing through htpasswd on **stdin** rather than argv, and
+piping straight into psql. The scopes are not decoration: they become the token's authorities, and
+they were read off the `@PreAuthorize` annotations rather than guessed —
+`product:read` + `inventory:read` for cart and order, `customer:read` for notification.
+
+**The address fixture must be applied.** `infra/postgres/dev-seed/` is mounted nowhere, which that
+file states outright: "It runs only when a human runs it." Without it `countries` is empty, so
+every address creation fails and the purchase flow stops at the shipping address.
+
+### What a complete run proves
+
+| Step | Observed |
+|---|---|
+| 19 containers | all healthy, including both nginx frontends |
+| Product → publish → stock | created, published, 100 units received |
+| Registration → profile | the `customers` row arrives over Kafka in ~1s |
+| Shop search and product page | 200, found by `q=`, with a session attached |
+| Add to cart | 200 — proves the **three** hops a cart write takes: a service token over REST, catalog *and* inventory over gRPC |
+| Order with COD | 201, `MS-20261213-0002` |
+| Staff walk | CONFIRMED → PROCESSING → SHIPPED → DELIVERED, following `allowedTransitions` |
+| DELIVERED → CANCELLED | refused with **409**, as TASK-207 requires |
+| Stock | `on_hand=100 reserved=2` → **`on_hand=98 reserved=0`** — decremented exactly once |
+| Notifications | eight documents across both channels, including the despatch notice |
+
 ## Troubleshooting
+
+**Both frontends sit `unhealthy` for ever while serving perfectly.** The probe is
+`wget http://localhost:8080/` and nginx is configured `listen 8080`, which binds **0.0.0.0 —
+IPv4 only**. In these images `localhost` resolves to `::1` first and busybox wget does **not**
+fall back, so the probe is refused. Measured inside the container: `127.0.0.1:8080` OK,
+`[::1]:8080` refused. The identical probe works for the eleven JVM services because a JVM binds
+`:::<port>`, dual-stack, accepting IPv4 through the same socket — so **thirteen identical health
+checks, and the two that failed differed in what the SERVER binds, not in what the check says.**
+Fixed by adding `listen [::]:8080;`, so all thirteen checks stay one form; pointing the two
+checks at `127.0.0.1` instead would leave the next nginx service to inherit the bug by copying a
+working one. This was previously blamed on the engine's 500 storm (v13.2) and is not that.
+
+**The shop answers 200 to an anonymous request and 401 to a signed-in one.** `permitAll` governs
+**authorization, not authentication**. catalog-service had a single filter chain that listed
+`/api/v1/shop/**` as `permitAll` and then attached `oauth2ResourceServer` to the whole thing — so
+a bearer token present on a public path was still authenticated first, and this service trusts
+only the *internal* issuer, so a perfectly valid **customer** token was a 401 before authorization
+was ever consulted. The client's `authInterceptor` attaches the token to every `/api/` request, so
+the shop was broken for every signed-in shopper. Fixed with a separate chain for the public paths
+carrying **no resource server at all**. Check any service with one chain and a `permitAll` path;
+measured, catalog was the only one — cart and address accept a customer token on theirs.
+
+**A purchase runs to DELIVERED and stock never falls.** `on_hand` stays put while `reserved`
+climbs. order-service published OrderCreated, OrderConfirmed, three OrderStatusChanged and
+OrderDelivered — but **never OrderShipped**, which inventory-service branches on to close the
+holds (`case "OrderShipped" -> ship(order)`) and notification-service maps to a despatch notice.
+A comment written at TASK-103 said "nothing consumes it yet": true then, false once the consumers
+arrived. Nothing failed anywhere — the relay published every row it had and both consumers were
+healthy with no lag. Orphaned holds then accumulate against
+`ck_inventories_reserved_within_stock` until the variant cannot be ordered at all, so the wrong
+number comes a long time before the outage. `ProducedEventCoverageTest` in `common` now asserts
+that every consumed type has a producer.
+
+**`POST /api/v1/cart/items` answers 503 UPSTREAM_UNAVAILABLE.** A cart write touches **three**
+services and all three failures carry that same status; only cart-service's log names which:
+- `internal-identity refused the credentials for client 'cart-service' (401)` — the client is not
+  registered. Run `infra/e2e/register-service-clients.sh`.
+- `catalog refused cart-service's service token (PERMISSION_DENIED)` — registered, but without
+  `product:read` in its scopes.
+- a gRPC `Status{code=UNAVAILABLE}` — the host is wrong; `DEADLINE_EXCEEDED` means the channel
+  connected and a cold JVM was slow, which is what `TransientRetry` exists for.
+
+**A scope change has no effect.** `ServiceTokenClient` caches the token in a volatile field, so a
+caller keeps using the one minted before the change. Restart the caller, or wait for expiry.
+
+**The engine stops answering and `docker version` returns nothing.** Check the **host's** free
+memory, not just the engine's `MemTotal`. Measured on 2026-12-13: 15.7 GB total with **1.3 GB
+free** — `vmmemWSL` holding 5.2 GB, an IDE 2.4 GB, and the engine carrying a second project's
+12-container cluster beside this stack. With Docker stopped and the only distro already stopped,
+`wsl --shutdown` returned **7.1 GB**. The per-container memory limits (v13.4) were a real defect
+fixed and were never the whole cause.
+
+**`docker exec ... sh /script.sh` says `can't open C:/Program Files/Git/script.sh`.** Git Bash
+rewrites a leading `/` in an argument to its install path. Set `MSYS_NO_PATHCONV=1`, or write the
+path as `//script.sh`.
 
 **A container is `unhealthy` but the service answers.** Check the port in the healthcheck against
 the service's own: a wrong port marks a perfectly well service unhealthy, and every

@@ -23,7 +23,7 @@ COPY . .
 # of eleven images would multiply the slowest step by eleven. This is the same
 # invocation CLAUDE.md's Local commands table already uses for `common`.
 #
-# -DskipTests deliberately: the suite needs PostgreSQL, Redis, Kafka and
+# -Dmaven.test.skip=true, not -DskipTests: the suite needs PostgreSQL, Redis, Kafka and
 # MongoDB through Testcontainers, which would mean a Docker daemon inside the
 # build. CI runs it in its own job (TASK-163) where those containers exist, and
 # an image build that cannot run the tests should not appear to.
@@ -37,7 +37,7 @@ COPY . .
 # leave a truncated or half-written file in the cache, which then poisons
 # every later build until somebody clears it. locked serialises the Maven
 # stage instead, which costs wall time and cannot corrupt anything.
-RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked     mvn -B --no-transfer-progress -pl services/order-service -am -DskipTests package
+RUN --mount=type=cache,target=/root/.m2/repository,sharing=locked     mvn -B --no-transfer-progress -pl services/order-service -am -Dmaven.test.skip=true package
 
 # ---------------------------------------------------------------------------
 # Runtime stage

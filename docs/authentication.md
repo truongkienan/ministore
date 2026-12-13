@@ -539,6 +539,42 @@ A customer token presented here fails at the gateway's **signature** check, beca
 signed with the customer key pair and the dashboard route trusts only the internal one. It never
 reaches the audience check.
 
+## A public path must not run the resource server — TASK-169
+
+**`permitAll` governs authorization, not authentication**, and treating the two as one shipped a
+live defect: the storefront answered **200 to an anonymous request and 401 to the same request
+carrying a valid customer token.**
+
+catalog-service had a single filter chain that listed `/api/v1/shop/**`, `/media/**` and
+`/actuator/**` as `permitAll` and then attached `oauth2ResourceServer` to the whole chain. A
+bearer token present on a permitAll path is therefore still **authenticated** — and this service
+trusts only the internal issuer, so a storefront token failed verification and became a 401
+**before authorization was ever consulted.** The client's `authInterceptor` attaches the access
+token to every `/api/` request, so every signed-in shopper got a broken shop.
+
+**The rule, which generalises past this one service:** a path that does not care who the caller is
+must not try to find out. If a chain contains any path whose answer is the same for everyone, that
+path belongs in its own chain with **no resource server at all** — not in a shared chain with
+`permitAll`.
+
+catalog-service now has two chains, the public one first by `@Order`, and the negative case is
+asserted: `/api/v1/admin/products` with a customer token stays **401**. Measured across all eight
+services with public paths, catalog was the only one affected; cart-service and address-service
+accept a customer token on theirs, because both already trust the storefront issuer for their own
+reasons.
+
+Accepted cost: a storefront endpoint cannot see the caller's identity. None needs to today.
+Reversal trigger: a shop endpoint that must vary by customer — personalised pricing is the obvious
+one — at which point that path moves to a chain verifying the **storefront** issuer rather than
+being folded back in beside the internal one.
+
+**Why no test caught it, which is the part worth keeping.** The Angular specs use
+`HttpTestingController` and never reach a real service. `CatalogTokenTest` proves that *bad*
+tokens are refused, which is a different question from whether a *valid foreign* token is ignored
+on a public path. And no page had ever been loaded against a running catalog-service with a
+session (v11.58). The three together meant a 401 on the shop's main read path survived every
+green suite.
+
 ## Consequences for other documents
 
 - **`internal_refresh_tokens` is added** to `internal-identity-service`, mirroring the customer

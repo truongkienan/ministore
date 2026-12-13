@@ -1,7 +1,9 @@
 package com.ministore.payment.config;
 
 import com.ministore.common.kafka.KafkaErrorHandlingAutoConfiguration;
+import com.ministore.common.kafka.TopicRetention;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.config.TopicConfig;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -46,6 +48,7 @@ public class KafkaConfig {
         return TopicBuilder.name(PAYMENT_EVENTS)
             .partitions(6)
             .replicas(1)
+            .config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(PAYMENT_EVENTS))
             .build();
     }
 
@@ -77,6 +80,7 @@ public class KafkaConfig {
         return TopicBuilder.name(ORDER_EVENTS + KafkaErrorHandlingAutoConfiguration.DLT_SUFFIX)
             .partitions(1)
             .replicas(1)
+            .config(TopicConfig.RETENTION_MS_CONFIG, TopicRetention.forTopic(ORDER_EVENTS + KafkaErrorHandlingAutoConfiguration.DLT_SUFFIX))
             .build();
     }
 

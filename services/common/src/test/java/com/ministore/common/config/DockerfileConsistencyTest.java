@@ -88,8 +88,10 @@ class DockerfileConsistencyTest {
         "java as PID 1, so SIGTERM arrives and shutdown is graceful",
         "sharing=locked",
         "a serialised Maven cache - Compose builds in parallel, eleven Maven processes would share",
-        "-am -DskipTests package",
-        "building four modules rather than all fourteen, eleven times over"
+        "-am -Dmaven.test.skip=true package",
+        "building four modules rather than all fourteen, eleven times over - and skipping test "
+            + "COMPILATION, not just execution: -DskipTests still compiles the test sources into "
+            + "an image that will never run them (TASK-215, measured at 61 files and 5s per image)"
     ));
 
     private static final Pattern EXPOSE = Pattern.compile("(?m)^EXPOSE\\s+(.+)$");

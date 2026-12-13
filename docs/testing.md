@@ -639,6 +639,28 @@ the only way to see it for real — the payment stays AUTHORIZED and waits for t
 has **not** been run against the live sandbox; its behaviour in this codebase comes from
 PayPal's documented shape, which `PayPalCaptureShapeTest` pins and the code says plainly.
 
+## The end-to-end runs are scripted, not narrated — TASK-169
+
+`infra/e2e/purchase-flow.sh` and `purchase-flow-staff.sh` drive E2E-01 against the containerised
+stack, and `register-service-clients.sh` does the one bootstrap step a fresh database needs. They
+are committed so that "the purchase flow works" is repeatable rather than a claim about one
+afternoon.
+
+They are POSIX `sh` and run **inside** a container on the `ministore` network, because host port
+forwarding on this machine degrades before the engine does (v13.1) — and because running inside
+proves service discovery by container name, which the host path cannot.
+
+**Three things these scripts got wrong are worth more than the scripts.** A readiness check that
+read `200` from `GET /admin/stock/{id}` **passed vacuously at 0s**, because that endpoint returns
+a list and a missing row is `200 []` — v11.40's shape exactly, and the fix is to require a row
+rather than a status. A transition walk **guessed the forward chain** and stalled at CONFIRMED,
+whose permitted set is `{PROCESSING, CANCELLED}`; v11.23 says the edges are not derivable from the
+status names, which is why the API returns them, and a preference list must also exclude CANCELLED
+explicitly or it cancels the order and reports progress. And a `die()` that dumped the response
+body **printed a real access and refresh token** when a failure landed on a login response — so
+both scripts redact token-shaped fields, and truncation alone would not have helped because a
+token is the first field of that response.
+
 ## The end-to-end scenarios live next door — TASK-182
 
 [e2e-scenarios.md](e2e-scenarios.md) is the specification for Phase 19: what each run does and

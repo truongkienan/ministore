@@ -98,12 +98,11 @@ The order is dependency-driven, not preference.
 
 | # | Next step | Why first |
 |---|---|---|
-| 2 | **A cluster that fits, then TASK-177 and TASK-181** | Everything in Phase 19 waits on a running system, and the node is the blocker rather than the manifests. The manifests are verified client-side and three cluster-only defects have already been found and fixed by applying them |
-| 3 | **TASK-183–188 — the end-to-end runs** | The scenarios are specified. **Note E2E-02's precondition: a USD-priced product must exist first**, because the dev catalogue's only product is VND and VND cannot settle |
-| 4 | **Multi-key JWT verification keyed on `kid`** | Required before any key rotation can be scheduled. Until it exists, a cadence is a number nobody could follow |
-| 5 | **TASK-214 — alter Kafka retention** | A parked DLT record currently disappears after a week |
-| 6 | **Decide `product_reviews`: build it or remove it from the ownership map** | A specified table that does not exist is a trap for anyone comparing the map against a live database |
-| 7 | **TASK-215 — stop compiling tests in image builds** | Pure build time, no behaviour |
+| 1 | **A cluster that fits, then TASK-177 and TASK-181** | Everything in Phase 19 waits on a running system, and the node is the blocker rather than the manifests. The manifests are verified client-side and three cluster-only defects have already been found and fixed by applying them |
+| 2 | **TASK-183–188 — the end-to-end runs** | The scenarios are specified. **Note E2E-02's precondition: a USD-priced product must exist first**, because the dev catalogue's only product is VND and VND cannot settle |
+| 3 | **Multi-key JWT verification keyed on `kid`** | Required before any key rotation can be scheduled. Until it exists, a cadence is a number nobody could follow |
+| 4 | **Decide `product_reviews`: build it or remove it from the ownership map** | A specified table that does not exist is a trap for anyone comparing the map against a live database |
+| 5 | **TASK-217 — share the Java comment stripper the invariant guards each copy** | Six guards carry one of two implementations and **both treat `//` inside a string literal as a comment**, so a guard run over a file with a URL in code silently drops the rest of that line. Measured: three such lines in two files today, which is why it has never fired. Fix the string handling, probe it, then share it |
 
 ## 4. What this project got right, and what it cost
 
