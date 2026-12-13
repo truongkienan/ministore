@@ -393,6 +393,97 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   make the development file's host-services mode redundant, the two can merge — at which point
   the port-clash objection disappears because nothing would be running on the host.
 
+- **NGINX serves the static apps and owns the edge; the gateway owns everything that has to
+  understand the request** (TASK-178). The task names three possible roles and the answer
+  differs for each, so they are answered separately rather than as one choice:
+
+  | Role | Answer | Where it is |
+  |---|---|---|
+  | Serving the built Angular static files | **Yes** | one `nginxinc/nginx-unprivileged:1.29-alpine` image per app (TASK-165) |
+  | Edge reverse proxy in front of the API gateway | **Yes — but never as a hop of its own** | the frontends' own server block under Compose; the Ingress controller in Kubernetes |
+  | Kubernetes ingress controller | **Yes — ingress-nginx** | `ingressClassName: nginx` (TASK-175) |
+
+  **There is deliberately no standalone edge-proxy container, and that is forced by a decision
+  already taken.** Both production bundles are built with an EMPTY `apiBaseUrl` (v11.25), so the
+  app calls `/api/v1/...` against **its own origin** — which means whatever serves the app must
+  also answer `/api` on that origin. The thing already serving the app is NGINX. Adding a
+  separate edge NGINX in front of it would make the chain browser → edge → web → gateway →
+  service, where the edge's entire contribution is a `proxy_pass` the web tier already has.
+
+  So the same concern is configured in two places and they do not overlap at runtime: under
+  Compose the frontend's `location ^~ /api/` carries it, and in Kubernetes the Ingress's `/api`
+  path rule takes precedence over its `/` rule, so the frontend's proxy is **never reached**.
+  One image serves both. The duplication is real and deliberate, not an oversight.
+
+  **The division of responsibility, and the rule that decides a new case:**
+
+  | Concern | Owner | Why that side |
+  |---|---|---|
+  | TLS termination, HTTP→HTTPS | NGINX | One place holds the certificate. Terminating per service would mean mounting a key into eleven pods to protect traffic that never leaves the pod network. |
+  | Static files, SPA history fallback | NGINX | A JVM serving `index.html` spends a request thread and heap on a file read. |
+  | Compression | NGINX | Depends on bytes and `Accept-Encoding`, nothing else. |
+  | Request size limits | NGINX **and** the service — not a duplicate; see below | |
+  | Rate limiting on authentication endpoints | NGINX (TASK-180) | It must refuse **before** the request costs a thread; a limiter inside the thing being protected still pays for the attack. |
+  | Routing a path to a service | Gateway | Routes change when services change, and `RouteCoverageTest` already guards that pairing. |
+  | Token validation | Gateway | Two issuers, two key pairs, two account domains; selecting a decoder by route family is an application decision (TASK-047). |
+  | CORS | Gateway | |
+  | Stripping inbound `X-User-*` | Gateway | |
+  | Correlation IDs | `common`, via the gateway | |
+
+  **The deciding question for anything new: does this concern need to know what the request
+  MEANS?** If the bytes, the headers and the socket are enough, it is NGINX's. If answering it
+  requires knowing which service owns the path, which issuer signed the token, or what the
+  business rule is, it is the gateway's.
+
+  **Three near-duplicates, resolved explicitly, because a concern implemented twice is one that
+  gets fixed in the wrong copy:**
+  - **CORS belongs to the gateway alone.** The Ingress sets no `cors-allow-origin` annotation.
+    In production both apps are same-origin and **no preflight is ever issued**; development is
+    cross-origin and the gateway's `corsConfigurationSource` with `setAllowCredentials(true)` is
+    what answers it. Two implementations would mean development exercises one and production the
+    other — the configuration nobody runs being the one that matters.
+  - **Identity-header stripping belongs to the gateway alone.** `IdentityHeaderStrippingFilter`
+    removes any inbound `X-User-*`, and nothing downstream reads such a header anyway (v12.4).
+    The edge is configured not to **invent** one, which is a different thing from stripping it.
+  - **Body size is NOT a duplicate although both sides have a limit.** The Ingress's
+    `proxy-body-size: 10m` refuses the bytes before a request thread is taken; catalog-service's
+    multipart limit is what turns an oversized upload into a typed 400 with a code a client can
+    act on. Different failure at a different cost, and both are wanted.
+
+  **`/media` STAYS WITH catalog-service, which reverses what v5.4 intended for this task.** That
+  entry reads "serving is temporarily done by catalog-service via a `WebMvcConfigurer`; TASK-178
+  moves it to NGINX". It does not move, for two reasons that only became visible once Phase 17
+  existed:
+  - NGINX can serve `/media` from disk only with the media volume mounted into the **web tier**.
+    Under Compose that is a shared named volume; in Kubernetes it needs **ReadWriteMany**, which
+    the storage class here does not offer. v5.4's own reversal trigger for object storage was
+    "catalog-service running more than one replica" — the same constraint from the other side.
+  - It would give the write path and the read path **different owners across a shared mutable
+    volume**, which is the coupling a service boundary exists to prevent. Upload validates by
+    magic bytes and names the file itself (`UUID.randomUUID() + extension`,
+    `ImageStorageService`); a second process serving that directory would depend on an invariant
+    nothing enforces at the boundary between them.
+
+  Nothing stored changes either way — `product_images.url` is relative by v5.4's design — so
+  this stays cheap to reverse.
+
+  **Writing it down found a defect, which is the usual yield here.** A media filename is a
+  generated UUID, so a `/media/...` URL is **immutable by construction**: replacing an image
+  produces a new UUID, never a new body at the old one. But `/media/` is proxied today with **no
+  cache headers at all**, and the `^~` on that prefix deliberately stops the immutable-asset
+  regex from matching it — it has to, because that regex ends in `try_files $uri =404` and would
+  404 every product image (measured, v12.9). So every image on every page revalidates against
+  catalog-service for ever. **TASK-179 adds the header**; it is configuration, which is that
+  task, not this one.
+
+  Accepted cost: `/media` is the one path where the JVM does work NGINX would do better — an
+  image request occupies a Tomcat thread and a heap buffer in catalog-service. With the cache
+  header above, a returning visitor pays it once per image.
+
+  Reversal trigger: media traffic showing as a measurable share of catalog-service's thread pool
+  or heap, or the move to object storage v5.4 already holds a trigger for — at which point
+  `/media` points at that store and neither NGINX nor catalog-service serves the bytes.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for

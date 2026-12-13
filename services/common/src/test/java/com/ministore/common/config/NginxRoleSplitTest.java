@@ -1,0 +1,180 @@
+package com.ministore.common.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Guards TASK-178's role split between NGINX and Spring Cloud Gateway.
+ *
+ * <p>The decision itself is recorded in {@code docs/architecture.md}: NGINX owns transport - TLS,
+ * static files, compression, rate limiting - and the gateway owns everything that has to
+ * understand the request: routing, token validation, CORS, per-route policy.
+ *
+ * <p>What needs a test is not the split but its NON-DUPLICATION. A concern implemented on both
+ * sides does not fail; it works twice, and then gets fixed in whichever copy the next person
+ * finds. Each assertion here names the duplicate it prevents, so a deliberate change reads as
+ * "update the decision in architecture.md", not "the test is wrong".
+ *
+ * <p>No Docker, no cluster: this reads the manifests and the sources as text.
+ */
+class NginxRoleSplitTest {
+
+  private static final Path ROOT = Path.of("..", "..").normalize();
+  private static final Path INGRESS = ROOT.resolve("deploy/k8s/base/ingress.yaml");
+  private static final Path GATEWAY_SRC = ROOT.resolve("services/api-gateway/src/main");
+  private static final Path ARCHITECTURE = ROOT.resolve("docs/architecture.md");
+
+  /**
+   * Both yaml and the nginx template use {@code #} for comments, and every requirement in this
+   * project is explained in a comment above the line that satisfies it. v12.3 records a guard that
+   * accused all nine correct services because it counted the explanations - so comments come off
+   * before anything is counted. The ingress manifest mentions {@code X-User-*} in prose for exactly
+   * this reason.
+   */
+  private static String codeOf(Path file) throws IOException {
+    String text = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n");
+    List<String> kept = new ArrayList<>();
+    for (String line : text.split("\n")) {
+      kept.add(line.substring(0, commentStartsAt(line)));
+    }
+    return String.join("\n", kept);
+  }
+
+  /**
+   * Where a comment begins, by yaml's own rule - which nginx shares: a {@code #} opens a comment
+   * when it is at the start of the line or follows whitespace, and is a literal character
+   * otherwise. One mechanism rather than two.
+   *
+   * <p>A first draft dropped whole-line comments in one branch and truncated trailing ones in
+   * another. A probe disabling the first came back UNCAUGHT, because the second was already
+   * truncating an INDENTED whole-line comment to its leading spaces - the two overlapped
+   * everywhere except a comment at column 0, and the input has no X-User-* there. v11.33's
+   * redundant-guard shape, found the same way: by a probe that caught nothing.
+   */
+  private static int commentStartsAt(String line) {
+    for (int i = 0; i < line.length(); i++) {
+      if (line.charAt(i) == '#' && (i == 0 || Character.isWhitespace(line.charAt(i - 1)))) {
+        return i;
+      }
+    }
+    return line.length();
+  }
+
+  private static String sourcesOf(Path dir) throws IOException {
+    try (Stream<Path> files = Files.walk(dir)) {
+      List<Path> java = files.filter(Files::isRegularFile).toList();
+      StringBuilder all = new StringBuilder();
+      for (Path f : java) {
+        all.append(Files.readString(f, StandardCharsets.UTF_8)).append('\n');
+      }
+      return all.toString();
+    }
+  }
+
+  @Test
+  @DisplayName("CORS is answered by the gateway and never by the edge")
+  void corsBelongsToTheGatewayAlone() throws IOException {
+    assertThat(sourcesOf(GATEWAY_SRC))
+        .as("the gateway owns CORS - two implementations would mean development exercises "
+            + "one and production the other")
+        .contains("CorsConfigurationSource");
+
+    assertThat(codeOf(INGRESS))
+        .as("the Ingress must not answer CORS as well; in production both apps are same-origin "
+            + "and no preflight is ever issued (TASK-178)")
+        .doesNotContain("cors-allow-origin")
+        .doesNotContain("enable-cors");
+  }
+
+  @Test
+  @DisplayName("the edge does not invent an identity header, and the gateway strips inbound ones")
+  void identityHeadersBelongToTheGatewayAlone() throws IOException {
+    assertThat(Files.exists(
+            GATEWAY_SRC.resolve("java/com/ministore/gateway/web/IdentityHeaderStrippingFilter.java")))
+        .as("the gateway is where an inbound X-User-* is removed (v12.4)")
+        .isTrue();
+
+    List<Path> edgeFiles = List.of(
+        INGRESS,
+        ROOT.resolve("frontend/client/nginx.conf.template"),
+        ROOT.resolve("frontend/dashboard/nginx.conf.template"));
+    for (Path file : edgeFiles) {
+      assertThat(codeOf(file).toLowerCase())
+          .as("%s must not SET an identity header - stripping one is the gateway's job, and "
+              + "inventing one at the edge is what makes the strip necessary", file)
+          .doesNotContain("x-user");
+    }
+  }
+
+  @Test
+  @DisplayName("TLS terminates at the edge, not in a service")
+  void tlsBelongsToTheEdgeAlone() throws IOException {
+    String ingress = codeOf(INGRESS);
+    assertThat(ingress)
+        .as("the Ingress terminates TLS and redirects plain HTTP - the storefront's refresh "
+            + "cookie is HttpOnly (TASK-209) and a cookie sent once over HTTP is disclosed")
+        .contains("tls:")
+        .contains("ssl-redirect");
+
+    try (Stream<Path> ymls = Files.walk(ROOT.resolve("services"))) {
+      List<Path> mains = ymls.filter(Files::isRegularFile)
+          .filter(p -> p.getFileName().toString().startsWith("application")
+              && p.getFileName().toString().endsWith(".yml")
+              && p.toString().replace('\\', '/').contains("/src/main/"))
+          .toList();
+      assertThat(mains).as("the scan found the service ymls").isNotEmpty();
+      for (Path yml : mains) {
+        assertThat(codeOf(yml))
+            .as("%s must not terminate TLS itself; one place holds the certificate (TASK-178)", yml)
+            .doesNotContain("ssl:");
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("rate limiting is NGINX's, so the gateway declares none")
+  void rateLimitingBelongsToTheEdgeAlone() throws IOException {
+    String gateway = sourcesOf(GATEWAY_SRC);
+    assertThat(gateway)
+        .as("TASK-178 puts rate limiting at NGINX because it must refuse before the request "
+            + "costs a thread - a limiter inside the thing being protected still pays for the "
+            + "attack. If this is being reversed, change the decision in architecture.md first")
+        .doesNotContain("RequestRateLimiter")
+        .doesNotContain("redis-rate-limiter");
+  }
+
+  @Test
+  @DisplayName("the role split is recorded where the next session will read it")
+  void theDecisionIsWrittenDown() throws IOException {
+    String architecture = Files.readString(ARCHITECTURE, StandardCharsets.UTF_8);
+    assertThat(architecture)
+        .as("rule 1's resumability clause - a decision that exists only in a commit message "
+            + "is one the next session re-derives")
+        .contains("TASK-178")
+        .contains("Kubernetes ingress controller")
+        .contains("Edge reverse proxy in front of the API gateway");
+  }
+
+  @Test
+  @DisplayName("the scans found their input")
+  void theScansFoundTheirInput() throws IOException {
+    assertThat(Files.exists(INGRESS)).isTrue();
+    assertThat(codeOf(INGRESS)).contains("kind: Ingress");
+    assertThat(sourcesOf(GATEWAY_SRC)).contains("SecurityFilterChain");
+    // codeOf must strip comments, or the x-user assertion above passes for the wrong reason.
+    assertThat(Files.readString(INGRESS, StandardCharsets.UTF_8))
+        .as("the ingress explains the X-User-* position in prose, which is the input that "
+            + "makes comment-stripping load-bearing rather than tidy")
+        .contains("X-User-*");
+    assertThat(codeOf(INGRESS)).doesNotContain("X-User-*");
+  }
+}

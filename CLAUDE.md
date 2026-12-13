@@ -352,6 +352,36 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-178 IS DONE AND NGINX'S THREE ROLES HAVE THREE DIFFERENT ANSWERS (v14.6).** Static
+  files: **yes**, one nginx image per app. Ingress controller: **yes**, ingress-nginx. Edge
+  reverse proxy: **yes, but never as a hop of its own, and that is FORCED** - both production
+  bundles carry an EMPTY `apiBaseUrl`, so each app calls `/api` on its own origin, so **whatever
+  serves the app must also answer `/api`**, and that is already nginx.
+- **THE SPLIT IS RECORDED AS A QUESTION, NOT ONLY A TABLE (v14.6): does the concern need to know
+  what the request MEANS?** Bytes, headers and socket -> nginx. Which service owns the path,
+  which issuer signed the token, what the business rule is -> the gateway.
+- **WHAT NEEDED A TEST WAS THE NON-DUPLICATION (v14.6).** A concern implemented on both sides
+  does not fail - **it works twice, and then gets fixed in whichever copy the next person
+  finds.** CORS is the gateway's alone (**no preflight is ever issued in production**, so two
+  implementations would mean development exercises one and production the other); identity
+  headers are the gateway's alone (the edge is configured not to **invent** one, a different
+  thing from stripping it); **body size is NOT a duplicate** - the Ingress refuses the bytes
+  before a thread is taken, Spring's limit makes the same request a typed 400.
+- **`/media` STAYS WITH catalog-service, REVERSING v5.4's INTENT FOR THIS TASK (v14.6).** nginx
+  could serve it only with the media volume in the **web tier**, which needs **ReadWriteMany** in
+  Kubernetes - v5.4's own object-storage trigger was "catalog-service running more than one
+  replica", the same constraint from the other side - and it would split the write and read paths
+  across a shared mutable volume.
+- **EVERY PRODUCT IMAGE REVALIDATES ON EVERY PAGE VIEW, FOUND BY WRITING THE DECISION DOWN
+  (v14.6).** A media filename is a generated UUID, so a `/media/...` URL is **immutable by
+  construction** - but `/media/` is proxied with **no cache headers at all**, and the `^~` there
+  deliberately stops the immutable-asset regex matching it, since that regex ends
+  `try_files $uri =404` and would 404 every image. **TASK-179 adds the header.**
+- **A PROBE CAUGHT NOTHING AND FOUND A REAL DEFECT IN MY OWN GUARD, v11.33's SHAPE AGAIN
+  (v14.6).** Two comment-stripping branches overlapped everywhere except column 0, so disabling
+  one changed nothing. One mechanism now, implementing yaml's actual rule. **And the stripping is
+  load-bearing**: the Ingress explains its `X-User-*` position in prose above satisfying it, so a
+  naive absence check fails on the project's own documentation - asserted in both directions.
 - **THE MANIFESTS RAN ON A REAL CLUSTER, AND NO REGISTRY WAS NEEDED (v14.5).** Docker Desktop's
   Kubernetes was already enabled with **ingress-nginx installed**, and it **shares the Docker
   image store** - so tagging the local images as `ghcr.io/truongkienan/ministore/<name>:main` and
@@ -1946,7 +1976,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.5. Read the recent entries before starting a task — several record
+- Change Log is at v14.6. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
