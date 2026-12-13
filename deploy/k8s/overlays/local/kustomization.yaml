@@ -15,6 +15,24 @@ resources:
   - ../../base
 
 # ---------------------------------------------------------------------------
+# The namespace, AGAIN - and the repetition is load-bearing (TASK-177).
+# ---------------------------------------------------------------------------
+# The base already says `namespace: ministore`, and that is NOT enough. A
+# kustomization's namespace transformer applies to the resources THAT
+# kustomization builds; the `secretGenerator` below creates its resources in
+# THIS overlay, after the base has already been built, so the base's transformer
+# never sees them.
+#
+# MEASURED, and it is the quietest failure in this directory: without this line
+# both generated Secrets are namespace-less, `kubectl apply` puts them in the
+# CURRENT CONTEXT namespace - `default` - and the apply reports
+# "secret/ministore-credentials configured", which is true. Every pod in
+# `ministore` then sits in ContainerCreating for ever with
+# `secret "ministore-credentials" not found`, and nothing in the output of the
+# apply suggests the secret went anywhere at all.
+namespace: ministore
+
+# ---------------------------------------------------------------------------
 # The credentials - TASK-171.
 # ---------------------------------------------------------------------------
 # GENERATED at apply time from git-ignored files, not committed as a manifest.

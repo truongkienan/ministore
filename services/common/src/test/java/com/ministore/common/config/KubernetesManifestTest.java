@@ -828,4 +828,79 @@ class KubernetesManifestTest {
             return List.of();
         }
     }
+
+    /**
+     * TASK-177, measured on a real cluster and invisible to every client-side check before it.
+     *
+     * <p>A kustomization's namespace transformer applies to the resources THAT kustomization
+     * builds. The overlay's {@code secretGenerator} creates its resources in the overlay, after
+     * the base has been built, so the base's {@code namespace: ministore} never reaches them.
+     *
+     * <p>The failure is the quietest in this directory: the generated Secrets come out
+     * namespace-less, {@code kubectl apply} puts them in the CURRENT CONTEXT namespace, and the
+     * apply prints {@code secret/ministore-credentials configured} - which is true. Every pod in
+     * {@code ministore} then waits in ContainerCreating for ever with
+     * {@code secret "ministore-credentials" not found}, and nothing in the apply's own output
+     * hints that the secret went somewhere else.
+     */
+    @Test
+    @DisplayName("every overlay declares the namespace itself, not only the base")
+    void eachOverlayDeclaresTheNamespace() throws IOException {
+        List<Path> overlays = overlayKustomizations();
+        assertThat(overlays).as("the scan found at least one overlay").isNotEmpty();
+
+        for (Path kustomization : overlays) {
+            String text = read(kustomization);
+            boolean generates = text.contains("secretGenerator:") || text.contains("configMapGenerator:");
+            if (!generates) {
+                continue;
+            }
+            assertThat(text.lines().map(String::strip))
+                .as("%s generates resources of its own, so it must namespace them itself - "
+                    + "the base's transformer cannot reach a resource the overlay creates "
+                    + "(TASK-177)", kustomization)
+                .contains("namespace: " + NAMESPACE);
+        }
+    }
+
+    /**
+     * TASK-177, the second cluster-only defect and the same cause as the first.
+     *
+     * <p>{@code envFrom} injects every key of a Secret UNDER ITS OWN NAME - it cannot rename one.
+     * So a datastore image whose entrypoint reads {@code POSTGRES_PASSWORD} does not receive it
+     * from a Secret key called {@code POSTGRES_SUPERUSER_PASSWORD}, however correct the manifest
+     * looks and however certainly the key exists.
+     *
+     * <p>Both manifests renamed the USERNAME with an explicit {@code secretKeyRef} and stopped one
+     * line short of the password. postgres answered "Database is uninitialized and superuser
+     * password is not specified"; mongo answered "missing 'MONGO_INITDB_ROOT_USERNAME' or
+     * 'MONGO_INITDB_ROOT_PASSWORD'" - **naming the variable it wanted rather than the key we
+     * supplied**, which is exactly why comparing the manifest against the Secret's key list finds
+     * nothing wrong.
+     */
+    @Test
+    @DisplayName("a datastore image's own variables are set explicitly, since envFrom cannot rename")
+    void imageRequiredVariablesAreSetExplicitly() throws IOException {
+        Map<String, List<String>> required = Map.of(
+            "postgres.yaml", List.of("POSTGRES_USER", "POSTGRES_PASSWORD"),
+            "mongo.yaml", List.of("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"));
+
+        for (Map.Entry<String, List<String>> entry : required.entrySet()) {
+            Path file = K8S.resolve("base").resolve(entry.getKey());
+            assertThat(Files.exists(file)).as("%s exists", file).isTrue();
+            List<String> declared = read(file).lines()
+                .map(String::strip)
+                .filter(l -> l.startsWith("- name: "))
+                .map(l -> l.substring("- name: ".length()))
+                .toList();
+
+            for (String variable : entry.getValue()) {
+                assertThat(declared)
+                    .as("%s must set %s as an explicit env entry - envFrom injects a Secret key "
+                        + "under its own name and cannot rename it, so the image never sees this "
+                        + "variable (TASK-177, measured)", entry.getKey(), variable)
+                    .contains(variable);
+            }
+        }
+    }
 }

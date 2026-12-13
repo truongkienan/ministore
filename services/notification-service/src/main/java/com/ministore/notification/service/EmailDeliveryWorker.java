@@ -91,7 +91,7 @@ public class EmailDeliveryWorker {
     @Scheduled(fixedDelayString = "${ministore.notification.email.interval:60000}")
     public void deliverPending() {
         List<Notification> owed = notifications
-            .findByStatusInAndCreatedAtBeforeOrderByCreatedAtAsc(
+            .findByStatusInAndCreatedAtLessThanEqualOrderByCreatedAtAsc(
                 List.of(NotificationStatus.PENDING, NotificationStatus.FAILED),
                 Instant.now(),
                 PageRequest.of(0, batchSize));
