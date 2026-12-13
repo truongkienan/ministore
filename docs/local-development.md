@@ -56,16 +56,63 @@ docker compose --profile tools up -d
 | Service | Host port | Notes |
 |---|---|---|
 | PostgreSQL | 5432 | |
-| MongoDB | 27017 | |
+| MongoDB | 27017 | notification-service only — the project's one MongoDB consumer (TASK-111) |
 | `redis-cache` | 6379 | `allkeys-lru`, no persistence |
 | `redis-state` | 6380 | `noeviction`, AOF — carts live here |
 | Kafka | 9092 | external listener |
 | Kafka UI | 8081 | profile `tools` |
-| `api-gateway` | 8090 | run from the host, not a container |
+| MailHog | 8025 | the local mail catcher; nothing leaves the machine (TASK-114) |
+| `api-gateway` | 8090 | |
+| `customer-auth-service` | 8091 | |
+| `internal-identity-service` | 8092 | |
+| `address-service` | 8093 | |
+| `catalog-service` | 8094 | gRPC on **9094** |
+| `inventory-service` | 8095 | gRPC on **9095** |
+| `customer-service` | 8096 | |
+| `cart-service` | 8097 | |
+| `order-service` | 8098 | |
+| `payment-service` | 8099 | |
+| `notification-service` | **8100** | the eleventh service (TASK-110); 8090–8099 were full |
+| `client` (Angular) | 4200 | |
+| `dashboard` (Angular) | 4201 | |
 
 **Port 8080 is unavailable on this machine** — Jenkins holds it permanently. That is why Kafka UI
-uses 8081 and the gateway uses 8090, rather than their conventional defaults. Services added
-later should take 8091 onward.
+uses 8081 and the gateway uses 8090, rather than their conventional defaults.
+
+**A port is written by hand in four places** and `ServicePortTest` plus `DockerfileConsistencyTest`
+compare them: the service's `application.yml` default, `start-all.sh`'s `SERVICES` array, the
+parent pom's module list, and the Dockerfile's `EXPOSE`. **Two services on one port is loud; the
+four files disagreeing is quiet** — a yaml defaulting elsewhere makes the launcher call a healthy
+service dead, and a wrong `EXPOSE` publishes or probes a port nothing listens on while the service
+inside is perfectly healthy. The **gRPC ports are covered only by the Dockerfile guard**:
+`start-all.sh` waits on HTTP health alone, so 9094 and 9095 are invisible to it.
+
+## Three ways to run this, and when each is right
+
+| Mode | Command | When |
+|---|---|---|
+| **Services on the host** | `./start-all.sh` | Normal development: fast restarts, a debugger attaches, one service at a time |
+| **Everything in containers** | `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml up -d --build` | Checking that the containerised topology works — service names, health gates, startup ordering (TASK-166, TASK-167) |
+| **Kubernetes** | `kubectl apply -k deploy/k8s/overlays/local` | Checking the manifests. **The node cannot hold the whole stack** — see `docs/deployment.md` |
+
+**Both Compose files are required and the order matters**: the infrastructure file joins the named
+`ministore` network, and the app file's explicit topology must win over a developer's
+localhost-shaped `.env`. `env_file` is read **before** `environment`, which is what makes the same
+`.env` work unchanged in both modes.
+
+**Three values are right on the host and wrong inside the network** (v13.0), each failing quietly:
+`KAFKA_BOOTSTRAP_SERVERS` must be `kafka:29092` — the **internal** listener, because a client on
+`kafka:9092` **connects**, is handed metadata pointing at `localhost:9092`, and then cannot reach
+the broker, so the handshake succeeds and every produce and consume fails; a containerised
+redis-state client needs **6379**, not the 6380 host mapping; and the frontends build from
+`../frontend/<app>`, because the root `.dockerignore` excludes `frontend/`.
+
+## Reading the API
+
+`OPENAPI_ENABLED=false` by default in every service (TASK-191). Set it true in `infra/.env` and
+the aggregated picker is at **http://localhost:8090/swagger-ui.html**, listing all eleven specs.
+It is off by default because `/v3/api-docs` publishes the whole API shape, admin endpoints
+included.
 
 ## Running a service
 
