@@ -408,6 +408,10 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-215 IS DONE AND THE MEASUREMENT WAS THE DELIVERABLE: 91s -> 86s per image, 61 test
+  source files no longer compiled (v14.23).** `-DskipTests` skips RUNNING tests and still COMPILES
+  them. The seconds are modest; **the clearer result is that 61 files were being compiled into
+  images that can never run them.** CI is unaffected - it runs Maven directly, not through Docker.
 - **TASK-214 IS DONE: ALL TWELVE TOPICS CARRY THE DOCUMENTED RETENTION (v14.22), verified from
   the BROKER.** Before: no dynamic config on any topic, so `log.retention.hours=168` applied to
   all twelve - **every `.dlt` kept 7 days where the document says 30**, deleting parked events a
@@ -503,12 +507,11 @@ phases arrive (TASK-016).
   "the environment is at fault" was comfortable and incomplete in both directions.
 - **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
   Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
-  2026-12-13. **NINE TASKS REMAIN AND EIGHT OF THEM NEED A RUNNING DOCKER ENGINE** -
-  TASK-177, TASK-181, TASK-183-188, plus TASK-214's Kafka `--alter`. TASK-216 closed
-  on 2026-12-13; TASK-217 was raised by it and needs no engine. **TASK-215 is also effectively blocked**: its own expected result demands
-  "the measured before-and-after build time", and its description warns that a change costing
-  eleven cache invalidations "needs to earn them", so making the edit unmeasured is the thing
-  the task cautions against.
+  2026-12-13. **EIGHT TASKS REMAIN: TASK-177, TASK-181 AND THE TASK-183-188 CHAIN, PLUS TASK-217.**
+  TASK-214, TASK-215 and TASK-216 all closed on 2026-12-13, and TASK-217 needs no engine.
+  **TASK-215 was described here as "effectively blocked" because its expected result demands "the
+  measured before-and-after build time" - which was true only while the engine was down.** With it
+  up, the measurement took two `--no-cache` builds.
 - **START WITH TASK-177 OR TASK-183: the Compose stack is verified, so Phase 19 is unblocked.**
   TASK-183 is E2E-01, which `infra/e2e/purchase-flow.sh` now runs end to end - so that task is
   mostly recording what the scripts already prove, plus the cross-service checks. TASK-177 needs
@@ -2190,7 +2193,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.22. Read the recent entries before starting a task — several record
+- Change Log is at v14.23. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
