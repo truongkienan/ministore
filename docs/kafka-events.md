@@ -294,7 +294,7 @@ callbacks**. That is the whole point of self-contained events.
 Carries `variantId` and `warehouseId` so `inventory-service` can release the reservation without
 looking anything up.
 
-**`OrderShipped`**
+**`OrderShipped`** — published since TASK-169, and **two of the fields below are not sent**.
 
 ```json
 {
@@ -302,11 +302,23 @@ looking anything up.
   "orderNumber": "MS-20260921-0001",
   "customerId": "3b8d1f04-...",
   "customerEmail": "customer@example.com",
-  "trackingNumber": "VN123456789",
-  "carrier": "GHN",
   "shippedAt": "2026-09-22T08:00:00.000Z"
 }
 ```
+
+> **`trackingNumber` and `carrier` are specified above historically and are NOT populated.**
+> Nothing in order-service holds either: there is no tracking number, no carrier, and no column
+> for one — the "tracking" in `order_status_history` is the customer-facing status timeline
+> (TASK-095), a different thing. Omitting them is the additive-safe direction: a consumer reading
+> them gets null, and neither consumer reads them (inventory uses `orderId` to close holds,
+> notification uses the customer to address a despatch notice). Adding them later is additive;
+> making either **required** would not be. They are left in the record rather than deleted so
+> that the next person does not re-specify them believing they are new.
+>
+> **This event had NO PRODUCER for two phases while two services consumed it.** A comment in
+> order-service said "nothing consumes it yet", true when written and false afterwards, and the
+> cost was a stock figure that never fell — see `docs/docker.md`'s troubleshooting notes.
+> `ProducedEventCoverageTest` now asserts that every consumed type has a producer.
 
 **`OrderDelivered`**
 

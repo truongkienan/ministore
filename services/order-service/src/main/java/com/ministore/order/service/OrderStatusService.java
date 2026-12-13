@@ -9,6 +9,7 @@ import com.ministore.order.domain.OrderTransition;
 import com.ministore.order.domain.OutboxAggregate;
 import com.ministore.order.domain.TrackingActor;
 import com.ministore.order.event.OrderDeliveredPayload;
+import com.ministore.order.event.OrderShippedPayload;
 import com.ministore.common.outbox.OutboxEvent;
 import com.ministore.common.outbox.OutboxEventRepository;
 import com.ministore.order.repository.OrderRepository;
@@ -42,6 +43,9 @@ public class OrderStatusService {
 
     /** `OrderDelivered` on order-events, per kafka-events.md — TASK-103. */
     public static final String ORDER_DELIVERED = "OrderDelivered";
+
+    /** TASK-169. Two services consumed this before anything published it. */
+    public static final String ORDER_SHIPPED = "OrderShipped";
 
     private final OrderRepository orders;
     private final OrderStatusHistoryRepository history;
@@ -140,9 +144,27 @@ public class OrderStatusService {
         // transition (or the reverse) a delivered order could be charged twice
         // or never. The outbox is what makes that impossible.
         //
-        // Only DELIVERED. OrderShipped is specified in kafka-events.md and
-        // remains unimplemented because nothing consumes it yet; publishing it
-        // here would be scope TASK-103 did not ask for.
+        // SHIPPED TOO, SINCE TASK-169 - and the comment that used to sit here was
+        // right when written and wrong by the time it was read. It said
+        // "OrderShipped ... remains unimplemented because nothing consumes it
+        // yet", true at TASK-103 and false afterwards: inventory branches
+        // `case "OrderShipped" -> ship(order)` to close a shipped order's stock
+        // holds, and notification maps it to a despatch notice.
+        //
+        // The cost of the gap, measured on the containerised stack: a purchase
+        // run all the way to DELIVERED left the variant at on_hand=100,
+        // reserved=2. The hold was taken and never closed, so stock never
+        // actually fell - and orphaned holds accumulate against
+        // ck_inventories_reserved_within_stock until that variant can no longer
+        // be ordered at all.
+        if (to == OrderStatus.SHIPPED) {
+            outbox.save(new OutboxEvent(
+                OutboxAggregate.ORDER.name(),
+                orderId,
+                ORDER_SHIPPED,
+                objectMapper.writeValueAsString(OrderShippedPayload.of(order))));
+        }
+
         if (to == OrderStatus.DELIVERED) {
             outbox.save(new OutboxEvent(
                 OutboxAggregate.ORDER.name(),
