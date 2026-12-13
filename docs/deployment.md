@@ -48,13 +48,27 @@ That is `RollingUpdate`, and it means a new pod can be migrating **while old pod
 serving**. The general rule follows: every migration must be backward-compatible with the version
 it is replacing — expand, migrate, contract, across two releases.
 
-**Today that rule is not actually exercised, and it will become load-bearing silently.** Only
-`api-gateway` has more than one replica (TASK-176's HPA), and it owns no database. Every
-database-owning service runs **one replica**, so its rollout is: old pod goes, new pod starts,
-migrates, becomes ready — a brief outage per service rather than an overlap.
+**THAT MOMENT HAS ARRIVED — TASK-216.** This section used to read "today that rule is not
+actually exercised, and it will become load-bearing silently", because only `api-gateway` had
+more than one replica and it owns no database. TASK-216 made the outbox claim aggregate-scoped,
+which lifted the HPA exclusion, and `deploy/k8s/base/hpa.yaml` now autoscales **catalog-service
+and order-service** as well.
 
-**The moment TASK-216 lets a relay service scale, the overlap arrives and nothing will announce
-it.** So the discipline is written down now, while it is still cheap:
+**Both own databases.** So for those two the rollout is a genuine overlap: the old pod is still
+serving while the new pod has already migrated. The rule below is no longer a precaution for
+them, it is a requirement:
+
+- **catalog-service and order-service: expand/contract is mandatory.** A destructive migration
+  breaks the old pods that are still taking traffic.
+- **The other nine services still run one replica**, so their rollout remains old-pod-out,
+  new-pod-migrates. The rule applies to them as discipline rather than necessity — and the day
+  one of them gets an HPA, it moves into the paragraph above. `hpa.yaml` says so at the point
+  where a fourth would be added.
+- **Flyway itself is safe under concurrency** — it takes an advisory lock, so two pods starting
+  together serialise rather than both migrating. What is unsafe is the *schema* being ahead of
+  the code still serving, which no lock addresses.
+
+The discipline, which was written down before it was needed:
 
 | Change | Safe in one release? | Why |
 |---|---|---|

@@ -379,30 +379,51 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **TASK-216's PROPOSED FIX IS INSUFFICIENT AS WRITTEN, AND THAT IS RECORDED RATHER THAN BUILT
-  (v14.19).** `FOR UPDATE SKIP LOCKED` **on rows** does not preserve per-aggregate ordering: the
-  claim is `ORDER BY created_at` with `BATCH = 50`, so if one aggregate has an event inside the
-  batch and another beyond it, **two replicas publish them concurrently with no ordering between
-  them.** Kafka's key puts both in one partition, but **partition order is the order of the
-  `send()` calls.** v11.96's "BY CONSTRUCTION" rests on a **single writer**, and a row-level
-  claim removes it without replacing what it gave. **Claim whole AGGREGATES instead.** A
-  row-level claim **would have passed every existing test**, all five relay suites driving one
-  relay - so the two-relay test is **necessary, not thorough**.
+- **TASK-216 IS DONE: THE OUTBOX CLAIM IS AGGREGATE-SCOPED, AND TEN OF ELEVEN SERVICES CAN NOW
+  TAKE A SECOND REPLICA (v14.20).** The claim locks **exactly one row per aggregate** - its
+  oldest unpublished one, isolated by a `NOT EXISTS` - and treats it as that aggregate's claim
+  token, so a replica that cannot lock it **cannot see the aggregate at all**. `FOR UPDATE` is
+  rejected alongside `GROUP BY` and `DISTINCT`, which is why an aggregate lock has to be built
+  out of a row lock. The HPA exclusion is lifted for catalog-service and order-service.
+- **v14.19's REASONING IS NOW MEASURED, AND THE MEASUREMENT CORRECTS IT (v14.20).** A row-level
+  `FOR UPDATE SKIP LOCKED` was run against PostgreSQL 17: replica A locks an aggregate's event at
+  t1 and replica B's very next claim is handed **that same aggregate's event at t3**. v14.19 tied
+  that to the `BATCH = 50` boundary; **it needs no boundary at all** - one locked row and a batch
+  of ten is enough, because the next row of the same aggregate sits immediately behind it.
+- **THE ROW VALUE `(created_at, id)` IS LOAD-BEARING (v14.20).** Two events of one aggregate are
+  written in one transaction by `Instant.now()`, which need not advance between them, so a
+  created_at-only comparison makes **BOTH tied rows "the oldest"** - returned twice, then split
+  between two replicas. `(created_at, id)` is total because the id is a UUIDv7, which also
+  recovers insertion order rather than merely disambiguating.
+- **A PROBE CAME BACK UNCAUGHT AGAINST THE CHEAP GUARD, AND CLOSING IT TOOK A SIXTH ASSERTION
+  (v14.20).** Re-adding the unlocked finder as a `default` DELEGATE left every call site looking
+  correct, so `OutboxClaimTest` passed and only `OutboxConcurrentRelayTest` caught it. With the
+  sixth assertion **the guard catches all five breaks**, so the two-relay test is not justified
+  by catching more - it asserts **behaviour rather than text**, and **the negative control can
+  only live there**. **A
+  separate probe fired on the WRONG ASSERTION** - CAUGHT by an incidental size check while the
+  disjointness assertion passed, because the fixture let a broken claim return one aggregate
+  twice. Fixed the FIXTURE, not the assertion. `docs/testing.md` now has a fourth probe rule:
+  **check WHICH assertion fired, not merely that one did.**
+- **THE ENGINE CRASH CAUSE WAS FINALLY MEASURED, CORRECTING v14.5 (v14.20).** The host has
+  15.7 GB and had **1.3 GB free**: `vmmemWSL` holding 5.2 GB, an IDE at 2.4 GB, and the engine
+  carrying a **SECOND project's 12-container cluster** in the `default` namespace beside
+  ministore's own Compose stack. `wsl --shutdown`, with the only distro already stopped, returned
+  **7.1 GB**. v13.4's memory limits were a real defect fixed and were **never the whole cause** -
+  "the environment is at fault" was comfortable and incomplete in both directions.
 - **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
   Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
-  2026-12-13. **TWELVE TASKS REMAIN AND ELEVEN OF THEM NEED A RUNNING DOCKER ENGINE** -
-  TASK-169, TASK-177, TASK-181, TASK-183-188, plus TASK-214's Kafka `--alter` and TASK-216's
-  concurrency test. **TASK-215 is also effectively blocked**: its own expected result demands
+  2026-12-13. **ELEVEN TASKS REMAIN AND TEN OF THEM NEED A RUNNING DOCKER ENGINE** -
+  TASK-169, TASK-177, TASK-181, TASK-183-188, plus TASK-214's Kafka `--alter`. TASK-216 closed
+  on 2026-12-13; TASK-217 was raised by it and needs no engine. **TASK-215 is also effectively blocked**: its own expected result demands
   "the measured before-and-after build time", and its description warns that a change costing
   eleven cache invalidations "needs to earn them", so making the edit unmeasured is the thing
   the task cautions against.
-- **START WITH TASK-216 WHEN THE ENGINE IS BACK. It is the only thing standing between this
-  system and horizontal scaling (v14.18).** `OutboxEventRepository`'s claim takes **no lock of
-  any kind**, so two replicas both read the same unpublished rows. **Duplicates are survivable
-  and REORDERING IS NOT** - two relays can deliver an older event after a newer one, and
-  idempotency keyed on `eventId` does nothing about it **because they are different events.**
-  Ten of eleven services therefore cannot take a second replica. One change in `common`:
-  `SELECT ... FOR UPDATE SKIP LOCKED`.
+- **START WITH TASK-169 WHEN THE ENGINE IS UP: the Compose cold start is the gate for Phase 19.**
+  TASK-183-188 are a strict chain behind it, and **the host cannot hold the full stack while
+  another project's cluster runs** - see the memory measurement above. Expect to verify a slice
+  at a time, from INSIDE the network (v13.1), and to run `build` then `up -d` rather than both at
+  once.
 - **PHASE 19's SCENARIOS ARE WRITTEN AND NOT EXECUTED, DELIBERATELY IN THAT ORDER (v14.10).**
   `docs/e2e-scenarios.md` specifies them before the runs so **a run cannot redefine success once
   its result is known**, and a test asserts the document still says so. **E2E-02 needs a
@@ -2079,7 +2100,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.19. Read the recent entries before starting a task — several record
+- Change Log is at v14.20. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

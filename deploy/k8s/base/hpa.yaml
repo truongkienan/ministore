@@ -1,44 +1,62 @@
-# Horizontal scaling - TASK-176.
+# Horizontal scaling - TASK-176, extended by TASK-216.
 #
-# ONE HorizontalPodAutoscaler, ON api-gateway ONLY - and the task description
-# names three. The other two cannot be scaled as they stand, for a reason the
-# description could not have known, and this file is where that is recorded.
+# THREE HorizontalPodAutoscalers: api-gateway, catalog-service and
+# order-service. TASK-176 could only create the first, because the other two
+# ran an outbox relay that claimed rows with no lock of any kind - two replicas
+# both read the same unpublished rows and both published them, and the
+# consequence was worse than duplication. Duplicates are survivable (all nine
+# consumers are idempotent, TASK-149); REORDERING is not, because an
+# out-of-order older event is a DIFFERENT event and idempotency keyed on
+# eventId does nothing about it.
 #
 # ---------------------------------------------------------------------------
-# WHY catalog-service AND order-service ARE EXCLUDED
+# WHAT CHANGED, AND WHY THE EXCLUSION IS NOW LIFTED
 # ---------------------------------------------------------------------------
-# Both run an outbox relay (AbstractOutboxRelay, @Scheduled), and the relay
-# claims rows with:
+# TASK-216 made the claim AGGREGATE-SCOPED rather than row-scoped: a replica
+# locks the oldest unpublished row of each aggregate it takes, which the
+# query's NOT EXISTS makes that aggregate's only candidate row - so another
+# replica skips the aggregate entirely rather than taking the rows the first
+# has not reached yet. One aggregate therefore has one publisher at a time, and
+# v11.96's "by construction" ordering holds again.
 #
-#     findByPublishedAtIsNullOrderByCreatedAtAsc(Limit)
+# NOTE WHAT WOULD NOT HAVE BEEN ENOUGH. A row-level FOR UPDATE SKIP LOCKED -
+# TASK-216's own original proposal - lets two replicas take disjoint batches
+# and does NOT preserve the order. Measured on PostgreSQL 17: replica A locks
+# an aggregate's event at t1 and replica B's next claim is handed THAT SAME
+# AGGREGATE's event at t3. See docs/architecture.md.
 #
-# No lock. No SKIP LOCKED. No claim of any kind. So two replicas both read the
-# same unpublished rows and both publish them, and the consequence is worse
-# than duplication:
+# ---------------------------------------------------------------------------
+# WHAT SCALING THESE TWO BRINGS WITH IT - read before adding a fourth
+# ---------------------------------------------------------------------------
+#   - MIGRATIONS MUST NOW BE EXPAND/CONTRACT for these two services.
+#     docs/deployment.md predicted this moment in those words: with one replica
+#     a rollout is old-pod-out, new-pod-migrates, so there is no overlap and a
+#     destructive migration is survivable. With two, the old pod is still
+#     serving while the new pod has already migrated. Flyway itself is safe
+#     concurrently - it takes an advisory lock - but a dropped column is not.
+#   - order-service IS A KAFKA CONSUMER (InventoryEventListener,
+#     PaymentEventListener), so a second replica triggers a consumer-group
+#     REBALANCE. That is how a consumer group is meant to scale: six partitions
+#     split between the pods, one consumer per partition, per-key order intact.
+#     The cost is a brief pause during the rebalance and a possible redelivery
+#     at its boundary, which the idempotent consumers absorb. It is explicitly
+#     NOT the v11.96 failure, which is two DIFFERENT services sharing a
+#     group-id; two replicas of one service sharing one is correct.
+#   - NEITHER SERVICE HAS ANY OTHER @Scheduled WORK. Measured: the only
+#     @Scheduled method either one runs is the relay's, inherited from
+#     AbstractOutboxRelay. A second scheduled job would have needed a leader
+#     election or a lock of its own before either could scale.
 #
-#   - DUPLICATES are survivable. All nine consumers are idempotent by four
-#     mechanisms (TASK-149), so the same event twice is absorbed.
-#   - REORDERING IS NOT. Two relays polling independently can put an OLDER
-#     event on the partition AFTER a newer one: relay 1 sends A then B while
-#     relay 2, slightly behind, sends A again - a consumer sees A, B, A. The
-#     second A is the same event, so idempotency catches it; but with two
-#     aggregates in flight the interleaving can genuinely deliver an older
-#     event after a newer one, and idempotency keyed on eventId does nothing
-#     about that because they are DIFFERENT events.
-#
-# v11.96 records the ordering guarantee this would break, in its own words:
-# "AbstractOutboxRelay always keys on aggregateId from its single send site,
-# so one aggregate's events share a partition BY CONSTRUCTION." Sharing a
-# partition keeps them ordered only while a SINGLE writer appends them. Two
-# relays make the key necessary and no longer sufficient.
-#
-# So these two are SINGLETON workloads today, and that is a property of the
-# relay rather than of the service. TASK-216 is raised to add SKIP LOCKED, and
-# scaling them is its business rather than this task's. Scaling them now would
-# trade a documented ordering guarantee for throughput nobody has asked for.
-#
-# inventory-service, payment-service and customer-auth-service run relays too,
-# and are excluded for the same reason.
+# ---------------------------------------------------------------------------
+# WHY inventory, payment AND customer-auth STILL HAVE NO HPA
+# ---------------------------------------------------------------------------
+# Not the relay any more - that reason is gone for all five. They are left at
+# one replica because nothing has asked for more: TASK-216's expected result
+# names catalog-service and order-service, and no load has been measured
+# against the other three. Adding an HPA to a service with no demand buys
+# nothing and brings the two consequences above with it. Phase 19's TASK-188 is
+# where that measurement happens; if it shows a bottleneck in one of the three,
+# the change is this file plus the expand/contract rule for that service.
 #
 # ---------------------------------------------------------------------------
 # WHY THE STATEFUL WORKLOADS ARE EXCLUDED
@@ -68,20 +86,23 @@
 # first, and that is not in this namespace.
 #
 # ---------------------------------------------------------------------------
-# WHY api-gateway IS THE ONE THAT QUALIFIES
+# THE METRIC, AND WHY THE TARGETS DIFFER
 # ---------------------------------------------------------------------------
-# It is a router. No datastore, no scheduled work, no relay, no Kafka
-# consumer group to rebalance, and v12.5 established that it holds only the
-# internal public key and validates nothing else - so a second replica is
-# genuinely interchangeable with the first. It is also the only component
-# every request passes through, which makes it the first thing to saturate.
+# api-gateway: cpu at 70% of a 100m request, so it scales at 70 millicores -
+# low in absolute terms, which is correct for a router whose work is
+# per-request rather than per-byte. It is the one component every request
+# passes through, so it is the first thing to saturate.
 #
-# METRICS: cpu at 70%. Requests are 100m, so a target of 70% scales at 70
-# millicores - low in absolute terms, which is correct for a router whose work
-# is per-request rather than per-byte. The behavior block is explicit because
-# the defaults are asymmetric in the wrong direction for a gateway: scaling UP
-# should be prompt and scaling DOWN slow, since a flapping gateway drops
-# in-flight requests on every pod it removes.
+# catalog-service and order-service: cpu at 75%, and maxReplicas 3 rather than
+# 4. Higher target because a JVM doing real work is expected to use its CPU,
+# where a router at 70% is already queueing; lower ceiling because each pod is
+# a JVM with a 512Mi-class footprint and a database connection pool, so a
+# replica here costs memory and connections rather than only CPU.
+#
+# SCALE UP PROMPT, SCALE DOWN SLOW, on all three. For the gateway a removed pod
+# drops in-flight requests; for these two a removed pod also abandons a relay
+# transaction mid-batch - which is safe, since those rows simply stay
+# unpublished and the next poll retries them, but it is still work thrown away.
 #
 # THIS NEEDS metrics-server, which is not part of Kubernetes. Without it the
 # HPA reports "unknown" for the metric and never scales - it does not error,
@@ -120,6 +141,78 @@ spec:
       # Slow, and deliberately five minutes: removing a gateway pod drops its
       # in-flight requests, so flapping costs real responses. The default is
       # also 300s; it is written out because the asymmetry is the decision.
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: catalog-service
+  labels:
+    app.kubernetes.io/name: catalog-service
+    app.kubernetes.io/component: service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: catalog-service
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: order-service
+  labels:
+    app.kubernetes.io/name: order-service
+    app.kubernetes.io/component: service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: order-service
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
+  behavior:
+    scaleUp:
+      # One pod at a time, not two: a new order-service replica triggers a
+      # consumer-group rebalance, and two joining at once means two rebalances.
+      stabilizationWindowSeconds: 30
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+    scaleDown:
       stabilizationWindowSeconds: 300
       policies:
         - type: Pods

@@ -94,9 +94,10 @@ says otherwise.
 
 The order is dependency-driven, not preference.
 
+**Step 1 was TASK-216 and it closed on 2026-12-13 (v14.20), so it is no longer listed.** It was not done as written: a row-level `SKIP LOCKED` does not preserve per-aggregate order, which was **measured** rather than argued, so the claim is aggregate-scoped instead. The HPA exclusion is lifted for catalog-service and order-service, and **`deployment.md`'s expand/contract rule is now load-bearing for those two** - exactly what that row predicted. A finished step is removed rather than struck through, because this list is parsed by `RetrospectiveTest` and a row that names a done task is the failure that guard exists to catch.
+
 | # | Next step | Why first |
 |---|---|---|
-| 1 | **TASK-216 — claim outbox rows with `SKIP LOCKED`** | It is the only thing standing between this system and horizontal scaling. Today **ten of eleven services cannot be given a second replica**, because two relay instances can deliver an older event after a newer one, and **idempotency cannot help — an out-of-order event is a different event.** It also makes `docs/deployment.md`'s expand/contract rule load-bearing, which it currently is not |
 | 2 | **A cluster that fits, then TASK-177 and TASK-181** | Everything in Phase 19 waits on a running system, and the node is the blocker rather than the manifests. The manifests are verified client-side and three cluster-only defects have already been found and fixed by applying them |
 | 3 | **TASK-183–188 — the end-to-end runs** | The scenarios are specified. **Note E2E-02's precondition: a USD-priced product must exist first**, because the dev catalogue's only product is VND and VND cannot settle |
 | 4 | **Multi-key JWT verification keyed on `kid`** | Required before any key rotation can be scheduled. Until it exists, a cadence is a number nobody could follow |
