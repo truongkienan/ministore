@@ -105,3 +105,71 @@ spec:
                 name: dashboard-web
                 port:
                   number: 4201
+---
+# A SECOND Ingress, for the authentication paths only - TASK-180.
+#
+# ingress-nginx's rate-limit annotations apply to a WHOLE Ingress object, not to
+# one path rule - so limiting only the auth endpoints means a second object.
+# Merging is by longest path: `/api/v1/auth` beats the `/api` rule in the Ingress
+# above, so these annotations apply to exactly the paths listed here and nothing
+# else. Shorten a path and every API call is throttled.
+#
+# THE CLUSTER NEEDS ITS OWN LIMIT BECAUSE THE FRONTENDS' limit_req IS NEVER
+# REACHED HERE. The Ingress routes /api itself (see above), so the frontend's
+# own auth block is load-bearing in Compose and dead in Kubernetes - the same
+# split TASK-178 recorded for /api as a whole. The CONCERN is duplicated on
+# purpose; the configuration is not shared, because there is nothing to share
+# between an nginx directive and a controller annotation.
+#
+# 10 a minute matches the Compose zone. limit-rpm rather than limit-rps: one
+# request a second would let 600 a minute through, which is a credential-stuffing
+# run at full speed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ministore-auth
+  labels:
+    app.kubernetes.io/name: ministore
+    app.kubernetes.io/component: ingress
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/limit-rpm: "10"
+    # The burst MULTIPLIER, not a count: 10 rpm with a multiplier of 5 allows a
+    # burst of 50. Kept because a browser can legitimately retry a login once or
+    # twice, and a refused login looks to a shopper exactly like a wrong password.
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
+    # NOT SET HERE: which address the limit counts. ingress-nginx derives the
+    # client from the controller's own `use-forwarded-headers`, which is
+    # controller-level configuration this repository does not own - so behind a
+    # cloud load balancer every client could share one bucket. Recorded as a
+    # known limit rather than papered over with an annotation that does not
+    # address it; on Docker Desktop the client address is the real one.
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - ministore.local
+        - dashboard.ministore.local
+      secretName: ministore-tls
+  rules:
+    - host: ministore.local
+      http:
+        paths:
+          - path: /api/v1/auth
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8090
+    - host: dashboard.ministore.local
+      http:
+        paths:
+          - path: /api/v1/auth
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8090

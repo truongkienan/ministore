@@ -229,4 +229,106 @@ class NginxRoleSplitTest {
           .contains("no-store");
     }
   }
+
+  /** The three security headers TASK-180 sets. */
+  private static final List<String> SECURITY_HEADERS = List.of(
+      "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy");
+
+  @Test
+  @DisplayName("security headers survive every block that sets an add_header of its own")
+  void securityHeadersAreNotLostToAddHeaderInheritance() throws IOException {
+    for (String app : List.of("client", "dashboard")) {
+      String template = codeOf(ROOT.resolve("frontend/" + app + "/nginx.conf.template"));
+
+      for (String header : SECURITY_HEADERS) {
+        assertThat(template).as("%s sets %s at all", app, header).contains(header);
+      }
+
+      // THE TRAP: nginx inherits add_header from an outer level ONLY IF the current level
+      // defines none of its own. So any block with its own add_header silently DROPS every
+      // header set at server level - including index.html, the one response where a missing
+      // X-Frame-Options actually matters.
+      String[] blocks = template.split("(?=\n    location )");
+      int checked = 0;
+      for (String block : blocks) {
+        if (!block.contains("add_header")) {
+          continue;
+        }
+        checked++;
+        for (String header : SECURITY_HEADERS) {
+          assertThat(block)
+              .as("%s: a block that sets its own add_header must repeat %s, because nginx "
+                  + "inherits add_header only when the current level sets none. Block: %s",
+                  app, header, block.lines().findFirst().orElse("(server level)"))
+              .contains(header);
+        }
+      }
+      assertThat(checked)
+          .as("%s: the scan found blocks with add_header - a parser that matched none would "
+              + "pass this test for any possible input", app)
+          .isGreaterThanOrEqualTo(2);
+    }
+  }
+
+  @Test
+  @DisplayName("the request size limit agrees in all three places that declare one")
+  void theBodySizeLimitAgreesEverywhere() throws IOException {
+    String catalogYml = Files.readString(
+        ROOT.resolve("services/catalog-service/src/main/resources/application.yml"),
+        StandardCharsets.UTF_8);
+    assertThat(catalogYml)
+        .as("catalog-service is the only service that accepts an upload")
+        .contains("max-request-size: 10MB");
+
+    assertThat(codeOf(INGRESS))
+        .as("the Ingress must allow what the service accepts, or an upload the application "
+            + "would take is refused at the edge with no error envelope")
+        .contains("proxy-body-size: \"10m\"");
+
+    for (String app : List.of("client", "dashboard")) {
+      assertThat(codeOf(ROOT.resolve("frontend/" + app + "/nginx.conf.template")))
+          .as("%s: nginx defaults client_max_body_size to 1m, so WITHOUT this line a product "
+              + "image between 1MB and 5MB was accepted by catalog-service, allowed by the "
+              + "Ingress, and refused by this proxy with nginx's own 413 (TASK-180)", app)
+          .contains("client_max_body_size 10m;");
+    }
+  }
+
+  @Test
+  @DisplayName("the authentication endpoints are rate limited on both paths to them")
+  void authenticationIsRateLimitedInBothEnvironments() throws IOException {
+    for (String app : List.of("client", "dashboard")) {
+      String template = codeOf(ROOT.resolve("frontend/" + app + "/nginx.conf.template"));
+      assertThat(template)
+          .as("%s: Compose reaches the gateway through this block, so the limit lives here", app)
+          .contains("limit_req_zone")
+          .contains("zone=auth_limit")
+          .contains("location ^~ /api/v1/auth/")
+          .contains("limit_req      zone=auth_limit");
+      assertThat(template)
+          .as("%s: a rate limit is the client's to back off from; nginx's default 503 tells it "
+              + "the server is broken and to retry harder", app)
+          .contains("limit_req_status 429");
+    }
+
+    assertThat(codeOf(INGRESS))
+        .as("the Ingress routes /api itself, so the frontend's limit_req is NEVER REACHED in "
+            + "the cluster - without its own limit, Kubernetes has no throttle at all "
+            + "(TASK-178's dead-in-cluster split, TASK-180's consequence)")
+        .contains("limit-rpm")
+        .contains("path: /api/v1/auth");
+  }
+
+  @Test
+  @DisplayName("compression is on and TLS terminates at the edge")
+  void compressionAndTlsAreWhereTaskOneEightyPutsThem() throws IOException {
+    for (String app : List.of("client", "dashboard")) {
+      assertThat(codeOf(ROOT.resolve("frontend/" + app + "/nginx.conf.template")))
+          .as("%s: compression depends on bytes and Accept-Encoding and nothing else, which "
+              + "is what makes it nginx's by TASK-178's rule", app)
+          .contains("gzip             on;")
+          .contains("gzip_types");
+    }
+    assertThat(codeOf(INGRESS)).contains("secretName: ministore-tls");
+  }
 }

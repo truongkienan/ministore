@@ -1,9 +1,35 @@
-# Serving an Angular single-page app - TASK-165.
+# Serving an Angular single-page app - TASK-165, with TASK-180's edge concerns.
 #
 # Templated: nginx-unprivileged runs /docker-entrypoint.d/20-envsubst-on-templates.sh,
 # which expands any ${VAR} in /etc/nginx/templates/*.template into /etc/nginx/conf.d/.
 # Only the variables named in NGINX_ENVSUBST_FILTER are touched, so $uri and the
 # other nginx runtime variables below survive.
+
+# ---------------------------------------------------------------------------
+# Rate limiting on the authentication endpoints - TASK-180.
+# ---------------------------------------------------------------------------
+# AT http LEVEL, which is why it is outside the server block: this file is
+# included into conf.d/, and conf.d/ is inside http. A limit_req_zone in a
+# server block is a configuration error and nginx refuses to start.
+#
+# KEYED ON THE ADDRESS, 10 requests a minute, burst 5 with nodelay. The target
+# is credential stuffing, not a human mistyping a password: 10/min leaves a real
+# person unimpeded and makes an enumeration run useless. `nodelay` serves the
+# burst immediately rather than queueing it, because a queued login request
+# still holds a connection and a shopper reads a slow form as a broken one.
+#
+# THIS IS THE EDGE'S JOB AND NOT THE GATEWAY'S (TASK-178's rule): refusing a
+# request before it costs a thread is the whole point, and a limiter inside the
+# thing being protected still pays for the attack. customer-auth-service's own
+# account lockout (TASK-040) is a different control answering a different
+# question - that one protects ONE account, this one protects the service.
+# KEYED ON $binary_remote_addr, AND THAT IS ONLY CORRECT BECAUSE OF WHERE THIS
+# RUNS. Behind a proxy that address is the PROXY's, so every user would share one
+# bucket - but TASK-178 established this block is reached only under Compose,
+# where nothing sits in front. In Kubernetes the Ingress routes /api itself, so
+# the cluster needs its OWN limit: ingress.yaml carries it, and that is
+# deliberate duplication of a concern rather than of configuration.
+limit_req_zone $binary_remote_addr zone=auth_limit:10m rate=10r/m;
 
 server {
     # 8080, not 80: nginx-unprivileged runs as uid 101 and an unprivileged
@@ -14,6 +40,45 @@ server {
 
     root  /usr/share/nginx/html;
     index index.html;
+
+    # -----------------------------------------------------------------------
+    # Request size - TASK-180, and the default here was a REAL DEFECT.
+    # -----------------------------------------------------------------------
+    # nginx defaults client_max_body_size to 1m. catalog-service accepts a 5MB
+    # file inside a 10MB request, and the Ingress allows 10m - so a product image
+    # between 1MB and 5MB was accepted by the service, allowed by the Ingress, and
+    # REFUSED BY THIS PROXY with nginx's own 413, which carries no error envelope
+    # and names no field. The same upload straight to the gateway succeeded, so
+    # the limit the application configures was unreachable through the front door.
+    #
+    # 10m matches spring.servlet.multipart.max-request-size and the Ingress
+    # annotation. The three are written by hand in three places and
+    # NginxRoleSplitTest compares them.
+    client_max_body_size 10m;
+
+    # -----------------------------------------------------------------------
+    # Security headers - TASK-180.
+    # -----------------------------------------------------------------------
+    # REPEATED IN EVERY BLOCK THAT USES add_header, AND THE REPETITION IS
+    # REQUIRED RATHER THAN SLOPPY. nginx's add_header directives are inherited
+    # from an outer level ONLY IF the current level defines none of its own - so
+    # the two cache blocks below, which each set Cache-Control, would otherwise
+    # DROP every header set here. That includes index.html, which is the one
+    # response where a missing X-Frame-Options or CSP actually matters.
+    #
+    # The tidier fix is a `map` driving one server-level Cache-Control so no
+    # location needs add_header at all. It is not taken here: it restructures
+    # configuration whose behaviour was MEASURED (v12.9's regex-over-prefix
+    # finding came from running it), and the engine cannot currently run nginx to
+    # re-measure. The pairing is asserted by a test instead, so the duplication
+    # cannot drift silently. Reversal trigger: a fourth block needing add_header.
+    #
+    # `always` on each one: without it nginx omits the header on its own error
+    # responses, and a 4xx or 5xx is exactly when a clickjacking frame is useful
+    # to an attacker.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
     # ---------------------------------------------------------------------
     # SPA fallback - the "deep links resolve correctly" half of TASK-165.
@@ -38,8 +103,9 @@ server {
     # looks like a broken backend rather than a missing proxy.
     #
     # The upstream is a variable so one image serves development, Compose and
-    # a cluster. TASK-179 owns the production hostname; TASK-166 sets this to
-    # the gateway's Compose service name.
+    # a cluster. TASK-178 settled the hostname question: this block is
+    # load-bearing in Compose and dead in Kubernetes, where the Ingress routes
+    # /api itself. One image serves both, deliberately.
     # The resolver and the VARIABLE in proxy_pass are both load-bearing. nginx
     # resolves a literal hostname in proxy_pass AT STARTUP and refuses to start
     # if it does not resolve - measured: "[emerg] host not found in upstream
@@ -53,6 +119,34 @@ server {
     # answer. $request_uri is explicit because a proxy_pass built from a
     # variable does NOT pass the original URI the way a literal one does.
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+
+    # -----------------------------------------------------------------------
+    # The authentication endpoints, rate limited - TASK-180.
+    # -----------------------------------------------------------------------
+    # DECLARED BEFORE /api/ AND LONGER THAN IT, which is what makes it win:
+    # nginx picks the LONGEST matching prefix, and ^~ on both stops regex
+    # locations from overriding either. Shorten this prefix and every API call
+    # is rate limited; drop the ^~ and the asset regex answers a 404 for
+    # /api/v1/auth/... (v12.9, measured).
+    #
+    # Both account domains are covered: /api/v1/auth/customers/** is the
+    # storefront login and /api/v1/auth/internal/** is staff login, and staff
+    # credentials are the more valuable of the two.
+    location ^~ /api/v1/auth/ {
+        limit_req      zone=auth_limit burst=5 nodelay;
+        # 429, not nginx's default 503: a rate limit is the client's to back off
+        # from, and 503 tells it the server is broken and to retry harder.
+        limit_req_status 429;
+
+        set $auth_upstream http://${GATEWAY_HOST}:${GATEWAY_PORT};
+        proxy_pass         $auth_upstream$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_pass_request_headers on;
+    }
 
     # ^~ , not a bare prefix: NGINX GIVES A REGEX LOCATION PRIORITY OVER A PREFIX
     # ONE. Without it the asset-caching regex below (which matches .png, .svg,
@@ -79,7 +173,10 @@ server {
     }
 
     # Media is public at the gateway and in catalog-service by design - an
-    # <img> cannot send an Authorization header (v11.21).
+    # <img> cannot send an Authorization header (v11.21). Its Cache-Control
+    # comes from catalog-service, which is the only thing that knows the
+    # filenames are generated UUIDs and therefore immutable (TASK-179) - so
+    # NOTHING is added here, or the response carries two of them.
     location ^~ /media/ {
         set $media_upstream http://${GATEWAY_HOST}:${GATEWAY_PORT};
         proxy_pass       $media_upstream$request_uri;
@@ -93,15 +190,24 @@ server {
     # is NOT fingerprinted and names them - cache it and a returning browser
     # loads an old index pointing at assets the new deploy deleted, which is a
     # white screen, not a stale page.
+    #
+    # The security headers are repeated because this block defines an
+    # add_header of its own; see the server-level comment.
     location ~* \.(?:js|css|woff2?|ttf|eot|svg|png|jpe?g|gif|ico|webp|avif)$ {
         expires    1y;
         add_header Cache-Control "public, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
         access_log off;
         try_files  $uri =404;
     }
 
     location = /index.html {
         add_header Cache-Control "no-store, must-revalidate";
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 
     gzip             on;
