@@ -86,3 +86,28 @@ ministore:
     email: ${BOOTSTRAP_ADMIN_EMAIL:}
     full-name: ${BOOTSTRAP_ADMIN_FULL_NAME:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+
+# ---------------------------------------------------------------------------
+# OpenAPI - TASK-191. OFF BY DEFAULT, DELIBERATELY.
+# ---------------------------------------------------------------------------
+# /v3/api-docs publishes this service's whole API shape, admin and internal
+# endpoints included, together with every schema. v11.98 refused to expose
+# /actuator/metrics for the same reason - it would publish topics, consumer
+# groups, rates and datasource details unauthenticated - and the same posture
+# applies here.
+#
+# DISABLED RATHER THAN SECURED, because that needs no SecurityConfig change in
+# eleven services: a disabled springdoc endpoint does not exist, so it answers
+# 404 instead of 401, and `/actuator/**` stays the only permitAll path. Setting
+# OPENAPI_ENABLED=true in infra/.env turns it on for local work, which is where
+# a developer wants to read it.
+#
+# Reversal trigger: an external consumer needing the contract, at which point
+# the spec is PUBLISHED as a file from CI rather than served from production.
+springdoc:
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:false}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${OPENAPI_ENABLED:false}
+    path: /swagger-ui.html

@@ -10,6 +10,86 @@ spring:
       server:
         webmvc:
           routes:
+
+            # -----------------------------------------------------------------
+            # The OpenAPI specs - TASK-191's aggregation half.
+            # -----------------------------------------------------------------
+            # DECLARED FIRST, because Spring Cloud Gateway matches in declaration
+            # order and several of these paths sit under prefixes routed below.
+            #
+            # THESE ARE THE ONLY ROUTES HERE THAT REWRITE A PATH, and the reason
+            # is that v3.6 chose not to rewrite anywhere else: a request has one
+            # path at the gateway and at the service, which keeps logs and
+            # correlation ids comparable. A spec has no such requirement - nothing
+            # correlates a documentation fetch - and the alternative was relocating
+            # each service's docs under a prefix whose security posture differs per
+            # service, so catalog's would be public and internal-identity's would
+            # need a token. One uniform path, one posture.
+            #
+            # Each service still serves its spec at its own /v3/api-docs; this only
+            # changes where a BROWSER asks for it, which matters because a browser
+            # cannot reach a ClusterIP or a Compose service name.
+            - id: docs-customer-auth
+              uri: ${CUSTOMER_AUTH_URI:http://localhost:8091}
+              predicates:
+                - Path=/api/v1/docs/customer-auth-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/customer-auth-service/v3/api-docs,/v3/api-docs
+            - id: docs-internal-identity
+              uri: ${INTERNAL_IDENTITY_URI:http://localhost:8092}
+              predicates:
+                - Path=/api/v1/docs/internal-identity-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/internal-identity-service/v3/api-docs,/v3/api-docs
+            - id: docs-address
+              uri: ${ADDRESS_URI:http://localhost:8093}
+              predicates:
+                - Path=/api/v1/docs/address-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/address-service/v3/api-docs,/v3/api-docs
+            - id: docs-catalog
+              uri: ${CATALOG_URI:http://localhost:8094}
+              predicates:
+                - Path=/api/v1/docs/catalog-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/catalog-service/v3/api-docs,/v3/api-docs
+            - id: docs-inventory
+              uri: ${INVENTORY_URI:http://localhost:8095}
+              predicates:
+                - Path=/api/v1/docs/inventory-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/inventory-service/v3/api-docs,/v3/api-docs
+            - id: docs-customer
+              uri: ${CUSTOMER_URI:http://localhost:8096}
+              predicates:
+                - Path=/api/v1/docs/customer-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/customer-service/v3/api-docs,/v3/api-docs
+            - id: docs-cart
+              uri: ${CART_URI:http://localhost:8097}
+              predicates:
+                - Path=/api/v1/docs/cart-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/cart-service/v3/api-docs,/v3/api-docs
+            - id: docs-order
+              uri: ${ORDER_URI:http://localhost:8098}
+              predicates:
+                - Path=/api/v1/docs/order-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/order-service/v3/api-docs,/v3/api-docs
+            - id: docs-payment
+              uri: ${PAYMENT_URI:http://localhost:8099}
+              predicates:
+                - Path=/api/v1/docs/payment-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/payment-service/v3/api-docs,/v3/api-docs
+            - id: docs-notification
+              uri: ${NOTIFICATION_URI:http://localhost:8100}
+              predicates:
+                - Path=/api/v1/docs/notification-service/v3/api-docs
+              filters:
+                - RewritePath=/api/v1/docs/notification-service/v3/api-docs,/v3/api-docs
+
             - id: customer-auth
               uri: ${CUSTOMER_AUTH_URI:http://localhost:8091}
               predicates:
@@ -189,3 +269,63 @@ ministore:
     issuer: ${INTERNAL_AUTH_ISSUER}
     audience: ${INTERNAL_AUTH_AUDIENCE}
     public-key-path: ${INTERNAL_AUTH_PUBLIC_KEY_PATH}
+
+# ---------------------------------------------------------------------------
+# OpenAPI - TASK-191. OFF BY DEFAULT, DELIBERATELY.
+# ---------------------------------------------------------------------------
+# /v3/api-docs publishes this service's whole API shape, admin and internal
+# endpoints included, together with every schema. v11.98 refused to expose
+# /actuator/metrics for the same reason - it would publish topics, consumer
+# groups, rates and datasource details unauthenticated - and the same posture
+# applies here.
+#
+# DISABLED RATHER THAN SECURED, because that needs no SecurityConfig change in
+# eleven services: a disabled springdoc endpoint does not exist, so it answers
+# 404 instead of 401, and `/actuator/**` stays the only permitAll path. Setting
+# OPENAPI_ENABLED=true in infra/.env turns it on for local work, which is where
+# a developer wants to read it.
+#
+# Reversal trigger: an external consumer needing the contract, at which point
+# the spec is PUBLISHED as a file from CI rather than served from production.
+springdoc:
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:false}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${OPENAPI_ENABLED:false}
+    path: /swagger-ui.html
+    # ---------------------------------------------------------------------
+    # THE AGGREGATION - the half of TASK-191 only the gateway can do.
+    # ---------------------------------------------------------------------
+    # Each service generates its own spec; nothing joins them. These entries
+    # make the gateway's Swagger UI a picker over all eleven, fetched THROUGH
+    # the gateway - which is why each url is a gateway path and not a service
+    # host. A browser cannot reach a ClusterIP or a Compose service name.
+    #
+    # The names are written out rather than generated from the route table,
+    # because Spring Cloud Gateway's routes are keyed by PREDICATE and several
+    # services own more than one prefix - internal-identity-service owns three.
+    # A generated list would show prefixes where a reader wants services.
+    urls:
+      - name: api-gateway
+        url: /v3/api-docs
+      - name: customer-auth-service
+        url: /api/v1/docs/customer-auth-service/v3/api-docs
+      - name: internal-identity-service
+        url: /api/v1/docs/internal-identity-service/v3/api-docs
+      - name: address-service
+        url: /api/v1/docs/address-service/v3/api-docs
+      - name: catalog-service
+        url: /api/v1/docs/catalog-service/v3/api-docs
+      - name: inventory-service
+        url: /api/v1/docs/inventory-service/v3/api-docs
+      - name: customer-service
+        url: /api/v1/docs/customer-service/v3/api-docs
+      - name: cart-service
+        url: /api/v1/docs/cart-service/v3/api-docs
+      - name: order-service
+        url: /api/v1/docs/order-service/v3/api-docs
+      - name: payment-service
+        url: /api/v1/docs/payment-service/v3/api-docs
+      - name: notification-service
+        url: /api/v1/docs/notification-service/v3/api-docs
