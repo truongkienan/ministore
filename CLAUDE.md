@@ -379,6 +379,73 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
+  Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
+  2026-12-13. **TWELVE TASKS REMAIN AND ELEVEN OF THEM NEED A RUNNING DOCKER ENGINE** -
+  TASK-169, TASK-177, TASK-181, TASK-183-188, plus TASK-214's Kafka `--alter` and TASK-216's
+  concurrency test. **TASK-215 is also effectively blocked**: its own expected result demands
+  "the measured before-and-after build time", and its description warns that a change costing
+  eleven cache invalidations "needs to earn them", so making the edit unmeasured is the thing
+  the task cautions against.
+- **START WITH TASK-216 WHEN THE ENGINE IS BACK. It is the only thing standing between this
+  system and horizontal scaling (v14.18).** `OutboxEventRepository`'s claim takes **no lock of
+  any kind**, so two replicas both read the same unpublished rows. **Duplicates are survivable
+  and REORDERING IS NOT** - two relays can deliver an older event after a newer one, and
+  idempotency keyed on `eventId` does nothing about it **because they are different events.**
+  Ten of eleven services therefore cannot take a second replica. One change in `common`:
+  `SELECT ... FOR UPDATE SKIP LOCKED`.
+- **PHASE 19's SCENARIOS ARE WRITTEN AND NOT EXECUTED, DELIBERATELY IN THAT ORDER (v14.10).**
+  `docs/e2e-scenarios.md` specifies them before the runs so **a run cannot redefine success once
+  its result is known**, and a test asserts the document still says so. **E2E-02 needs a
+  USD-priced product created first** - the dev catalogue's only product is VND and **VND cannot
+  settle** - which would otherwise cost TASK-184 its first attempt.
+- **FOUR DOCUMENTS DESCRIBED FINISHED WORK AS PENDING, AND `api-design.md` WAS AN 8-LINE
+  PLACEHOLDER FOR TEN PHASES (v14.11-v14.17).** `architecture.md` credited the gateway with rate
+  limiting **350 lines above its own decision moving it to NGINX**; `authentication.md`'s three
+  "open" items all pointed at completed phases; `database-design.md` counted 38 tables **by
+  addition**, so two that landed unannounced were invisible; `local-development.md`'s port table
+  listed **none of the eleven services**. **The code was guarded and the prose was not**, until
+  Phase 20 guarded it as well - six new doc guards, each probed.
+- **TEN GUARDS SHARED ONE LATENT DEFECT AND CI FINALLY TRIPPED IT (v14.15).** Each did
+  `Files.walk(services)` then filtered `!contains("/target/")`, which removes build output from
+  the RESULT and **nothing from the TRAVERSAL** - so the walk descended into a live `target/`
+  while surefire wrote report XML into it, and an entry vanished mid-walk. **It needed the race
+  to land, which is the signature of a defect that waits for the least convenient moment.**
+  `RepoSources.under("main")` descends from each service's own `src/main`. **Measured along the
+  way: `target/classes/db/migration/` holds 32 copies of the 32 source migrations**, so any
+  resource scan was matching every file twice.
+- **IN A JAVA STRING LITERAL `\s` IS THE JAVA 15 SPACE ESCAPE, NOT A REGEX CLASS (v14.13).** So
+  `"[^\s]"` compiles to `[^ ]`, which **matches a newline**, and a greedy `+` swallows the line
+  ending. A probe came back UNCAUGHT twice before this was found. Character classes that must
+  exclude line endings are built from char codes 13 and 10. Related, and costly all day: **`\`
+  and `\n` collapse when a Java literal is written through a bash heredoc into Python** - splice
+  by line index, or build the literal from `chr(92)`.
+- **springdoc IS OFF BY DEFAULT AND springdoc's OWN DEFAULT IS THE OPPOSITE (v14.13).** A
+  service that says nothing about it **publishes its whole API shape**, admin endpoints included.
+  Disabled rather than secured, because a disabled endpoint answers **404 rather than 401** and
+  `/actuator/**` stays the only `permitAll` path. `OPENAPI_ENABLED=true` turns on the aggregated
+  picker at `http://localhost:8090/swagger-ui.html`.
+- **`/media` STAYS WITH catalog-service, REVERSING v5.4's INTENT (v14.6), AND EVERY PRODUCT IMAGE
+  WAS REVALIDATING ON EVERY PAGE VIEW (v14.8).** A media filename is a generated UUID, so the URL
+  is **immutable by construction** - but `/media/` carried **no `Cache-Control` at all**, and the
+  `^~` there deliberately stops the immutable-asset regex from matching. The header belongs at
+  the service, by TASK-178's own rule: knowing the URL is immutable requires knowing filenames
+  are UUIDs, which is application knowledge.
+- **nginx INHERITS `add_header` ONLY WHERE THE CURRENT LEVEL SETS NONE (v14.9).** So
+  server-level security headers are **silently dropped** in every block with its own
+  `Cache-Control` - including `index.html`, the one response where a missing `X-Frame-Options`
+  matters. They are repeated in all three blocks and the pairing is asserted. **`client_max_body_size`
+  was absent, so nginx defaulted to 1m** while the service accepts 10MB and the Ingress allows
+  `10m`: an image between 1MB and 5MB was accepted by the service, allowed by the cluster, and
+  refused by the Compose proxy with nginx's own 413.
+- **TWO CLUSTER-ONLY DEFECTS, NEITHER VISIBLE TO ANY CLIENT-SIDE CHECK (v14.15's run).** The
+  generated Secrets landed in the **`default` namespace** - a kustomization's namespace
+  transformer does not reach resources the overlay itself generates, and `kubectl apply` printed
+  `secret/ministore-credentials configured`, **which was true** - so every pod waited in
+  ContainerCreating for ever. And **`envFrom` cannot rename a key**: both datastore manifests
+  renamed the USERNAME explicitly and stopped one line short of the password, so postgres and
+  mongo refused to initialise while **naming the variable they wanted rather than the key
+  supplied.**
 - **TASK-178 IS DONE AND NGINX'S THREE ROLES HAVE THREE DIFFERENT ANSWERS (v14.6).** Static
   files: **yes**, one nginx image per app. Ingress controller: **yes**, ingress-nginx. Edge
   reverse proxy: **yes, but never as a hop of its own, and that is FORCED** - both production
