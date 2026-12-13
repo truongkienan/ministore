@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * Nothing downstream trusts a header the gateway strips — TASK-161's
@@ -95,7 +96,7 @@ class GatewayBypassTest {
     }
 
     private static List<Path> mainSources() throws IOException {
-        try (Stream<Path> tree = Files.walk(SERVICES)) {
+        try (Stream<Path> tree = RepoSources.under("main").stream()) {
             return tree
                 .filter(Files::isRegularFile)
                 .filter(p -> {

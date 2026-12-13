@@ -358,6 +358,69 @@ missing token with `UNAUTHENTICATED`, and refusing a service token without
 `product:read` with `PERMISSION_DENIED`. That last one matters most: without it, a
 successful call was equally consistent with the scope check doing nothing.
 
+### The 401 challenge is sanitised in every chain — TASK-161, and it takes one line each
+
+Spring Security 7's RFC 9728 support appends
+`resource_metadata="http://<this service>/.well-known/oauth-protected-resource"` to every
+`WWW-Authenticate` header, and the gateway rewrites `Host` to the downstream service — so a
+browser receiving a 401 learned the **internal topology**: host, port and all. Measured on
+`/api/v1/customers/me`, which disclosed `http://localhost:8096/...`.
+
+`BearerChallenge.withoutResourceMetadata()` in `common` is passed to `.authenticationEntryPoint(...)`
+on **all nine** resource-server chains. The error detail is deliberately kept — it describes the
+caller's token, not this system.
+
+**`oauth2ResourceServer` takes no entry point from the application context**, so a chain added
+later that forgets this leaks again, silently. `BearerChallengeCoverageTest` asserts all nine
+pass it, and `BearerChallengeTest` checks **both directions** — that the detail survives the
+strip, and that Spring's unmodified entry point still leaks — so an upgrade changing either shows
+up as a failure rather than a silent regression.
+
+**`setResourceMetadataParameterResolver(request -> null)` does not work**: it stringifies the
+null into `resource_metadata="null"`, which is worse than the leak it replaces.
+
+### Every internal account's first login is a forced password change
+
+`InternalUser`'s administrator constructor sets `must_change_password = true` **unconditionally**,
+and `BootstrapAdminRunner` does the same for the bootstrap account — so this is every internal
+user's first login, not a fresh-database edge case.
+
+That login returns a **scoped token**, and its shape is the point:
+
+| Property | Value | Why |
+|---|---|---|
+| Lifetime | **5 minutes** (`TokenService.PASSWORD_CHANGE_TTL`) | Long enough to choose a password, short enough that an abandoned one is harmless |
+| `roles` claim | **absent** | |
+| `perms` claim | **absent** | |
+| At a dashboard endpoint | **403** | Authenticated, **without authority** — which is the honest description of the state |
+
+A 403 rather than a 401 matters: the holder *is* authenticated, so challenging them again would
+be wrong, and a client that retried the login would loop.
+
+### The client-side storage claim is now implemented — TASK-209
+
+The section above has specified an `HttpOnly; Secure; SameSite=Strict` refresh cookie since
+Phase 4. **For nine phases the code did the opposite** — `CustomerAuthController` returned the
+refresh token in the JSON body and read it back from the request body, so the client kept it in
+`localStorage` for its full 30-day life. v11.31 recorded that as a deviation; TASK-209 closed it,
+and the document needed no change because **it was right all along**.
+
+Three things that made the fix smaller than it looked, each of which had been assumed to block it:
+
+- **`SameSite=Strict` is sent.** Same-site is registrable domain plus scheme and **ports do not
+  participate**, so `localhost:4200` → `localhost:8090` is cross-**origin** and same-**site**.
+  Production is same-origin anyway.
+- **`Secure` works on plain-HTTP localhost**, browsers treating it as a trustworthy origin — so
+  the attribute need not be dropped in development, which would have been the version that
+  silently ships insecure.
+- **CORS already allowed credentials.** Only `withCredentials` on the client was missing — and it
+  is required on **login**, not just refresh: a cross-origin `Set-Cookie` is **discarded** unless
+  the request carried credentials, so without it login appears to succeed and the session dies
+  fifteen minutes later with nothing logged.
+
+**The server rotates on refresh**, so `/refresh` must re-issue the cookie. Miss that and the
+first refresh works while the second fails — which reads as a 15-minute session.
+
 ## Sequence — register
 
 ```mermaid
@@ -485,11 +548,66 @@ reaches the audience check.
   `service-communication.md` no longer mark it provisional.
 - **Q-003 is resolved**, unblocking TASK-048.
 
-## Open, not decided here
+## What is still open, and what has been decided since
 
-- **Key rotation cadence and JWKS cache TTL.** Signing keys must rotate; how often, and how long
-  services may cache a public key, belongs with the deployment work in Phase 16–17.
-- **Email verification.** `email_verified` exists on `customer_credentials` but nothing yet
-  enforces it. Phase 4 decides whether an unverified customer may check out.
-- **PayPal webhook authentication.** Provider callbacks arrive without either token type and are
-  verified by provider signature instead. Specified in TASK-104.
+This section previously listed three items and **all three pointed at phases that have since
+completed without addressing them** (TASK-192 checked, rather than trusting the pointers).
+
+### Decided: PayPal webhook authentication — done, not open
+
+Provider callbacks arrive with neither token type and are verified by **provider signature**
+instead. TASK-106 built `PayPalWebhookVerifier`, which **fails closed on every path**: no webhook
+id, a missing or blank transmission header, an empty body, a non-SUCCESS answer from PayPal, an
+unreachable PayPal.
+
+**It is the only unauthenticated path in payment-service**, matched exactly rather than by
+wildcard so nothing added later under `/paypal/` inherits the exception. **PayPal signs the exact
+JSON text**, so the handler takes `@RequestBody String` — re-serialising a parsed `Map` gives a
+document equal in meaning and different in bytes, and then nothing verifies with nothing to say
+why.
+
+The endpoint is **inert until a listener is registered**, `PAYPAL_WEBHOOK_ID` being blank, which
+is the correct state for something that moves money and cannot prove who is calling.
+
+### Decided: email verification is deliberately unbuilt
+
+`email_verified` exists on `customer_credentials`, is set **false** at registration, and is
+**read nowhere** — a grep across all eleven services finds the column, the field and the getter,
+and no caller. The earlier note said "Phase 4 decides whether an unverified customer may check
+out"; Phase 4 completed and did not.
+
+**Deciding it now: it stays unbuilt, and the reason is sharper than scope.** Nothing sets
+`email_verified` to true, so **a checkout gate on it today would refuse every customer** — not
+degrade, refuse. Enforcing it needs a verification-token table, an endpoint, an email template
+and a resend path, which is a feature rather than a flag.
+
+Accepted cost: an unverified address can place an order, so a typo means an order whose
+notifications go nowhere — and **notification-service's retry is "the row is still there"
+(v11.88), so FAILED rows accumulate quietly** while the in-app notifications carry on working.
+
+Reversal trigger: a real sending domain with a bounce problem, or any requirement to email
+something a customer must act on. The column is already there, so the migration cost is zero.
+
+### Still open: key rotation, and now with the cost measured
+
+Signing keys are PEM files, mounted read-only from a Secret. The earlier note deferred the
+cadence to "the deployment work in Phase 16–17"; **both phases are complete and neither addressed
+it**, so it is recorded here honestly instead of pointed elsewhere again.
+
+**Rotation today is a hard cutover, because nothing verifies against more than one key.** v3.6
+rejected JWKS deliberately — no service exposes one, public keys are not secrets, and a JWKS
+advertising a `kid` different from the thumbprint-derived one `NimbusJwtEncoder` already stamps
+would fail verification outright. The consequence follows from the lifetimes above:
+
+| Key | What a rotation costs | Why |
+|---|---|---|
+| Internal | One refresh cycle | The access token lives 15 minutes and the refresh token 12 hours, so a staff session recovers by itself |
+| **Customer** | **Every shopper signed out** | The refresh token lives **30 days**, and all of them were signed with the old key |
+
+So the honest position is: **rotating the customer key is a user-visible event, not a maintenance
+task**, and that is the thing to fix before choosing a cadence.
+
+Reversal trigger, and the actual next step: **multi-key verification keyed on `kid`** — a decoder
+holding the previous public key alongside the current one, so a rotation drains rather than cuts.
+That is a change to the nine resource-server chains, not a cadence, and until it exists any
+cadence chosen would be a number nobody could follow.

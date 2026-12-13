@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * A listener gated off by default must have its gate explicitly set —
@@ -81,7 +82,7 @@ class ListenerGateTest {
     private static List<Gate> gates() throws IOException {
         List<Gate> found = new ArrayList<>();
 
-        try (Stream<Path> tree = Files.walk(SERVICES)) {
+        try (Stream<Path> tree = RepoSources.under("main").stream()) {
             for (Path source : tree
                 .filter(Files::isRegularFile)
                 .filter(path -> {

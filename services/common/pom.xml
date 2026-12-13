@@ -83,6 +83,24 @@
         <artifactId>spring-boot-starter-data-jpa</artifactId>
         <optional>true</optional>
       </dependency>
+
+        <!--
+          OpenAPI for every service at once - TASK-191.
+
+          HERE RATHER THAN IN ELEVEN POMS, for the same reason web, validation,
+          oauth2-resource-server and actuator are here: a twelfth service inherits it without
+          anybody remembering to, and eleven copies of a version cannot drift apart.
+
+          webmvc, not webflux: this gateway is Spring Cloud Gateway's SERVLET flavour - its
+          SecurityConfig builds a SecurityFilterChain from HttpSecurity, and v12.5 records its
+          test using spring-boot-webmvc-test. The webflux starter would register nothing and
+          fail silently, which is the worst available outcome for a documentation tool.
+        -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
     </dependencies>
 
 </project>

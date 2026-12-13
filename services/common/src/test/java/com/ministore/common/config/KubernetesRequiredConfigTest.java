@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * Every variable a service MUST have is provided to the cluster - TASK-175.
@@ -138,14 +139,16 @@ class KubernetesRequiredConfigTest {
 
     private static Map<String, Set<String>> requiredByService() throws IOException {
         Map<String, Set<String>> required = new LinkedHashMap<>();
-        try (Stream<Path> paths = Files.walk(ROOT.resolve("services"))) {
+        try (Stream<Path> paths = RepoSources.under("main").stream()) {
             for (Path yaml : paths
                 .filter(p -> p.toString().replace('\\', '/')
                     .endsWith("src/main/resources/application.yml"))
                 .sorted()
                 .toList()) {
-                String service = yaml.toString().replace('\\', '/').split("/services/")[1]
-                    .split("/")[0];
+                // relativize against RepoSources.services(), not a "/services/" substring:
+                // the helper roots its paths AT that directory, so the segment is not in them.
+                String service =
+                    RepoSources.services().relativize(yaml).getName(0).toString();
                 Matcher m = UNDEFAULTED.matcher(Files.readString(yaml));
                 while (m.find()) {
                     required.computeIfAbsent(m.group(1), k -> new LinkedHashSet<>()).add(service);
