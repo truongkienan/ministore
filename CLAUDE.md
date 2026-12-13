@@ -379,6 +379,15 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-216's PROPOSED FIX IS INSUFFICIENT AS WRITTEN, AND THAT IS RECORDED RATHER THAN BUILT
+  (v14.19).** `FOR UPDATE SKIP LOCKED` **on rows** does not preserve per-aggregate ordering: the
+  claim is `ORDER BY created_at` with `BATCH = 50`, so if one aggregate has an event inside the
+  batch and another beyond it, **two replicas publish them concurrently with no ordering between
+  them.** Kafka's key puts both in one partition, but **partition order is the order of the
+  `send()` calls.** v11.96's "BY CONSTRUCTION" rests on a **single writer**, and a row-level
+  claim removes it without replacing what it gave. **Claim whole AGGREGATES instead.** A
+  row-level claim **would have passed every existing test**, all five relay suites driving one
+  relay - so the two-relay test is **necessary, not thorough**.
 - **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
   Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
   2026-12-13. **TWELVE TASKS REMAIN AND ELEVEN OF THEM NEED A RUNNING DOCKER ENGINE** -
@@ -2070,7 +2079,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.18. Read the recent entries before starting a task — several record
+- Change Log is at v14.19. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
