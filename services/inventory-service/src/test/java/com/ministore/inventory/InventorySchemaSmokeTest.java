@@ -22,11 +22,12 @@ class InventorySchemaSmokeTest extends AbstractIntegrationTest {
         Integer failed = jdbc.queryForObject(
             "SELECT count(*) FROM flyway_schema_history WHERE success = false", Integer.class);
 
-        // Four since TASK-143 added V4__scope_idempotency_key_to_orders.sql.
-        // This failing on 3-vs-4 was the correct outcome: the count is here so
-        // a migration that silently does not run is visible, and a migration
-        // that is added has to be acknowledged.
-        assertThat(applied).isEqualTo(4);
+        // Five since TASK-216 added V5__outbox_aggregate_claim_index.sql;
+        // four since TASK-143 added V4__scope_idempotency_key_to_orders.sql.
+        // This failing on 3-vs-4, and then on 4-vs-5, was the correct outcome:
+        // the count is here so a migration that silently does not run is
+        // visible, and a migration that is added has to be acknowledged.
+        assertThat(applied).isEqualTo(5);
         assertThat(failed).isZero();
     }
 

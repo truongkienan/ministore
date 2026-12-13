@@ -7,16 +7,28 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Proves the harness works before any behaviour depends on it: all seven
+ * Proves the harness works before any behaviour depends on it: all eight
  * migrations run against a real PostgreSQL, and the objects they create exist.
  */
 class CatalogSchemaSmokeTest extends AbstractIntegrationTest {
 
+    /**
+     * THE COUNT IS HARDCODED ON PURPOSE, as inventory-service's twin spells out:
+     * it is here so that a migration which silently does not run is visible, and
+     * so that a migration which is ADDED has to be acknowledged. Deriving it
+     * from the number of files in {@code db/migration} would make it pass
+     * automatically and throw away both properties.
+     *
+     * Eight since TASK-216 added V8__outbox_aggregate_claim_index.sql. This
+     * failing on 7-vs-8 was the correct outcome - and it was CI that caught it,
+     * because the local run before the push covered only that module's
+     * OutboxRelayTest rather than its suite.
+     */
     @Test
     void allMigrationsApply() {
         Integer applied = jdbc.queryForObject(
             "SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class);
-        assertThat(applied).isEqualTo(7);
+        assertThat(applied).isEqualTo(8);
     }
 
     @Test
