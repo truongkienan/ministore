@@ -177,4 +177,56 @@ class NginxRoleSplitTest {
         .contains("X-User-*");
     assertThat(codeOf(INGRESS)).doesNotContain("X-User-*");
   }
+
+  @Test
+  @DisplayName("media caching is set by the service that names the files, not by a proxy")
+  void mediaCachingBelongsToCatalogService() throws IOException {
+    Path webMvc = ROOT.resolve(
+        "services/catalog-service/src/main/java/com/ministore/catalog/config/WebMvcConfig.java");
+    String source = Files.readString(webMvc, StandardCharsets.UTF_8);
+
+    assertThat(source)
+        .as("a /media URL is immutable BY CONSTRUCTION - ImageStorageService names every upload "
+            + "UUID.randomUUID() + extension, so a replacement gets a new UUID and never a new "
+            + "body at the old one. Without a Cache-Control every product image revalidates on "
+            + "every page view (TASK-178 found it, TASK-179 fixed it)")
+        .contains("setCacheControl")
+        .contains("immutable()");
+
+    // TASK-178's rule: deciding a /media URL is immutable needs to know filenames are generated
+    // UUIDs, which is application knowledge - so the header is the service's, and a proxy adding
+    // its own would put TWO Cache-Control headers on one response.
+    for (String app : List.of("client", "dashboard")) {
+      String template = codeOf(ROOT.resolve("frontend/" + app + "/nginx.conf.template"));
+      int mediaAt = template.indexOf("location ^~ /media/");
+      assertThat(mediaAt).as("%s declares the /media proxy", app).isGreaterThan(-1);
+      int blockEnd = template.indexOf("    }", mediaAt);
+      String block = template.substring(mediaAt, blockEnd < 0 ? template.length() : blockEnd);
+      assertThat(block)
+          .as("%s must not add its own media caching - catalog-service sends it, and two "
+              + "Cache-Control headers on one response is the duplication TASK-178 forbids", app)
+          .doesNotContain("Cache-Control")
+          .doesNotContain("expires");
+    }
+  }
+
+  @Test
+  @DisplayName("the frontends still serve the SPA and its hashed assets, which is TASK-179")
+  void theFrontendsStillSatisfyTaskOneSevenNine() throws IOException {
+    for (String app : List.of("client", "dashboard")) {
+      String template = codeOf(ROOT.resolve("frontend/" + app + "/nginx.conf.template"));
+      assertThat(template)
+          .as("%s: TASK-179's three clauses were built by TASK-165 and an audit is not a "
+              + "substitute for an assertion - SPA history fallback, immutable hashed assets, "
+              + "and the API proxy", app)
+          .contains("try_files $uri $uri/ /index.html;")
+          .contains("immutable")
+          .contains("location ^~ /api/");
+      assertThat(template)
+          .as("%s: index.html is NOT fingerprinted and names the hashed assets - cache it and a "
+              + "returning browser loads an old index pointing at files the new deploy deleted, "
+              + "which is a white screen rather than a stale page", app)
+          .contains("no-store");
+    }
+  }
 }

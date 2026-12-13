@@ -293,6 +293,33 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     thing that has actually cost the most time is not deliberation — it is the reporting above,
     plus re-deriving context after a stop. Both are fixed by the same line.
 
+    **AMENDED A FIFTH TIME 2026-12-13, AFTER AN EIGHTH REPETITION, AND THE CAUSE IS THE SECOND
+    AMENDMENT'S FAILURE MODE RETURNING IN DISGUISE.**
+
+    That amendment banned idling while CI runs and allowed one escape: "if there is genuinely
+    nothing to prepare, say so in one line and wait." **I used that escape while it was false.**
+    The turn ended with "nothing further to prepare until one of those returns" — and TASK-179
+    was, at that moment, fully designed and ready to write. The only thing stopping it was a
+    claim I made up: that it "needs a merged `main`". It did not. Its code touches
+    catalog-service and nothing a parallel branch would conflict on.
+
+    So the escape clause is narrowed, permanently:
+
+    - **"Nothing to prepare" is a claim about the TASK LIST, not about the current branch.** Before
+      using it, name the next unblocked task and say what specifically blocks writing its code
+      NOW. If the answer is "the PR has not merged", that is not a blocker on the code — write
+      the code.
+    - **A background task that will notify you is not something to wait for.** It is the reason
+      you are free to work. Two armed notifications meant two fewer things to watch, and I
+      treated them as two reasons to stop.
+    - **Only rule 5's four blockers and a real limit end a turn.** A pending check is rule 5's
+      third blocker against MERGING, never against working.
+
+    The accumulated amendments are themselves now a symptom: this rule is longer than most tasks
+    it governs. The operative sentence remains the shortest one in it — **between tasks, one or
+    two lines, and keep going.**
+
+
 ## Project files
 
 | File | Role |
@@ -1976,7 +2003,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.7. Read the recent entries before starting a task — several record
+- Change Log is at v14.8. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
