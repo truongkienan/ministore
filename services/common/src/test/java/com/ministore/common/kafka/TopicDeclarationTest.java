@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * That every Kafka topic is declared consistently, wherever it is declared —
@@ -150,7 +151,7 @@ class TopicDeclarationTest {
     private static Map<String, List<Declaration>> declarations() throws IOException {
         Map<String, List<Declaration>> byTopic = new LinkedHashMap<>();
 
-        try (Stream<Path> files = Files.walk(SERVICES)) {
+        try (Stream<Path> files = RepoSources.under("main").stream()) {
             for (Path f : files
                 .filter(p -> p.getFileName().toString().equals("KafkaConfig.java"))
                 .filter(p -> !p.toString().replace('\\', '/').contains("/test/"))

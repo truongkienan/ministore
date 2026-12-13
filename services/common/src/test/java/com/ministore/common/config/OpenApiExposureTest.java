@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * Guards TASK-191's OpenAPI exposure.
@@ -47,7 +48,7 @@ class OpenApiExposureTest {
     }
 
     private static List<Path> mainYmls() throws IOException {
-        try (Stream<Path> paths = Files.walk(ROOT.resolve("services"))) {
+        try (Stream<Path> paths = RepoSources.under("main").stream()) {
             return paths.filter(Files::isRegularFile)
                 .filter(p -> p.getFileName().toString().equals("application.yml"))
                 .filter(p -> p.toString().replace((char) 92, '/').contains("/src/main/"))

@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * Every resource-server chain sanitises its 401 challenge — TASK-161.
@@ -83,7 +84,7 @@ class BearerChallengeCoverageTest {
     private static List<Chain> chains() throws IOException {
         List<Chain> found = new ArrayList<>();
 
-        try (Stream<Path> tree = Files.walk(SERVICES)) {
+        try (Stream<Path> tree = RepoSources.under("main").stream()) {
             for (Path source : tree
                 .filter(Files::isRegularFile)
                 .filter(p -> {

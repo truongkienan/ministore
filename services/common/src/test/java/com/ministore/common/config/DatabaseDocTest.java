@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * Guards TASK-190: {@code docs/database-design.md} specifies the tables that actually exist.
@@ -72,14 +73,14 @@ class DatabaseDocTest {
      */
     private static Map<String, Set<String>> tablesPerService() throws IOException {
         Map<String, Set<String>> perService = new LinkedHashMap<>();
-        try (Stream<Path> paths = Files.walk(ROOT.resolve("services"))) {
+        try (Stream<Path> paths = RepoSources.under("main").stream()) {
             List<Path> scripts = paths.filter(Files::isRegularFile)
                 .filter(p -> p.toString().replace(BACKSLASH, '/').contains("/db/migration/"))
                 .filter(p -> p.getFileName().toString().endsWith(".sql"))
                 .sorted()
                 .toList();
             for (Path script : scripts) {
-                String service = ROOT.resolve("services").relativize(script).getName(0).toString();
+                String service = RepoSources.services().relativize(script).getName(0).toString();
                 Set<String> tables = perService.computeIfAbsent(service, k -> new TreeSet<>());
                 for (String statement : read(script).split(";")) {
                     Matcher created = CREATE_TABLE.matcher(statement);

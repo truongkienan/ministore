@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * Guards TASK-178's role split between NGINX and Spring Cloud Gateway.
@@ -125,7 +126,7 @@ class NginxRoleSplitTest {
         .contains("tls:")
         .contains("ssl-redirect");
 
-    try (Stream<Path> ymls = Files.walk(ROOT.resolve("services"))) {
+    try (Stream<Path> ymls = RepoSources.under("main").stream()) {
       List<Path> mains = ymls.filter(Files::isRegularFile)
           .filter(p -> p.getFileName().toString().startsWith("application")
               && p.getFileName().toString().endsWith(".yml")

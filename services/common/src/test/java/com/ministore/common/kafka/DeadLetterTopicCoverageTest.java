@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import com.ministore.common.testsupport.RepoSources;
 
 /**
  * Every consumer declares the dead-letter topic it would park into — TASK-151.
@@ -122,7 +123,7 @@ class DeadLetterTopicCoverageTest {
     private static Map<String, Set<String>> declaredTopics() throws IOException {
         Map<String, Set<String>> declared = new LinkedHashMap<>();
 
-        try (Stream<Path> tree = Files.walk(SERVICES)) {
+        try (Stream<Path> tree = RepoSources.under("main").stream()) {
             for (Path config : tree
                 .filter(path -> path.getFileName().toString().equals("KafkaConfig.java"))
                 .filter(path -> !path.toString().replace('\\', '/').contains("/test/"))
