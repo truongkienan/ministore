@@ -164,6 +164,38 @@ TASK-167 arrived at, 64Mi for an nginx serving static files, and redis-cache's l
 OOM-kills it — a limit *at* maxmemory means the process dies instead of evicting, which is the
 opposite of what the policy is for.
 
+## Autoscaling — three HPAs, and what the third one cost to earn
+
+`base/hpa.yaml` holds HorizontalPodAutoscalers for **api-gateway, catalog-service and
+order-service**. TASK-176 could only create the first; TASK-216 earned the other two.
+
+**It needs `metrics-server`, which is NOT part of Kubernetes** and is not installed by Docker
+Desktop either. Without it the HPA reports `<unknown>` for the metric and **never scales — it
+does not error**, which is the failure mode worth knowing before concluding the targets are
+wrong. Check with `kubectl get hpa -n ministore`: an `<unknown>/70%` in the TARGETS column means
+the metric source is missing, not that the workload is idle.
+
+**Why only these three.** Everything else is excluded for a reason, and the reasons differ — the
+manifest records each one at length. In summary: the stateful workloads do not scale by replicas
+at all (a second postgres is a *replica* needing a primary election; a second redis-cache
+*divides* the hit rate); the frontends could scale safely but have nothing to gain, since the
+Ingress controller saturates first and is not in this namespace; and inventory, payment and
+customer-auth are simply undemanded — no load has been measured against them. That last one is a
+scope decision, not a constraint, and `hpa.yaml` says what to do when it changes.
+
+**What the relay exclusion was, and what replaced it.** Five services run an outbox relay, and
+until TASK-216 its claim took no lock: two replicas read the same unpublished rows and published
+them concurrently. Duplicates would have been survivable — every consumer is idempotent — but
+**reordering is not**, because an out-of-order older event is a *different* event. TASK-216 made
+the claim aggregate-scoped, so one aggregate has one publisher at a time. The blanket exclusion
+is therefore gone, and in its place `KubernetesManifestTest` asserts a **pairing**: if any
+relay-running service is autoscaled, the claim must still be aggregate-scoped. Reverting the
+claim turns the manifest guard red even though no manifest changed.
+
+**Scaling these two brought one obligation with it:** catalog-service and order-service own
+databases, so their rolling updates are now a genuine overlap — old pod serving while the new pod
+has already migrated. Migrations for those two must be expand/contract. See `deployment.md`.
+
 ## What is settled, and what a reader should not re-litigate
 
 **Q-008 — whether the stateful datastores run in-cluster — is RESOLVED (v14.1): they do.**

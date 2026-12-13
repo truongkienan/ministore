@@ -523,6 +523,79 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   or heap, or the move to object storage v5.4 already holds a trigger for — at which point
   `/media` points at that store and neither NGINX nor catalog-service serves the bytes.
 
+- **The outbox relay claims whole aggregates, not rows** (TASK-216). Five services run an
+  outbox relay off one shared `AbstractOutboxRelay`, and until this task its claim took **no
+  lock of any kind** — `findByPublishedAtIsNullOrderByCreatedAtAsc(Limit)` — so two replicas
+  both read the same unpublished rows and both published them. Ten of the eleven services
+  therefore could not take a second replica, which is why TASK-176 put an HPA on
+  `api-gateway` alone.
+
+  **Duplicates are survivable and reordering is not.** All nine consumers are idempotent
+  (TASK-149), and an out-of-order *older* event is a **different** event — so idempotency
+  keyed on `eventId` accepts it and applies it late. A `PaymentSucceeded` arriving before the
+  `OrderCreated` it belongs to is not a duplicate to discard; it is a state transition applied
+  to an order that does not exist yet.
+
+  **The task proposed `SELECT ... FOR UPDATE SKIP LOCKED` on the rows, and that is not
+  sufficient** — recorded first as reasoning (v14.19) and since **measured against PostgreSQL
+  17**. With the row-level form, replica A locks an aggregate's event at `t1` and replica B's
+  very next claim is handed **that same aggregate's event at `t3`**. Both publish concurrently,
+  and **a partition's order is the order of the `send()` calls**, so the newer event can reach
+  the topic first. The `aggregateId` key puts them in one partition and does nothing about
+  which arrives first. The guarantee recorded in v11.96 — one aggregate's events share a
+  partition "by construction" — rests on a **single writer** appending in `created_at` order,
+  and a row-level claim removes that without replacing what it gave.
+
+  The measurement also **corrects v14.19's own walkthrough**, which tied the defect to the
+  `BATCH = 50` boundary ("an event at position 5 and another at position 55"). It needs no
+  batch boundary at all: one locked row and a batch of ten is enough, because the next row of
+  the same aggregate is immediately behind it.
+
+  **How an aggregate lock is built out of a row lock.** PostgreSQL has no "lock an aggregate",
+  and `FOR UPDATE` is rejected outright alongside `GROUP BY` or `DISTINCT`, so the aggregate
+  cannot be the unit of the query. The claim instead locks **exactly one row per aggregate** —
+  its oldest unpublished one, isolated by a `NOT EXISTS` — and treats that row as the
+  aggregate's claim token. Because the `NOT EXISTS` makes that row unique, a replica that
+  cannot lock it **cannot see the aggregate at all**: there is no second candidate row to fall
+  through to. `SKIP LOCKED` is what turns "another replica holds it" into "skip it" rather than
+  "wait for it"; plain `FOR UPDATE` would make the second replica block, which works and scales
+  to exactly one replica.
+
+  **The comparison is on the row value `(created_at, id)`, which is load-bearing rather than
+  tidiness.** Two events of one aggregate are written in a single transaction by
+  `Instant.now()`, which is not guaranteed to advance between them. Under a `created_at`-only
+  comparison **both tied rows qualify as the oldest**, both are returned, and `SKIP LOCKED`
+  hands one to each of two replicas — reintroducing the exact defect. `(created_at, id)` is a
+  total order because the id is a UUIDv7, which also means it recovers insertion order for the
+  tied rows rather than merely disambiguating them.
+
+  Each of the five services gains an additive partial index on
+  `(aggregate_id, created_at, id) WHERE published_at IS NULL`; the existing `created_at` one is
+  kept, since it still serves the claim's own `ORDER BY` and `LIMIT`. Additive, so by
+  `deployment.md`'s own rule this is also a reversible deploy.
+
+  Accepted cost: **a replica can idle while another works through one busy aggregate**, because
+  an aggregate is never split across replicas. That is the trade this task is, and it is the
+  right way round — the system has no throughput problem, and a reordered event is
+  unrecoverable. A second, smaller cost: the claim is a native query rather than a derived
+  method, because JPQL has no `FOR UPDATE SKIP LOCKED` and there is no portable equivalent.
+
+  Reversal trigger: a **single aggregate** producing events faster than one replica can publish
+  them. The answer then is not a row-level claim — it is fewer events per aggregate, or a
+  partitioning of that aggregate. Going back to rows reopens the ordering hole.
+
+  **A limitation this does NOT remove, recorded because it is adjacent and easy to mistake for
+  a consequence of it.** The relay publishes in `created_at` order *among the rows it can see*,
+  and `created_at` is stamped when the row is written, not when its transaction commits. So a
+  long transaction that writes an event at `t5` and commits at `t20` has that event published
+  **after** one written at `t10` by a transaction that committed at `t11`. For that to violate
+  the per-aggregate guarantee, two concurrent transactions must write events for the **same**
+  aggregate. This is **pre-existing** — it is a property of stamping `created_at` at write time
+  and is identical under the single-writer design TASK-216 replaced — so it is a limitation of
+  the outbox, not of the claim. Closing it would mean ordering on a commit-time sequence
+  (`pg_current_xact_id`, or a sequence assigned at commit) rather than on `created_at`, which is
+  a larger change than this task, and nothing observed so far calls for it.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for

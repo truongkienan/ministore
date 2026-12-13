@@ -24,10 +24,19 @@ invariant guards are what grew, and they are the cheap half — `RestContractTes
 
 Plus **36** client spec files and **27** dashboard spec files under vitest.
 
-Totals: **1,053 backend tests, 529 client, 352 dashboard — 1,934.** The backend figure is
-summed from the thirteen per-module totals in CI's own log (run 48340341469, TASK-162's merge),
-not from a local run; three payment-service tests are skipped. **All three numbers are now
-produced by CI** — see below.
+Totals: **1,177 backend tests, 529 client, 352 dashboard — 2,058.** The backend figure is
+summed from the thirteen per-module totals of a full `./mvnw -fae test`, measured on 2026-12-13
+under TASK-216; three payment-service tests are skipped. The two frontend figures were measured
+at TASK-163 and are carried forward rather than re-measured, because nothing has touched either
+Angular app since.
+
+**THIS LINE HAD DRIFTED BY 124 TESTS AND 20 FILES, which is worth more than the numbers.** It
+read 1,053 and "131 backend test files"; the real counts are 1,177 and **151**. Both were
+published at TASK-162/163 and never revised, so eighteen test files and six tasks' worth of tests
+arrived without the figure moving — the same drift Phase 20 found in four documents, in the one
+document that is about checking things. **A count in prose is unguarded by construction**: there
+is no assertion behind either number, and re-measuring is the only way to know. Re-measure before
+quoting them.
 
 The classic advice is many unit tests, fewer integration tests, fewest end-to-end. This
 suite inverts it because **almost every defect this project has actually shipped lived in
@@ -443,8 +452,9 @@ observed on TASK-162, where two runs for the same pull request ran to completion
 
 ## Naming and placement
 
-- **`*Test.java`, always.** All 131 backend test files use it — no `*Tests`, no `*IT`. One
-  suffix means one Surefire pattern and no file that silently never runs.
+- **`*Test.java`, always.** All **151** backend test files use it — no `*Tests`, no `*IT`,
+  measured on 2026-12-13 and zero exceptions. One suffix means one Surefire pattern and no file
+  that silently never runs.
 - Mirror the production package. `com.ministore.order.web.OrderControllerTest` sits beside
   `OrderController`.
 - `*.spec.ts` on the frontend, beside the file under test.
@@ -487,14 +497,63 @@ zero tests run.** A probe must therefore:
 1. **sanity-check that the suite PASSES on a clean tree** before any verdict is trusted;
 2. fail loudly if the test command did not actually run;
 3. verify the break breaks *the thing it names* — a replacement that changes nothing, or
-   fails to compile, proves nothing about coverage.
+   fails to compile, proves nothing about coverage;
+4. **check WHICH assertion fired, not merely that one did.** TASK-216's row-level break was
+   caught — by an incidental size check, while the disjointness assertion that states the
+   actual property passed. The fixture let a broken claim return one aggregate *twice*, which
+   satisfied `hasSize(2)` and left the two sets genuinely disjoint. A probe reported CAUGHT
+   and the headline property was still untested. Fixing the fixture, not the assertion, is
+   what closed it.
 
 A false "caught" is worse than a false "uncaught": the second prompts investigation, the
 first ends it.
 
+**Surefire's summary line names the `@DisplayName`, not the class** — `Tests run: 5, ... -- in
+the outbox claim is aggregate-scoped and locks`. So a probe harness that anchors on the class
+name finds nothing and cannot report a verdict at all. TASK-216's harness did exactly that and
+printed RAISE for five guard runs that had in fact all failed correctly. **That is the right
+failure** — v12.6 added the RAISE clause precisely so a harness that reads nothing says so
+instead of guessing — but the cheaper fix is to anchor on `Tests run:` and the module, or to
+read `target/surefire-reports/*.txt`, which carry the class name in the filename.
+
 **An uncaught break is not always a coverage gap.** Sometimes it means the thing is not
 load-bearing — `[selected]` on a `formControlName` select, or `auto-index-creation` with no
 annotations to act on. Record which, and correct the comment that claimed otherwise.
+
+## A test that needs two of something — TASK-216
+
+Some defects are invisible to any number of single-instance tests, however thorough. The
+outbox relay's claim took **no lock at all** from TASK-202 until TASK-216, and all five
+`OutboxRelayTest`s plus `EventFlowIntegrationTest` passed throughout — because every one of
+them drives **one** relay. So does a row-level `FOR UPDATE SKIP LOCKED`, which is the fix the
+task originally proposed and which does not preserve per-aggregate order.
+
+**`OutboxConcurrentRelayTest` is the only test here that runs two of anything.** It belongs in
+order-service because that is where the real-broker harness lives, and it works by:
+
+- **two transactions, not two objects.** A relay holds no per-instance state, so what makes a
+  second replica is a second transaction — the lock is held by the transaction. Two instances
+  are constructed anyway, because the thing being modelled is two pods.
+- **switching the scheduled relay off** (`ministore.outbox.relay.enabled=false`) and driving
+  both by hand. With the bean enabled a third actor polls on its own timer, so a failure
+  cannot be attributed and a pass means little.
+- **a latch rather than a sleep.** Replica A claims and is held inside its transaction while
+  replica B claims, so the overlap is certain. A test that relies on two threads colliding by
+  chance passes most of the time for the wrong reason.
+- **wrapping each poll in a `TransactionTemplate`.** A hand-built relay has no proxy, so
+  `@Transactional` is inert and without the template every statement commits on its own —
+  releasing the claim's locks before the first send and quietly testing nothing.
+
+**It also carries a negative control**, which is unusual and deliberate:
+`aRowLevelClaimWouldHaveHandedOneAggregateToBothReplicas` asserts a fact about PostgreSQL
+rather than about our code. Without it, "a row-level claim would not have been enough" is an
+argument in a changelog that the next person is free to disbelieve while simplifying the claim
+back into a derived method.
+
+**The cheap half of the same guarantee is `OutboxClaimTest` in `common`** — text assertions,
+no Docker, milliseconds — which pins the lock mode, the aggregate scoping and the row-value
+tiebreak, and fails if a sixth service adds an outbox table without the index the claim needs.
+The expensive test proves the property; the cheap one stops it being removed.
 
 ## Frontend specifics
 

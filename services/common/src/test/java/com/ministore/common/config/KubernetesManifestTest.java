@@ -674,28 +674,37 @@ class KubernetesManifestTest {
         String hpa = read(K8S.resolve("base/hpa.yaml"));
         List<String> wrong = new ArrayList<>();
 
-        // api-gateway is the only workload that qualifies: a router with no datastore, no
-        // scheduled work, no relay and no consumer group to rebalance.
         // The scaleTargetRef, not merely the string. A probe renamed the TARGET to
         // `nothing` and this passed, because `metadata.name` still said api-gateway - the
         // same substring weakness a probe found in the namespace assertion. What matters is
         // what the HPA SCALES, which is the name under scaleTargetRef.
-        if (!scaleTargets(hpa).contains("api-gateway")) {
-            wrong.add("the HPA should target api-gateway - it is the one component every "
-                + "request passes through and the only one whose replicas are interchangeable");
+        for (String scalable : List.of("api-gateway", "catalog-service", "order-service")) {
+            if (!scaleTargets(hpa).contains(scalable)) {
+                wrong.add("the HPA set should target " + scalable + " - api-gateway is the "
+                    + "component every request passes through, and TASK-216 made the outbox "
+                    + "claim aggregate-scoped, which is what lets the other two scale");
+            }
         }
 
-        // Anything that runs an outbox relay must NOT be scaled until TASK-216 claims rows.
-        // The relay has no lock, so two replicas can deliver an older event after a newer one -
-        // which breaks the per-aggregate ordering v11.96 records, and idempotency does nothing
-        // about it because they are different events.
+        // THE PAIRING THAT REPLACED THE OLD BLANKET EXCLUSION - TASK-216.
+        //
+        // Until TASK-216 this loop forbade an HPA on ANY relay-running service, because the
+        // claim took no lock and two replicas could deliver an older event after a newer one.
+        // That exclusion is lifted, and what replaces it is the condition it rested on:
+        // scaling a relay service is safe ONLY while the claim is aggregate-scoped.
+        //
+        // So this is a cross-file invariant rather than a prohibition - and it is the only
+        // thing standing between a revert of the claim and five autoscaled services quietly
+        // reordering their own events. Reverting the claim turns this red even though the
+        // manifests are untouched, which is the point.
         for (String relayService : RELAY_SERVICES) {
             // Line-based, so no escape is needed: a scaleTargetRef names the workload on
             // its own line. A `contains` on the bare name would also match this file's own
-            // comments, which explain at length why these five are excluded.
-            if (scaleTargets(hpa).contains(relayService)) {
-                wrong.add(relayService + " runs an outbox relay and must not be autoscaled "
-                    + "until TASK-216 adds SKIP LOCKED to the row claim");
+            // comments, which explain at length why some are excluded.
+            if (scaleTargets(hpa).contains(relayService) && !claimIsAggregateScoped()) {
+                wrong.add(relayService + " runs an outbox relay and is autoscaled, but the "
+                    + "claim in OutboxEventRepository is no longer aggregate-scoped - two "
+                    + "replicas will publish one aggregate's events concurrently");
             }
         }
 
@@ -717,6 +726,22 @@ class KubernetesManifestTest {
             .contains("scaleUp:")
             .contains("scaleDown:")
             .contains("stabilizationWindowSeconds: 300");
+    }
+
+    /**
+     * Whether the relay's claim still owns a whole aggregate per replica.
+     *
+     * Deliberately NOT a duplicate of {@code OutboxClaimTest}, which asserts the
+     * claim's shape as an end in itself. This asks a different question - may these
+     * workloads be scaled? - and needs the answer in order to judge the manifests.
+     * The two fail together on a revert, and that is correct: one says the claim is
+     * wrong, the other says the deployment built on it is now unsafe.
+     */
+    private static boolean claimIsAggregateScoped() throws IOException {
+        String repository = read(ROOT.resolve(
+            "services/common/src/main/java/com/ministore/common/outbox/OutboxEventRepository.java"));
+        return repository.contains("FOR UPDATE SKIP LOCKED")
+            && repository.contains("i.aggregate_id = o.aggregate_id");
     }
 
     @Test

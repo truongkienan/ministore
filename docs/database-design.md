@@ -1574,6 +1574,24 @@ Identical in every publishing service, in that service's own database.
 
 - INDEX `(created_at) WHERE published_at IS NULL` — partial index; the relay polls only
   unpublished rows, so the index stays small no matter how large the table grows
+- INDEX `(aggregate_id, created_at, id) WHERE published_at IS NULL` — partial index, added by
+  TASK-216 for the aggregate-scoped claim. The relay claims **whole aggregates** rather than
+  rows, by locking each aggregate's oldest unpublished row and proving it is the oldest with a
+  `NOT EXISTS` on `(created_at, id)`; the index above is keyed on `created_at` alone and cannot
+  serve that probe, so without this one the probe rescans the unpublished rows for every
+  candidate row — quadratic exactly when the outbox has a backlog. **Both indexes are kept**: the
+  first still serves the claim's own `ORDER BY created_at, id` and its `LIMIT`.
+
+  **`id` is in the key because the comparison is on the row value, not on `created_at`.** Two
+  events of one aggregate are written in a single transaction, and `Instant.now()` is not
+  guaranteed to advance between them; comparing `created_at` alone would make both tied rows
+  "the oldest", so the aggregate would be claimed twice and then split between two replicas —
+  the ordering defect the claim exists to prevent. `(created_at, id)` is a total order because
+  the id is a UUIDv7.
+
+  Present in **all five** services that own an `outbox_events` table — catalog, customer-auth,
+  inventory, order and payment — and `OutboxClaimTest` in `common` fails if a sixth arrives with
+  the table and without the index.
 
 **Documented exception to the standard columns:** this table has no `updated_at`. It is an
 append-only log; `published_at` is the only mutation it ever sees.

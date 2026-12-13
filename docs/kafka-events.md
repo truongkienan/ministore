@@ -499,6 +499,20 @@ first — they read current state and act, rather than inferring sequence from a
 Within a consumer, one partition is processed by one thread. Parallelising across records inside
 a partition would discard the guarantee the key layout exists to provide.
 
+**The key is necessary and not sufficient, and the other half is on the PRODUCER side**
+(TASK-216). A partition's order is the order of the `send()` calls that filled it — so keying by
+aggregate id guarantees ordered *delivery* only while something guarantees ordered *publication*.
+Here that something is the outbox relay claiming **whole aggregates**: one replica owns every
+unpublished row of an aggregate for the duration of its transaction, and any other replica skips
+that aggregate rather than taking the rows the first has not reached yet.
+
+Until TASK-216 the claim took no lock at all, so a second replica of a relay-running service
+would have published the same rows concurrently — and an **out-of-order older event is a
+different event**, which every idempotency mechanism in the table below accepts and applies late
+rather than discarding. A row-level `FOR UPDATE SKIP LOCKED` does not fix it either: measured on
+PostgreSQL 17, it hands replica B the very next event of the aggregate replica A is publishing.
+See `architecture.md` for the decision and its cost.
+
 ## Retry policy
 
 Failures split in two, and treating them identically is the common mistake.

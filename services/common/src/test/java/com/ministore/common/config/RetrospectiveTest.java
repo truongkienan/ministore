@@ -7,7 +7,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -32,15 +35,34 @@ class RetrospectiveTest {
         return Files.readString(p, StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
+    /** A task id as it appears in the table: TASK- followed by digits. */
+    private static final Pattern TASK_ID = Pattern.compile("TASK-[0-9]+");
+
     @Test
     @DisplayName("every next step it names is still open in the task list")
     void itsNextStepsAreStillOpen() throws IOException {
         String retro = read(RETRO);
         String tasks = read(TASK_LIST);
 
-        List<String> namedTasks = List.of("TASK-216", "TASK-214", "TASK-215", "TASK-177");
+        /*
+         * THE LIST IS READ FROM THE DOCUMENT, NOT HARDCODED - changed by TASK-216, which is
+         * what exposed the problem. It used to be
+         * `List.of("TASK-216", "TASK-214", "TASK-215", "TASK-177")`, which had to be kept in
+         * step with the table by hand: a next step added without touching this line was
+         * unguarded, and a step FINISHED without touching it failed here for the right reason
+         * but named the wrong cause. Deriving it means the guard tracks the table.
+         *
+         * Only the next-steps table's own rows are read. The rest of the retrospective names
+         * plenty of tasks - TASK-195, TASK-152 and others in "what this project got right" -
+         * and every one of those is DONE, which is the point of mentioning them.
+         */
+        List<String> namedTasks = tasksNamedInTheNextStepsTable(retro);
+        assertThat(namedTasks)
+            .as("the next-steps table should name several open tasks; finding none would mean "
+                + "the parse missed the table and every assertion below is vacuous")
+            .hasSizeGreaterThanOrEqualTo(4);
+
         for (String task : namedTasks) {
-            assertThat(retro).as("%s is in the next-steps list", task).contains(task);
 
             /*
              * THE DEFINITION, NOT THE FIRST MENTION - and a probe showed the difference.
@@ -59,6 +81,39 @@ class RetrospectiveTest {
                     + "work as pending, pointed the other way (TASK-195)", task)
                 .doesNotContain("**DONE");
         }
+    }
+
+    /**
+     * The TASK ids named in the next-steps table, in order, without duplicates.
+     *
+     * The table is the block of {@code |} rows following the "Next steps" heading; the
+     * scan stops at the next heading so that later sections cannot contribute.
+     */
+    private static List<String> tasksNamedInTheNextStepsTable(String retro) {
+        List<String> found = new ArrayList<>();
+        boolean inTable = false;
+        for (String line : retro.split(String.valueOf((char) 10))) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("##")) {
+                if (inTable) {
+                    break;
+                }
+                // The heading is "3. What to do next, in order" - matched on its stable
+                // middle rather than its number, which a reordering would change.
+                inTable = trimmed.contains("What to do next");
+                continue;
+            }
+            if (!inTable || !trimmed.startsWith("|")) {
+                continue;
+            }
+            Matcher m = TASK_ID.matcher(trimmed);
+            while (m.find()) {
+                if (!found.contains(m.group())) {
+                    found.add(m.group());
+                }
+            }
+        }
+        return found;
     }
 
     @Test

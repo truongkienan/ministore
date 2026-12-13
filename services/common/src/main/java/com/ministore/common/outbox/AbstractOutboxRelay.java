@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -37,6 +38,17 @@ import java.util.concurrent.TimeUnit;
  * partition and keeps its order. A different key, or none, would let a price
  * change overtake the creation that produced the variant it prices.
  *
+ * THE KEY IS NECESSARY AND NOT SUFFICIENT, which is what TASK-216 is about.
+ * Sharing a partition keeps events ordered only while a SINGLE writer appends
+ * them, because partition order is the order of the send() calls. So the relay
+ * claims whole AGGREGATES before publishing: a replica owns every unpublished
+ * row of an aggregate for the duration of its transaction, and another replica
+ * skips that aggregate entirely rather than taking the rows the first one has
+ * not reached yet. See OutboxEventRepository#claimAggregates for why the unit
+ * is the aggregate and not the row -- a row-level claim lets two replicas
+ * publish one aggregate's consecutive events concurrently, which is the defect,
+ * not the fix.
+ *
  * Sends are synchronous. An async send would let the row be marked published
  * before the broker acknowledged it, which is the one failure the outbox exists
  * to make impossible.
@@ -60,6 +72,35 @@ public abstract class AbstractOutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(AbstractOutboxRelay.class);
     private static final int BATCH = 50;
+
+    /**
+     * How many aggregates one poll claims.
+     *
+     * FIFTY, MATCHING BATCH -- AND AN EARLIER TEN WAS A REGRESSION I JUSTIFIED
+     * WRONGLY. That justification said claiming fifty aggregates to publish
+     * fifty rows "would mostly claim aggregates this poll never reaches", which
+     * is true only when aggregates carry several events each. In the ordinary
+     * case of ONE event per aggregate, fifty aggregates IS fifty rows -- so ten
+     * would have published a fifth of what the pre-TASK-216 claim did per poll,
+     * in the single-replica configuration that is actually running.
+     *
+     * Matching BATCH costs nothing. The claim locks at most one row per
+     * aggregate, so fifty aggregates is the same fifty-row footprint the old
+     * unlocked claim read anyway, and BATCH still bounds the transaction -- up
+     * to fifty synchronous sends, each with a ten-second timeout, holding those
+     * locks throughout. An over-claimed aggregate is released at commit and
+     * taken by whichever replica polls next, in order, so over-claiming costs a
+     * poll rather than correctness.
+     *
+     * The case where this matters is a BACKLOG -- a relay switched off, or a
+     * broker outage -- which is both when draining speed counts and something
+     * this project has actually had: TASK-152 found a consumer gated off for a
+     * whole phase.
+     *
+     * REVERSAL TRIGGER: the claim query itself showing up as contention, at
+     * which point this drops and the poll interval shortens instead.
+     */
+    private static final int AGGREGATES = 50;
     private static final long SEND_TIMEOUT_SECONDS = 10;
 
     private final OutboxEventRepository outbox;
@@ -108,8 +149,18 @@ public abstract class AbstractOutboxRelay {
     @Scheduled(fixedDelayString = "${ministore.outbox.poll-interval-ms:1000}")
     @Transactional
     public void publishPending() {
+        // Claim first, then read. Both statements run in this method's
+        // transaction, so the claim's locks are still held when the rows are
+        // fetched and published, and are released only at commit.
+        List<UUID> claimed = outbox.claimAggregates(AGGREGATES);
+
+        if (claimed.isEmpty()) {
+            return;
+        }
+
         List<OutboxEvent> pending =
-            outbox.findByPublishedAtIsNullOrderByCreatedAtAsc(Limit.of(BATCH));
+            outbox.findByPublishedAtIsNullAndAggregateIdInOrderByCreatedAtAscIdAsc(
+                claimed, Limit.of(BATCH));
 
         if (pending.isEmpty()) {
             return;
