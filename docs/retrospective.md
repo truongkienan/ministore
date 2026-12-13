@@ -1,0 +1,131 @@
+# MiniStore — Retrospective and Backlog
+
+TASK-195. What was deferred, what the system cannot currently do, and what to do next — written
+so that the next person does not re-derive any of it.
+
+| Field | Value |
+|---|---|
+| Version | v1.0 |
+| Created | 2026-12-13 |
+| Covers | TASK-195 — the project retrospective |
+| Status | Phase 20's last task. **Phase 19's scenarios are written and not executed** — see "Known limitations" |
+
+## 1. Deferred and rejected, with the trigger that would reverse each
+
+### Services (TASK-003, Q-001)
+
+The eleven-service list is final for the first build. No optional service was accepted.
+
+| Candidate | Decision | What would reverse it |
+|---|---|---|
+| `review-service` | **Rejected** — reviews belong to catalog-service | Moderation becoming a workflow with its own operators and SLA |
+| `search-service` | **Deferred** — PostgreSQL full-text with a GIN index | Relevance tuning, typo tolerance or facets becoming requirements, or the catalogue passing ~100k products |
+| `shipping-service` | **Deferred** — order-service records `trackingNumber` and `carrier` directly | Real carrier APIs, rate shopping or label printing |
+| `promotion-service` | **Deferred** — `orders.discount_amount` exists and nothing computes it | Coupon codes, campaigns or rule-based pricing |
+| `configuration-service` | **Rejected** — profiles and env vars locally, ConfigMaps and Secrets in the cluster | — |
+
+**One consequence is visible in the UI and was handled rather than hidden**: the cart template's
+Coupon Code form, "Estimate shipping and tax" block and Delivery/Discount total lines had nothing
+behind them, and all four were **removed**. Building that form would have decided an architectural
+question from a frontend task — coupon codes are named as `promotion-service`'s own reversal
+trigger.
+
+### Features consciously left out
+
+| Feature | Status | Why, and what it would take |
+|---|---|---|
+| **Product reviews** | **Specified, never built** | TASK-003 accepted them into catalog-service and TASK-006 specified `product_reviews`. **No migration creates it.** What exists is the consequence — `products.average_rating` and `review_count`, both reading 0. Found by TASK-190's audit, recorded rather than quietly deleted |
+| **Email verification** | **Decided unbuilt** (TASK-192) | `email_verified` is set false at registration and **read nowhere**, so **a checkout gate on it today would refuse every customer** — not degrade. Needs a verification-token table, an endpoint, a template and a resend path |
+| **Multi-key JWT verification** | **Not built** (TASK-192) | Nothing verifies against more than one key, so **rotating the customer key signs every shopper out** — that refresh token lives 30 days. This is the prerequisite for choosing any rotation cadence |
+| **Retry topics** (TASK-203 stages 2–3) | **Deferred twice**, re-affirmed in v11.5 | Spring's retry-topic machinery would **supersede** the working stage 1+4 error handler, discarding the partition −1 resolution, the `.dlt` suffix, the non-retryable classification and the parking log — for a benefit confined to multi-minute outages on a single broker |
+| **Object storage for media** | **Deferred** (v5.4) | `product_images.url` is relative, so nothing stored changes when it moves. Trigger: catalog-service running more than one replica, which needs a ReadWriteMany volume |
+| **Environment promotion** | **Not implemented** (TASK-193) | One environment, one overlay. The things that would differ are already isolated in the overlay |
+
+## 2. Known limitations
+
+**These are facts about what was built, not a wish list.** Each is measured or probed unless it
+says otherwise.
+
+### Capacity and operations
+
+- **One node cannot hold the whole system.** 4 CPU and ~5.3 GiB against ~4.2 GiB of requests, so a
+  single-node cluster runs a slice. A load test on a node already at 84% of its memory requests
+  measures the node, not the application.
+- **The datastores are single-replica StatefulSets** with **no backups, no point-in-time recovery
+  and no failover**, so a node drain is an outage. Accepted knowingly (Q-008) and stated plainly
+  because anyone reading this as production-ready should stop there.
+- **Kafka retention is 7 days, not the documented 30.** No `NewTopic` calls `.config(...)`, so the
+  broker default applies — **a parked `.dlt` record is deleted after a week**, which is exactly the
+  record TASK-152 made alertable. TASK-214 covers it and needs an explicit `--alter`, because a
+  `NewTopic` config applies only at creation.
+- **No image has been published.** The workflow is manual-trigger only and waits on one decision
+  from the repository owner.
+
+### Product and data
+
+- **There is no expressible revenue figure.** Currency is a per-variant attribute (Q-007,
+  TASK-196), a cart adopts its first item's and refuses mixed, and `orders.currency` inherits —
+  so summing the orders table gives a number in no currency at all. The dashboard's chart is
+  **counts** for that reason, and any revenue reporting has to be per-currency, which is an unasked
+  product question.
+- **A VND-priced catalogue cannot take PayPal.** Measured: VND returns 422
+  `CURRENCY_NOT_SUPPORTED`, and the decimals rule fires first, so a VND cart reports
+  `DECIMALS_NOT_SUPPORTED` and acting on that leads nowhere. Cash on Delivery is its only option —
+  coherent, not a defect.
+- **TASK-053's ward codes are invented.** Stages B and C need the published Vietnam
+  administrative CSVs; the development fixture's four wards carry `type: "DEV-FIXTURE"`. **No
+  decision causes a file to exist**, and inventing the data would put fabricated codes in a
+  reference table.
+
+### Verification
+
+- **Phase 19's scenarios are written and not executed.** `docs/e2e-scenarios.md` specifies them
+  deliberately before the runs, so a run cannot redefine success once its result is known.
+  TASK-183 onward is what executes them.
+- **The eCheck PayPal variant is not signed off**, and `PAYMENT.CAPTURE.REFUNDED`'s shape is the
+  one thing in Phase 10 not measured against the sandbox.
+- **Visual appearance is a human check.** jsdom has no concept of opacity, which is how fourteen
+  invisible elements across nine pages survived four tasks.
+- **Docker Desktop is unstable on the development machine.** The engine answered 500 repeatedly and
+  a ghost `dockerInference` socket that Windows would not delete had to be moved aside. Several
+  tasks therefore record "compiles, not executed" rather than claiming a run.
+
+## 3. What to do next, in order
+
+The order is dependency-driven, not preference.
+
+| # | Next step | Why first |
+|---|---|---|
+| 1 | **TASK-216 — claim outbox rows with `SKIP LOCKED`** | It is the only thing standing between this system and horizontal scaling. Today **ten of eleven services cannot be given a second replica**, because two relay instances can deliver an older event after a newer one, and **idempotency cannot help — an out-of-order event is a different event.** It also makes `docs/deployment.md`'s expand/contract rule load-bearing, which it currently is not |
+| 2 | **A cluster that fits, then TASK-177 and TASK-181** | Everything in Phase 19 waits on a running system, and the node is the blocker rather than the manifests. The manifests are verified client-side and three cluster-only defects have already been found and fixed by applying them |
+| 3 | **TASK-183–188 — the end-to-end runs** | The scenarios are specified. **Note E2E-02's precondition: a USD-priced product must exist first**, because the dev catalogue's only product is VND and VND cannot settle |
+| 4 | **Multi-key JWT verification keyed on `kid`** | Required before any key rotation can be scheduled. Until it exists, a cadence is a number nobody could follow |
+| 5 | **TASK-214 — alter Kafka retention** | A parked DLT record currently disappears after a week |
+| 6 | **Decide `product_reviews`: build it or remove it from the ownership map** | A specified table that does not exist is a trap for anyone comparing the map against a live database |
+| 7 | **TASK-215 — stop compiling tests in image builds** | Pure build time, no behaviour |
+
+## 4. What this project got right, and what it cost
+
+Worth recording because both are reusable.
+
+**The highest-yield habit was turning each fix into a guard.** The `RouteCoverageTest` family —
+now around twenty invariant tests in `common` — exists because no test inside a service can see
+that another service is missing half its outbox, that a route was never declared, or that a
+consumer has no dead-letter topic. **Three services were unrouted at the gateway** and each was
+found this way rather than by a failing build.
+
+**A systematic check beat reading every time it was tried.** Twenty-one missing Kubernetes
+variables where reading found one; two undocumented tables in a 1,500-line document; eleven
+services' port table missing every service. **The fix closes instances; the test closes the
+class.**
+
+**The break probe earned its keep, and repeatedly by coming back UNCAUGHT.** A probe that changes
+nothing is the only way to discover a guard that was never checking. That found a redundant
+comment-stripping branch, an ordering assertion that asserted nothing, a character class blind to
+newlines, and a signature pattern blind to qualified type names — **four guards that passed for
+every possible input.**
+
+**What it cost: the documents drifted faster than the code.** Four of them described finished work
+as pending, and `api-design.md` sat as an 8-line placeholder for ten phases. The code was guarded;
+the prose was not, until Phase 20 guarded it too. **A document nobody can trust is worse than no
+document, because somebody acts on it.**
