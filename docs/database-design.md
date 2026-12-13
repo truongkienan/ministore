@@ -1277,6 +1277,33 @@ erDiagram
 
 ---
 
+### `order_saga_steps`
+
+Added by TASK-100 and **undocumented until TASK-189's audit found it** — a table that is one of
+this system's four idempotency mechanisms (v11.95) was specified nowhere.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `UUID` PK | |
+| `order_id` | `UUID` NOT NULL | → `orders(id)` `ON DELETE CASCADE` |
+| `step` | `VARCHAR(40)` NOT NULL | `ck_order_saga_steps_step`. **The CHECK deliberately permits steps nothing writes yet** — `PAYMENT_RECORD`, `PAYMENT_CAPTURE` and `NOTIFY` belonged to services that did not exist when it was written, and listing them cost nothing against a later migration whose only purpose would be widening a constraint |
+| `outcome` | `VARCHAR(20)` NOT NULL | `SUCCEEDED` or `FAILED` |
+| `variant_id` | `UUID` | The variant a stock step concerns |
+| `source_event_id` | `UUID` | The Kafka event that drove the step, where one did |
+| `detail` | `JSONB` | |
+| `occurred_at` | `TIMESTAMPTZ` NOT NULL | |
+
+**`STOCK_CHECK` is absent on purpose and it is not an oversight**: step 1 is a gRPC call made
+**before the order exists**, so there is no `order_id` to hang it on. Its failure returns 409 and
+no order is created.
+
+**Two unique indexes, and they do different jobs.** `uq_order_saga_steps_source_event` makes a
+redelivered Kafka event a no-op — this is the "saga step ledger" mechanism, and it is why
+**inferring that order-service guards redelivery with a status machine is wrong** (v11.99 records
+three such inferences, all of which passed their tests).
+`uq_order_saga_steps_order_step_variant` stops the same step being recorded twice for one
+order and variant.
+
 ## Schema — payment-service (PostgreSQL)
 
 Money is the one place where eventual consistency is not acceptable. Every table here is
@@ -1392,6 +1419,27 @@ erDiagram
 
 ---
 
+### `paypal_webhook_events`
+
+Added by TASK-106 and **undocumented until TASK-189's audit found it.**
+
+| Column | Type | Notes |
+|---|---|---|
+| `event_id` | `VARCHAR(100)` PK | **PayPal's own event id.** Opaque, never parsed — and making it the primary key is what makes delivery exactly-once: **inserting the row IS the deduplication** |
+| `event_type` | `VARCHAR(100)` NOT NULL | e.g. `PAYMENT.CAPTURE.COMPLETED`. Stored **even when unhandled**, because knowing which types actually arrive is how the handled set gets extended without guessing |
+| `resource_id` | `VARCHAR(100)` | The capture this concerns, where there is one. **Deliberately NOT a foreign key** to `payment_transactions`: a webhook can arrive for a capture this service never recorded — a refund issued from PayPal's own dashboard — and the evidence of that arriving is worth more than referential tidiness |
+| `handled` | `BOOLEAN` NOT NULL DEFAULT FALSE | **So a reader can tell "ignored" from "never arrived"**, which otherwise look identical |
+| `payload` | `JSONB` NOT NULL | |
+| `received_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
+
+Partial index on `resource_id` where it is not null.
+
+**The insert must be `ON CONFLICT DO NOTHING` returning a row count, not `save()`** (v11.80).
+Spring Data cannot tell new from existing when the id is assigned, so `save()` issues a SELECT
+and a `merge()` — no violation, no exception, and **a deduplication guard that silently does
+nothing.** Forcing a real insert is worse: the duplicate-key violation marks the transaction
+rollback-only, so catching it still 500s at commit, **and PayPal retries a 500.**
+
 ## Schema — notification-service (MongoDB)
 
 The only non-relational schema in the project. MongoDB stores documents in collections, so there
@@ -1464,27 +1512,49 @@ stack were ever simplified, this is the first service to move.
 
 ---
 
-## Coverage
+## Coverage — counted from the migrations, not from the plan
 
-All 33 tables from TASK-006 are specified, plus `internal_refresh_tokens` from TASK-007,
-`product_reviews` from TASK-003, `service_clients` from TASK-197 and `order_number_sequence` from
-TASK-090, less the `districts` table dropped by the two-tier reform — 38 across eleven services.
+**TASK-189 re-counted this by parsing every `CREATE TABLE` in every Flyway migration**, rather
+than by adding up what earlier tasks said they would add. The two disagreed, which is the whole
+reason the count is now derived rather than maintained.
 
-| Service | Engine | Tables |
+| Service | Engine | Tables, as the migrations create them |
 |---|---|---|
 | `api-gateway` | — | 0 |
-| `address-service` | PostgreSQL | 3 |
+| `address-service` | PostgreSQL | 3 — `countries`, `provinces`, `wards` |
 | `customer-auth-service` | PostgreSQL | 3 |
-| `customer-service` | PostgreSQL | 3 |
+| `customer-service` | PostgreSQL | 2 — `customers`, `customer_addresses` |
 | `internal-identity-service` | PostgreSQL | 8 |
-| `catalog-service` | PostgreSQL + JSONB | 8 |
+| `catalog-service` | PostgreSQL + JSONB | 7 |
 | `inventory-service` | PostgreSQL | 4 |
-| `cart-service` | Redis + PostgreSQL | 4 |
-| `order-service` | PostgreSQL | 5 |
-| `payment-service` | PostgreSQL | 4 |
-| `notification-service` | MongoDB | 1 |
+| `cart-service` | Redis + PostgreSQL | 2 PostgreSQL tables (`wishlists`, `wishlist_items`) plus two Redis key families |
+| `order-service` | PostgreSQL | 6 — including `order_saga_steps` |
+| `payment-service` | PostgreSQL | 5 — including `paypal_webhook_events` |
+| `notification-service` | MongoDB | 1 collection, no migrations |
 
-Counts include each service’s own `outbox_events`, which is why they exceed 38.
+Each publishing service's own `outbox_events` is counted in its total; there are five of them,
+one per producer, never shared.
+
+### Three corrections this audit made
+
+**`order_saga_steps` and `paypal_webhook_events` existed and were documented nowhere.** Both are
+load-bearing: the first is one of the four idempotency mechanisms (v11.95), the second is what
+makes PayPal webhook delivery exactly-once. Specified above now.
+
+**`product_reviews` is in the ownership map and NO MIGRATION CREATES IT.** TASK-003 accepted
+reviews into `catalog-service` and TASK-006 specified the table, but reviews were never built.
+What exists is the *consequence* — `products.average_rating` and `products.review_count`, whose
+own javadoc says they are "denormalized from `product_reviews`". So the denormalized columns are
+there, their source is not, and both currently read 0.
+
+This is recorded rather than quietly deleted, because the decision to own reviews in
+`catalog-service` stands (TASK-003) and the columns exist for it. **It is unbuilt scope, not a
+wrong decision** — and a reader comparing the ownership map against a live database should know
+which it is.
+
+**The previous count said "38 across eleven services" and was assembled from what each task
+promised to add.** A count maintained by addition drifts the moment something lands unannounced,
+which is exactly what happened twice. `DatabaseDocTest` now derives it from the migrations.
 
 ---
 
