@@ -400,10 +400,11 @@ phases arrive (TASK-016).
   correct, so `OutboxClaimTest` passed and only `OutboxConcurrentRelayTest` caught it. With the
   sixth assertion **the guard catches all five breaks**, so the two-relay test is not justified
   by catching more - it asserts **behaviour rather than text**, and **the negative control can
-  only live there**. **A
-  separate probe fired on the WRONG ASSERTION** - CAUGHT by an incidental size check while the
-  disjointness assertion passed, because the fixture let a broken claim return one aggregate
-  twice. Fixed the FIXTURE, not the assertion. `docs/testing.md` now has a fourth probe rule:
+  only live there**.
+- **AND A SEPARATE PROBE FIRED ON THE WRONG ASSERTION (v14.20).** The row-level break came back
+  CAUGHT - by an incidental size check, while the **disjointness** assertion that states the
+  actual property PASSED, because the fixture let a broken claim return one aggregate TWICE.
+  Fixed the FIXTURE, not the assertion. `docs/testing.md` now carries a fourth probe rule:
   **check WHICH assertion fired, not merely that one did.**
 - **THE ENGINE CRASH CAUSE WAS FINALLY MEASURED, CORRECTING v14.5 (v14.20).** The host has
   15.7 GB and had **1.3 GB free**: `vmmemWSL` holding 5.2 GB, an IDE at 2.4 GB, and the engine

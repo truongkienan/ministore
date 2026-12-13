@@ -3055,6 +3055,14 @@ Append every change here. Never edit or delete an entry above; supersede it with
       work (the only one either runs is the relay's, inherited), and order-service's two Kafka
       listeners **rebalance**, which is how a consumer group is meant to scale - explicitly not
       v11.96's failure, which is two DIFFERENT services sharing a group-id.
+    - **THE HPAs ARE VERIFIED AS MANIFESTS, NOT AS BEHAVIOUR, AND THAT DISTINCTION IS THE POINT.**
+      `kubectl kustomize deploy/k8s/overlays/local` builds **three** HorizontalPodAutoscalers, all
+      in the `ministore` namespace, targeting api-gateway, catalog-service and order-service -
+      checked by parsing the BUILT output, since v14.15's namespace defect was invisible to
+      anything that read the source files. **Watching one actually scale is not possible here**:
+      an HPA needs `metrics-server`, which is not part of Kubernetes and is not installed, and
+      without it the HPA reports `<unknown>` and **never scales without erroring**. Applying them
+      would therefore demonstrate the documented non-event rather than the behaviour.
     - **`deployment.md`'s PREDICTION CAME TRUE IN ITS OWN WORDS: "the moment TASK-216 lets a
       relay service scale, the overlap arrives and nothing will announce it."** catalog-service
       and order-service own databases, so their rolling updates are now a real overlap and
