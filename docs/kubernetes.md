@@ -164,16 +164,22 @@ TASK-167 arrived at, 64Mi for an nginx serving static files, and redis-cache's l
 OOM-kills it — a limit *at* maxmemory means the process dies instead of evicting, which is the
 opposite of what the policy is for.
 
-## What is not decided here
+## What is settled, and what a reader should not re-litigate
 
-**Q-008 — whether the stateful datastores run in-cluster** — is still open and gates TASK-173.
-Nothing in this layout presumes an answer: a datastore that runs in-cluster gets manifests in
-`base/` with `component: datastore`, and one that does not gets a `Service` with no selector
-pointing at an external endpoint. Both fit, which is deliberate.
+**Q-008 — whether the stateful datastores run in-cluster — is RESOLVED (v14.1): they do.**
+PostgreSQL, MongoDB, Kafka and both Redis instances are StatefulSets in `base/`, except
+`redis-cache`, which is a Deployment with no claim because it runs `--save ""`, `--appendonly no`
+and `allkeys-lru` — a cache expected to lose everything, so a volume would imply a durability it
+has never had.
 
-Resource requests and limits, health probes, and the ConfigMap/Secret split are TASK-171 and
-TASK-172. The Compose stack's measured figures are the starting point rather than a guess:
-`docs/docker.md` records 512m per service, and TASK-167 measured container startup at 13.5s to
-43.2s with seven containers running — which is what a `readinessProbe`'s
-`initialDelaySeconds` has to accommodate, and why the Compose health checks use a 90s
+The cost is stated rather than discovered later: **no backups, no point-in-time recovery, no
+failover, and one replica each, so a node drain is an outage.** The reversal trigger is that each
+datastore becomes managed and the only change is the host in the ConfigMap — which is why every
+application reads its datastore host from there and never from a literal.
+
+Resource requests and limits, health probes and the ConfigMap/Secret split are **done** -
+TASK-171, TASK-172 and TASK-174 - and have their own sections above. The Compose figures they
+start from are measured rather than guessed: `docs/docker.md` records 512m per service, and
+TASK-167 measured container startup at 13.5s to 43.2s with seven containers running, which is
+what a `startupProbe` has to accommodate and why the Compose health checks use a 90s
 `start_period`.
