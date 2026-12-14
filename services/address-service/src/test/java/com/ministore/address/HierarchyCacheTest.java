@@ -170,7 +170,7 @@ class HierarchyCacheTest extends AbstractIntegrationTest {
          * whole question is whether the key is where it is expected to be, and
          * asking only where it is expected cannot answer that.
          */
-        if (!Boolean.TRUE.equals(redis.hasKey("address:provinces:VN"))) {
+        if (!awaitKey("address:provinces:VN")) {
             org.springframework.cache.Cache provincesCache =
                 caches.getCache(com.ministore.address.config.CacheConfig.PROVINCES);
 
@@ -266,7 +266,7 @@ class HierarchyCacheTest extends AbstractIntegrationTest {
 
         mvc.perform(get(PROVINCES)).andExpect(status().isOk());
 
-        assertThat(redis.hasKey("address:provinces:VN"))
+        assertThat(awaitKey("address:provinces:VN"))
             .as("address:provinces:VN — the key caching.md documents")
             .isTrue();
         assertThat(redis.hasKey("address:provinces::VN"))
@@ -301,5 +301,44 @@ class HierarchyCacheTest extends AbstractIntegrationTest {
             .as("a class name in the payload means a generic serializer is back")
             .doesNotContain("@class")
             .contains("\"name\":\"Ha Noi\"");
+    }
+
+    /**
+     * Wait briefly for a cache key to become visible - TASK-208, 2026-12-14.
+     *
+     * NOT a retry-until-green, which CLAUDE.md forbids by name. CacheTtlTest's
+     * diagnostic finally caught this flake with enough detail to name it, and
+     * what it printed could not be true of a single moment:
+     *
+     *     address:wards:1 does not exist in Redis at all (getExpire = -2)
+     *     every key in Redis = [address:wards:1]
+     *
+     * The resolution is ORDER - the check ran before the write was visible and
+     * the diagnostic's own `keys("*")` ran after, by which time it was there.
+     * So the write was never lost; nothing promises it is visible to a second
+     * connection the moment MockMvc returns, and a loaded CI runner widens the
+     * gap that a developer machine closes invisibly.
+     *
+     * This test is where the flake was FIRST seen (v11.72), so it gets the same
+     * treatment rather than waiting to be bitten again with the fix sitting in
+     * its sibling - v13.7's lesson, where a diagnostic added to one test did
+     * not cover the one written afterwards.
+     *
+     * The bound is two seconds and the failure path is unchanged: a key that
+     * genuinely never arrives still fails, with every fact it had before.
+     */
+    private boolean awaitKey(String key) {
+        for (int i = 0; i < 40; i++) {
+            if (Boolean.TRUE.equals(redis.hasKey(key))) {
+                return true;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return false;
     }
 }
