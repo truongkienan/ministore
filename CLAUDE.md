@@ -550,11 +550,13 @@ phases arrive (TASK-016).
   "the environment is at fault" was comfortable and incomplete in both directions.
 - **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
   Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
-  2026-12-13. **THE NUMBERED PLAN AND THE BACKLOG ARE NOW CLOSED EXCEPT FOR TWO BLOCKERS.** TASK-177 is
-  blocked on **capacity** - the node is 4 CPU / 5.3 GiB against ~4.2 GiB of requests, and
-  Kubernetes is currently **disabled** on this machine - and TASK-184 on a **sandbox payer
-  sign-in** plus a publicly reachable webhook URL. TASK-181's Kubernetes half waits behind
-  TASK-177. Everything else is done.
+  2026-12-13. **THE NUMBERED PLAN AND THE BACKLOG ARE NOW CLOSED EXCEPT FOR TWO BLOCKERS, BOTH OF RULE 5's
+  FIRST KIND.** **TASK-177 has no cluster to deploy to** - Docker Desktop's Kubernetes is disabled,
+  `kind`/`minikube`/`k3d` are absent, and `DockerCli.exe` has no Kubernetes flag, so **enabling it
+  is one checkbox only the owner can tick.** v14.28 corrects v14.27, which called this a capacity
+  blocker and stretched rule 5 to do it; capacity is the SECOND constraint, capping any deployment
+  to a slice. **TASK-184** needs a **sandbox payer sign-in** plus a publicly reachable webhook URL.
+  TASK-181's Kubernetes half waits behind TASK-177. Everything else is done.
   TASK-214, TASK-215 and TASK-216 all closed on 2026-12-13, and TASK-217 needs no engine.
   **TASK-215 was described here as "effectively blocked" because its expected result demands "the
   measured before-and-after build time" - which was true only while the engine was down.** With it
@@ -2240,7 +2242,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.27. Read the recent entries before starting a task — several record
+- Change Log is at v14.28. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
