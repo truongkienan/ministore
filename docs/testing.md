@@ -641,10 +641,28 @@ PayPal's documented shape, which `PayPalCaptureShapeTest` pins and the code says
 
 ## The end-to-end runs are scripted, not narrated — TASK-169
 
-`infra/e2e/purchase-flow.sh` and `purchase-flow-staff.sh` drive E2E-01 against the containerised
-stack, and `register-service-clients.sh` does the one bootstrap step a fresh database needs. They
-are committed so that "the purchase flow works" is repeatable rather than a claim about one
-afternoon.
+`infra/e2e/` holds five scripts, committed so that "it works" is repeatable rather than a claim
+about one afternoon:
+
+| Script | Scenario |
+|---|---|
+| `purchase-flow.sh` + `purchase-flow-staff.sh` | E2E-01, registration through delivery (TASK-183) |
+| `dashboard-admin.sh` | E2E-05, administrative flows and permission enforcement (TASK-186) |
+| `failure-scenarios.sh` | E2E-03, out-of-stock and cancellation (TASK-187) |
+| `smoke-load.sh` | E2E-06, latency baseline and the cache (TASK-188) |
+| `register-service-clients.sh` | the one bootstrap step a fresh database needs |
+
+**The refusal scripts are the ones worth reading.** `dashboard-admin.sh` grants a role **exactly
+one** permission so that a 200 sits beside the 403s — a refusal is only evidence next to a
+success — and it asserts that **validation runs before authorization**, so an invalid body from an
+unauthorised caller is a 400 and only a valid one reaches the 403. `failure-scenarios.sh` asserts
+the state *after* each refusal, because a refusal that leaves a reservation behind is worse than
+one that fails loudly: the order is gone and the stock is still held.
+
+**`smoke-load.sh` says in its own output what it is not** — sequential, single-client, no
+concurrency, and not a throughput figure. Measuring the cache needed the cache **evicted**, and
+the first attempt measured nothing because `REDIS_PASSWORD` is not the variable's name
+(`REDIS_CACHE_PASSWORD` is), so the eviction failed silently and every sample was warm.
 
 They are POSIX `sh` and run **inside** a container on the `ministore` network, because host port
 forwarding on this machine degrades before the engine does (v13.1) — and because running inside
