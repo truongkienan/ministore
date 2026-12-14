@@ -20,7 +20,7 @@ import java.util.Optional;
  *
  * Two events, and nothing else touches a payment:
  *
- *   OrderCreated with method COD   → a PENDING payment row
+ *   OrderCreated with COD or PAYPAL → a PENDING payment row
  *   OrderDelivered                 → CAPTURED + PaymentSucceeded
  *
  * THE MONEY BOUNDARY STAYS ONE-DIRECTIONAL. This service never writes an order
@@ -67,6 +67,39 @@ public class OrderEventListener {
 
     /** The method code whose payment is collected at the door. */
     private static final String COD = "COD";
+
+    /*
+     * PAYPAL ORDERS GET A PENDING ROW TOO, AND NOT DOING SO MADE THE WHOLE PAYPAL
+     * PATH UNREACHABLE - TASK-184, found by running E2E-02 end to end for the
+     * first time.
+     *
+     * This branch used to skip PAYPAL entirely, logging "payment-service records
+     * nothing until TASK-105" on the reasoning that TASK-105 would create the
+     * row itself, because "a PayPal payment needs a provider reference this
+     * service cannot invent", and that recording a PENDING row now "would leave
+     * uq_payments_order already taken when TASK-105 arrives".
+     *
+     * TASK-105 shipped, and it does not insert anything. `createApproval` READS
+     * an existing payment - it needs the order number, amount and currency from
+     * it - and then updates it with the provider reference. So did `capture`, and
+     * so did `requireOwnership` in PayPalController, which answers 404 when no
+     * payment row exists.
+     *
+     * The result was a circle with nothing in it: **the endpoint that was
+     * supposed to create the payment row refused to run without one.** A real
+     * PayPal order answered 404 RESOURCE_NOT_FOUND "Payment for order ..." and
+     * could never be paid.
+     *
+     * It survived because nothing had ever driven a PayPal payment through a
+     * REAL order. infra/paypal/sandbox-e2e.sh calls PayPal directly and says so
+     * in its own comments; every test in this service seeds the payment row it
+     * then operates on, which satisfies both sides of the circle at once. That
+     * is v11.84's lesson in a new place - what is never exercised is what breaks.
+     *
+     * The old comment's fear is simply not reachable: uq_payments_order is taken
+     * exactly once, here, and createApproval wants it to be.
+     */
+    private static final String PAYPAL = "PAYPAL";
 
     static final String ORDER_CREATED = "OrderCreated";
     static final String ORDER_DELIVERED = "OrderDelivered";
@@ -116,8 +149,8 @@ public class OrderEventListener {
     private void recordPendingPayment(OrderEventEnvelope envelope) {
         var payload = envelope.payload();
 
-        if (!COD.equals(payload.paymentMethod())) {
-            log.debug("Order {} is {}; payment-service records nothing until TASK-105",
+        if (!COD.equals(payload.paymentMethod()) && !PAYPAL.equals(payload.paymentMethod())) {
+            log.debug("Order {} is {}, which payment-service does not handle",
                 payload.orderNumber(), payload.paymentMethod());
             return;
         }
@@ -137,13 +170,13 @@ public class OrderEventListener {
             payload.orderId(),
             payload.orderNumber(),
             payload.customerId(),
-            COD,
+            payload.paymentMethod(),
             payload.currency(),
             new BigDecimal(payload.totalAmount()),
             idempotencyKeyFor(envelope)));
 
         log.info("Recorded PENDING {} payment {} for order {} ({} {})",
-            COD, payment.getId(), payload.orderNumber(),
+            payload.paymentMethod(), payment.getId(), payload.orderNumber(),
             payload.totalAmount(), payload.currency());
     }
 

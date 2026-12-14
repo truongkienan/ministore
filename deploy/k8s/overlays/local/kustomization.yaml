@@ -112,3 +112,48 @@ patches:
         path: /spec/template/spec/imagePullSecrets
         value:
           - name: ghcr-pull
+
+  # -------------------------------------------------------------------------
+  # NO SURGE DURING A ROLLOUT - this node cannot afford one (TASK-177).
+  # -------------------------------------------------------------------------
+  # MEASURED on the real cluster, and it corrects v14.5's "the full stack does
+  # not fit a single-node cluster". It fits AT REST and does not fit DURING A
+  # ROLLING UPDATE, which is a different statement with a different fix.
+  #
+  # At rest: 19 pods, all Ready, memory requests 4994Mi against 5422Mi
+  # allocatable - 92%, with limits overcommitted to 187%. There is roughly
+  # 400Mi of headroom.
+  #
+  # Kubernetes defaults a Deployment to `maxSurge: 25%`, so `rollout restart`
+  # of three services ADDS three more JVMs before removing any. Measured: pods
+  # went 19 -> 22, the new containers could not get enough CPU or memory to
+  # finish booting inside the 180s startup budget (failureThreshold 36 x 5s),
+  # the kubelet killed them with SIGTERM (exit 143), and because the new pod
+  # never became Ready the OLD one was never removed - so the node stayed
+  # oversubscribed and the rollout deadlocked on itself. cart-service reached
+  # CrashLoopBackOff having never logged a startup line at all.
+  #
+  # `maxSurge: 0` makes a rollout REPLACE rather than ADD. Accepted cost: with
+  # one replica each, `maxUnavailable: 1` means a few seconds of downtime per
+  # service during a rollout. On a single-node development cluster that is
+  # strictly better than a rollout that cannot complete - and the alternative,
+  # lengthening the startup probe, would hide the contention rather than avoid
+  # it, while making a genuinely broken service take longer to report itself.
+  #
+  # THIS IS AN OVERLAY CONCERN, NOT A BASE ONE. A multi-node cluster SHOULD
+  # surge - that is how a rollout stays available - so the base keeps the
+  # default and this local overlay opts out. Exactly what v13.8 said an
+  # overlay is for.
+  #
+  # Reversal trigger: more than one node, or a node with real headroom, and
+  # this patch should be deleted rather than tuned.
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/strategy
+        value:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 0
+            maxUnavailable: 1

@@ -33,6 +33,34 @@ metadata:
     app.kubernetes.io/component: datastore
 spec:
   clusterIP: None
+
+  # PUBLISH THE ADDRESS BEFORE THE POD IS READY, OR KAFKA DEADLOCKS ON ITSELF -
+  # TASK-177, found on a real cluster and invisible to everything else.
+  #
+  # A headless Service gives a StatefulSet pod its stable DNS name
+  # `kafka-0.kafka-headless` by publishing an ENDPOINT for it - and by default a
+  # pod that is not Ready gets no endpoint, so no DNS record. Kafka's KRaft
+  # controller must reach itself as a quorum voter at
+  # `kafka-0.kafka-headless:9093` before it can serve anything, so: not Ready ->
+  # no DNS -> cannot reach itself -> never Ready. The pod restarts on its
+  # liveness probe for ever.
+  #
+  # Measured in the cluster: `kafka-headless` had **no endpoints at all** while
+  # postgres-headless and mongo-headless each had one, and the log repeated
+  # `java.net.UnknownHostException: kafka-0.kafka-headless` until the liveness
+  # probe killed it (exit 143), six times. The selector was correct the whole
+  # time, which is what makes this hard to see - it looks like v14.0's
+  # selector-mismatch failure and is not.
+  #
+  # ONLY KAFKA GETS THIS. postgres and mongo become Ready without needing to
+  # find themselves, and publishing a not-ready DATABASE address to clients
+  # would hand them a server that is still starting - the opposite of what a
+  # readiness gate is for.
+  #
+  # Compose cannot reproduce it: Docker's embedded DNS resolves a container name
+  # as soon as the container exists, with no readiness concept at all.
+  publishNotReadyAddresses: true
+
   selector:
     app.kubernetes.io/name: kafka
   ports:

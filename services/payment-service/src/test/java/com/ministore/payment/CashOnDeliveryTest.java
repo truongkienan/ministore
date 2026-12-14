@@ -51,15 +51,52 @@ class CashOnDeliveryTest extends AbstractIntegrationTest {
     }
 
     /**
-     * A PayPal order is skipped entirely. TASK-105 creates its payment when the
-     * provider order is created, and a PENDING row written now would leave
-     * uq_payments_order already taken when that task arrives.
+     * A PayPal order gets a PENDING row too, and this test asserted the opposite
+     * until TASK-184 ran E2E-02 end to end for the first time.
+     *
+     * The old version was called aPaypalOrderRecordsNothingYet and its javadoc
+     * said "TASK-105 creates its payment when the provider order is created, and
+     * a PENDING row written now would leave uq_payments_order already taken when
+     * that task arrives". TASK-105 shipped and does no such thing:
+     * {@code createApproval} READS an existing payment for its order number,
+     * amount and currency, {@code capture} reads one, and
+     * {@code PayPalController.requireOwnership} answers 404 when there is none.
+     *
+     * So the skip made the PayPal path a circle with nothing in it - the endpoint
+     * meant to create the row refused to run without it - and a real PayPal order
+     * answered 404 and could never be paid.
+     *
+     * THE "YET" IN THE OLD NAME IS WHY THIS MATTERS. The test was written to
+     * describe a temporary state and then outlived it, passing happily while the
+     * feature it was deferring to had already arrived. It is the same shape as
+     * the OrderShipped comment in v14.21 - true when written, false once the
+     * other half landed, and nothing compares the two.
      */
     @Test
-    void aPaypalOrderRecordsNothingYet() {
-        listener.onOrderEvent(orderCreated(UUID.randomUUID(), "PAYPAL", "99.0000", "USD"));
+    void aPaypalOrderAlsoRecordsAPendingPayment() {
+        UUID orderId = UUID.randomUUID();
+        listener.onOrderEvent(orderCreated(orderId, "PAYPAL", "99.0000", "USD"));
+
+        Map<String, Object> payment = onlyPayment();
+        assertThat(payment.get("method_code"))
+            .as("the row carries the order's own method, not a hard-coded COD")
+            .isEqualTo("PAYPAL");
+        assertThat(payment.get("status"))
+            .as("PENDING: nothing is collected until the payer approves at PayPal")
+            .isEqualTo("PENDING");
+
+        assertThat(outboxCount())
+            .as("ordering is not a payment event; only a capture is")
+            .isZero();
+    }
+
+    /** An unknown method is not payment-service's business and writes nothing. */
+    @Test
+    void anUnknownPaymentMethodRecordsNothing() {
+        listener.onOrderEvent(orderCreated(UUID.randomUUID(), "BANK_TRANSFER", "99.0000", "USD"));
 
         assertThat(jdbc.queryForObject("select count(*) from payments", Integer.class))
+            .as("the branch accepts COD and PAYPAL by name, not anything that arrives")
             .isZero();
     }
 

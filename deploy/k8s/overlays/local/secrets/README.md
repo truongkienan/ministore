@@ -13,7 +13,7 @@ the same shape, so there is one habit to learn rather than two.
 
 ### `secrets.env`
 
-The sixteen genuine credentials. Copy the keys from `infra/.env.example` and use the values from
+The genuine credentials. Copy the keys from `infra/.env.example` and use the values from
 your own `infra/.env`:
 
 ```
@@ -42,7 +42,29 @@ PAYPAL_WEBHOOK_ID=
 # so cannot live in the ConfigMap. The host is `mongo`, the Service name:
 # mongodb://notification_user:<MONGO_APP_PASSWORD>@mongo:27017/ministore_notification?authSource=ministore_notification
 NOTIFICATION_MONGO_URI=
+
+# THE BOOTSTRAP ADMINISTRATOR - without these a cluster has NOBODY who can sign
+# in. internal-identity-service creates this account at startup and there is no
+# registration endpoint for internal users by design, so an empty
+# `internal_users` table is a dead end rather than an inconvenience. Found on a
+# real cluster (TASK-177): every pod healthy, dashboard unusable.
+#
+# All four are here rather than in the ConfigMap because the ConfigMap is
+# COMMITTED and a username and an email address identify the owner's own
+# account - v13.9's test, not "is it a credential?".
+BOOTSTRAP_ADMIN_USERNAME=
+BOOTSTRAP_ADMIN_EMAIL=
+BOOTSTRAP_ADMIN_FULL_NAME=
+BOOTSTRAP_ADMIN_PASSWORD=
 ```
+
+**`BOOTSTRAP_ADMIN_PASSWORD` must be at least 12 characters, and your `infra/.env` password
+probably is not.** That file sets `INTERNAL_PASSWORD_MIN_LENGTH=3` for development; the cluster
+carries no such override, so the minimum there is the real one. Copying the development value
+across does not produce a rejected login - it kills internal-identity-service at startup with
+`IllegalStateException: BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters`, exit 1, and the
+pod sits in CrashLoopBackOff looking like a broken image until somebody reads the log. Generate a
+fresh one for the cluster instead of copying; the two environments have no reason to share it.
 
 **`PAYPAL_CLIENT_ID` and `PAYPAL_WEBHOOK_ID` are here, and an earlier draft of this file said
 they were not.** Neither is a credential — an identifier is not a secret — but **this overlay's

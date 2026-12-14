@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -133,6 +134,61 @@ class KubernetesRequiredConfigTest {
         assertThat(required.keySet())
             .as("a spot check that the scan is reading real yaml, not an empty list")
             .contains("PAYMENT_DB_URL", "STOREFRONT_BASE_URL", "INTERNAL_AUTH_ISSUER");
+    }
+
+    @Test
+    @DisplayName("the cluster configures a bootstrap administrator, or nobody can sign in")
+    void theClusterConfiguresABootstrapAdministrator() throws IOException {
+        String configMap = Files.readString(ROOT.resolve("deploy/k8s/base/configmap.yaml"));
+        Set<String> secretKeys = SECRET_KEY
+            .matcher(Files.readString(
+                ROOT.resolve("deploy/k8s/overlays/local/secrets/README.md")))
+            .results()
+            .map(m -> m.group(1))
+            .collect(Collectors.toSet());
+
+        // WHY THIS CANNOT BE LEFT TO THE TEST ABOVE - TASK-177, found on a real cluster.
+        //
+        // That test's rule is "required means UNDEFAULTED", and it is the right rule for what
+        // it guards: an undefaulted ${VAR} binds to null and the context dies naming neither
+        // the yaml nor the property. BOOTSTRAP_ADMIN_ENABLED is different in kind. It reads
+        // ${BOOTSTRAP_ADMIN_ENABLED:false}, so it HAS a default and is correctly not required
+        // - and that default is the wrong one for a deployment.
+        //
+        // Measured: 19 pods Running and Ready, every health check green, `internal_users`
+        // EMPTY, and every dashboard login 401 INVALID_CREDENTIALS. Internal users are created
+        // only BY an administrator and there is no registration endpoint for them by design,
+        // so an absent bootstrap admin is not an inconvenience - it is a system that is
+        // running perfectly and cannot be entered, with nothing anywhere reporting a fault.
+        //
+        // So the property is not "is it defaulted?" but "does the default leave the cluster
+        // usable?", and that cannot be derived from the yaml. It is asserted by name.
+        assertThat(configMap.lines().map(String::strip).toList())
+            .as("""
+                deploy/k8s/base/configmap.yaml must set BOOTSTRAP_ADMIN_ENABLED to "true".                 It defaults to false, so a ConfigMap that says nothing produces a cluster                 with no administrator and no way to create one.""")
+            .contains("BOOTSTRAP_ADMIN_ENABLED: \"true\"");
+
+        assertThat(secretKeys)
+            .as("""
+                the administrator's username, email, full name and password belong in the                 Secret, not the ConfigMap: the ConfigMap is COMMITTED, and a username and an                 email address disclose the owner's own account - v13.9's test, which is                 "does committing this disclose anything about the owner's accounts?" rather                 than "is it a credential?".""")
+            .contains("BOOTSTRAP_ADMIN_USERNAME",
+                      "BOOTSTRAP_ADMIN_EMAIL",
+                      "BOOTSTRAP_ADMIN_FULL_NAME",
+                      "BOOTSTRAP_ADMIN_PASSWORD");
+
+        // And the password must be able to SATISFY the service that reads it. infra/.env sets
+        // INTERNAL_PASSWORD_MIN_LENGTH=3 for development; the cluster does not carry that
+        // override, so the minimum there is 12. Copying the development password into
+        // secrets.env therefore kills internal-identity-service at startup with
+        // "BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters" - measured, exit 1, a
+        // CrashLoopBackOff that reads as a broken image until the log is opened. The README
+        // is where somebody populating secrets.env will look, so it is where this is said.
+        String readme = Files.readString(
+            ROOT.resolve("deploy/k8s/overlays/local/secrets/README.md"));
+        assertThat(readme)
+            .as("""
+                the Secret's README must warn that the cluster enforces a 12-character                 minimum while infra/.env relaxes it to 3, because the failure is a context                 crash at startup rather than a rejected login.""")
+            .contains("at least 12 characters");
     }
 
     // ---------------------------------------------------------------------------------------

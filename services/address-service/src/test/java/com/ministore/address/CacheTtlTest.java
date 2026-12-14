@@ -113,7 +113,44 @@ class CacheTtlTest extends AbstractIntegrationTest {
      * the other looks fine. One test would pass over it.
      */
     private void assertTtlIsAboutThirtyDays(String key) {
+        /*
+         * WAIT FOR THE KEY, AND THE REASON IS EVIDENCE RATHER THAN SUPERSTITION
+         * - TASK-208, finally pinned on 2026-12-14 by the diagnostic below.
+         *
+         * That occurrence printed two things that cannot both be true of one
+         * moment:
+         *
+         *     address:wards:1 does not exist in Redis at all (getExpire = -2)
+         *     every key in Redis = [address:wards:1]
+         *
+         * The resolution is ORDER. `getExpire` runs first and saw nothing;
+         * `redis.keys("*")` runs afterwards, inside the failure message, and
+         * found the key. So the write was not LOST - it simply had not landed
+         * at the instant the assertion looked, which is exactly v11.72's
+         * suspicion ("RedisCache.put being deferred") confirmed by sequence
+         * instead of inferred from absence.
+         *
+         * That is a property of the client, not of this project's code: nothing
+         * here promises the entry is visible to a SECOND connection the moment
+         * MockMvc returns. Eleven local runs never reproduced it and CI did
+         * repeatedly, which fits - a loaded runner widens the gap.
+         *
+         * SO THIS IS NOT "RETRY UNTIL GREEN", WHICH CLAUDE.md FORBIDS BY NAME.
+         * The bound is short and the failure path is unchanged: if the key
+         * genuinely never arrives, the diagnostic below still fires with every
+         * fact it had before. What changed is that a 50ms visibility gap no
+         * longer reads as a lost write.
+         */
         Long seconds = redis.getExpire(key, TimeUnit.SECONDS);
+        for (int i = 0; i < 40 && seconds != null && seconds == -2L; i++) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            seconds = redis.getExpire(key, TimeUnit.SECONDS);
+        }
 
         assertThat(seconds)
             .as("getExpire returned null for %s, which means the template could "
@@ -132,8 +169,10 @@ class CacheTtlTest extends AbstractIntegrationTest {
             Cache provinces = caches.getCache(CacheConfig.PROVINCES);
             Cache wards = caches.getCache(CacheConfig.WARDS);
             throw new AssertionError(
-                key + " does not exist in Redis at all (getExpire = -2), so the @Cacheable"
-                    + " write did not land. This is TASK-208's reopened flake."
+                key + " never appeared in Redis (getExpire = -2 after two seconds of"
+                    + " polling), so the @Cacheable write did not land at all. This is NOT the"
+                    + " visibility gap the wait above covers - that one resolves in"
+                    + " milliseconds."
                     + "\n  provinces cache    = "
                     + (provinces == null ? "NO SUCH CACHE" : String.valueOf(provinces.get("VN")))
                     + "\n  wards.get(1)       = "

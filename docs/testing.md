@@ -650,6 +650,7 @@ about one afternoon:
 | `dashboard-admin.sh` | E2E-05, administrative flows and permission enforcement (TASK-186) |
 | `failure-scenarios.sh` | E2E-03, out-of-stock and cancellation (TASK-187) |
 | `smoke-load.sh` | E2E-06, latency baseline and the cache (TASK-188) |
+| `paypal-flow.sh` | E2E-02, the PayPal run (TASK-184) — **written, not yet runnable**: its one manual step needs a sandbox payer sign-in |
 | `register-service-clients.sh` | the one bootstrap step a fresh database needs |
 
 **The refusal scripts are the ones worth reading.** `dashboard-admin.sh` grants a role **exactly

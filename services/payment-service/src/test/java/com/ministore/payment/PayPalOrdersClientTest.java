@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -86,9 +87,27 @@ class PayPalOrdersClientTest {
         assertThat(order.approvalLink().orElseThrow())
             .startsWith("https://www.sandbox.paypal.com/checkoutnow?token=");
 
+        /*
+         * THIS ASSERTION USED TO BE `contains(order.orderId())` ALONE, AND THAT
+         * IS EXACTLY WHY TASK-184's THIRD DEFECT SURVIVED.
+         *
+         * `String.valueOf(map)` - Java's `{id=5O1..., status=CREATED}` - also
+         * contains the order id, so the old assertion passed for a value that
+         * is not JSON at all. `provider_response` is a JSONB column, so every
+         * order creation died at the INSERT with `invalid input syntax for type
+         * json`, surfacing as a 409 that named nothing.
+         *
+         * Assert the PROPERTY the column requires, not a substring that happens
+         * to appear in both the right answer and the wrong one.
+         */
         assertThat(order.rawResponse())
             .as("the whole body is kept for payment_transactions.provider_response")
             .contains(order.orderId());
+        assertThatCode(() -> new tools.jackson.databind.ObjectMapper()
+                .readTree(order.rawResponse()))
+            .as("provider_response is JSONB: a Java Map toString is not JSON and the "
+                + "INSERT rejects it")
+            .doesNotThrowAnyException();
     }
 
     /**
@@ -135,5 +154,64 @@ class PayPalOrdersClientTest {
             new BigDecimal("125.50"), "VND", RETURN_URL, CANCEL_URL))
             .isInstanceOf(BadRequestException.class)
             .hasMessageContaining("VND");
+    }
+
+    /**
+     * A SCALE-4 AMOUNT IS WHAT THIS SYSTEM ACTUALLY HOLDS, AND IT USED TO BE
+     * UNCHARGEABLE.
+     *
+     * TASK-184, running E2E-02 end to end for the first time: a USD 25 order
+     * was refused `422 DECIMAL_PRECISION`, because money is stored here at
+     * scale 4 and the client sent `amount.toPlainString()` - `"25.0000"` -
+     * where USD settles at two decimal places. **No PayPal payment could be
+     * created at all.**
+     *
+     * THE EXISTING COVERAGE LOOKED LIKE IT COVERED THIS AND DID NOT. v11.74
+     * measured USD against PayPal with `125.50` typed by hand, and the test
+     * above still does - already two decimals, so it proves the CURRENCY
+     * settles and says nothing about the SCALE this client transmits. Hence
+     * this test uses the shape a real `payments.amount` has, and it is the
+     * only one here that would have failed before the fix.
+     */
+    @Test
+    void anAmountStoredAtScaleFourIsChargeableInUsd() {
+        var order = client().createOrder(UUID.randomUUID().toString(),
+            new BigDecimal("25.0000"), "USD", RETURN_URL, CANCEL_URL);
+
+        assertThat(order.orderId())
+            .as("25.0000 must reach PayPal as 25.00, not be refused as DECIMAL_PRECISION")
+            .isNotBlank();
+        assertThat(order.status()).isEqualTo("PAYER_ACTION_REQUIRED");
+    }
+
+    /**
+     * AN AMOUNT THAT CANNOT BE CHARGED EXACTLY IS REFUSED, NEVER ROUNDED.
+     *
+     * The scaling uses `RoundingMode.UNNECESSARY`, and that choice is the
+     * substance of the fix rather than a detail of it. `HALF_UP` would let
+     * USD 25.0050 be charged as 25.01 with nothing said, so the shopper pays
+     * an amount the order does not record and the two disagree for ever -
+     * silently, which is the worst property a money bug can have.
+     *
+     * No amount this system can produce today reaches that branch, since
+     * prices are entered at two decimals. The test exists because that is a
+     * fact about today's data and not an invariant anything enforces.
+     */
+    @Test
+    void anAmountThatCannotBeChargedExactlyIsRefusedRatherThanRounded() {
+        PayPalProperties paypal = new PayPalProperties(
+            "unused-id", "unused-secret", "https://paypal.invalid", "", Set.of("USD"), java.time.Duration.ofSeconds(10));
+
+        // Unroutable on purpose, exactly as the test above: reaching the network
+        // would raise UpstreamUnavailableException instead, so this cannot pass
+        // by accident.
+        PayPalOrdersClient client = new PayPalOrdersClient(RestClient.builder(),
+            new PayPalTokenClient(RestClient.builder(), paypal), paypal);
+
+        assertThatThrownBy(() -> client.createOrder("ref",
+            new BigDecimal("25.0050"), "USD", RETURN_URL, CANCEL_URL))
+            .isInstanceOf(BadRequestException.class)
+            .hasMessageContaining("25.0050")
+            .hasMessageContaining("USD");
     }
 }
