@@ -1524,7 +1524,36 @@ and puts everything in CI.
   - Description: deploy the full system to minikube or kind and run the purchase flow against it.
   - Dependencies: TASK-176
   - Expected result: `docs/kubernetes.md` contains a verified deployment procedure.
-  - Status: Not started
+  - Status: Not started -> **BLOCKED on capacity (2026-12-14) - see Change Log v14.27.** The
+    manifests are proven; the machine is not big enough for what this task asks.
+    - **THE EXPECTED RESULT IS "DEPLOY THE FULL SYSTEM", AND THE FULL SYSTEM DOES NOT FIT.**
+      Measured in v14.5 and unchanged: the node is **4 CPU / 5.3 GiB and the manifests request
+      ~4.2 GiB**, before anything else on the engine. This session added a second measurement from
+      the other side - the host has 15.7 GB and was down to **1.3 GB free** with `vmmemWSL` at 5.2
+      GiB, an IDE at 2.4 GiB and **another project's 12-container cluster** in the `default`
+      namespace. A bigger node is something only the owner can supply, which is rule 5's first
+      kind in substance even though the shape is capacity rather than a missing file.
+    - **AND KUBERNETES IS CURRENTLY DISABLED ON THIS MACHINE.** `KubernetesEnabled: False` in
+      Docker Desktop's `settings-store.json`, with a 90-byte kubeconfig holding **no contexts at
+      all** - so `kubectl` fell through to a default target and answered with an HTML login page
+      from something else listening locally, which is a confusing symptom worth recording. It was
+      running earlier in this session, so one of the engine recoveries turned it off; **possibly
+      my own `DockerCli.exe -SwitchDaemon`**, which toggles to Windows containers and takes the
+      Linux cluster with it. Re-enabling it is a setting in the owner's Docker Desktop, and it
+      would also restart that other project's workload - so it is not mine to flip, and it would
+      not change the capacity arithmetic anyway.
+    - **WHAT IS ALREADY PROVEN, so this is a capacity block and not an unknown.** v14.5 ran the
+      manifests on this very cluster and **`client-web` and `dashboard-web` reached Running AND
+      READY** - proving the local-image path, the nginx `/` probe and the ConfigMap mount
+      together - and found the two cluster-only defects no client-side check could see (the
+      Secrets landing in `default`, and `envFrom` being unable to rename a key). The manifests
+      build, the slice runs, and 24 assertions in `KubernetesManifestTest` guard the shape.
+    - **WHAT REMAINS IS THE FULL-STACK RUN AND THE PURCHASE FLOW AGAINST IT**, which needs either
+      a larger node, a multi-node cluster, or a deliberate decision to deploy a reduced slice and
+      call that the verified procedure. That last is a product decision rather than a technical
+      one, so it is recorded here instead of taken.
+    - **TASK-181's KUBERNETES HALF IS BLOCKED BEHIND THIS**, which is why that task is recorded as
+      done for Compose only.
 
 ---
 
@@ -1691,7 +1720,31 @@ and puts everything in CI.
   - Description: verify the configuration under Docker Compose and its Ingress equivalent in Kubernetes.
   - Dependencies: TASK-180, TASK-177
   - Expected result: behaviour matches in both environments; differences are documented.
-  - Status: Not started
+  - Status: Not started -> **DONE FOR DOCKER COMPOSE (2026-12-14); the Kubernetes half waits on
+    TASK-177 - see Change Log v14.27.** Eight behaviours verified against the running containers,
+    not inferred from the config.
+    - **WHAT WAS VERIFIED, each measured from inside the network.** `/` answers **200**; a deep
+      link `/shop/anything` answers **200**, so the SPA fallback works; the three security headers
+      are present on `index.html` **alongside its own `Cache-Control: no-store`** - which is
+      v14.9's finding confirmed live, since nginx inherits `add_header` only where the current
+      level sets none, so they had to be repeated in that block; a hashed asset carries
+      **`max-age=31536000`** and **`public, immutable`**; `/api/v1/shop/products` reaches the
+      gateway with **200**; and `/media/img/none.png` answers **404 carrying the project's own JSON
+      envelope**, which proves it reached catalog-service rather than hitting nginx's own 404 -
+      v12.9's regex-vs-prefix defect, confirmed fixed.
+    - **THE RATE LIMIT IS PROVEN IN BOTH DIRECTIONS, which is the half that matters.** Fourteen
+      rapid `POST /api/v1/auth/customers/login` attempts gave **8 × 429**; fourteen requests to
+      `/api/v1/shop/products` gave **0 × 429**. A limit that fires is only half the claim - the
+      other half is that it is scoped to the auth paths and not to the shop.
+    - **THE KUBERNETES HALF IS NOT DONE AND IS NOT CLAIMED.** Its Ingress equivalent needs a
+      cluster running the stack, which is TASK-177, and the node is **4 CPU / 5.3 GiB against
+      ~4.2 GiB of requests** (v14.5) before the other workloads on this engine. The expected
+      result asks that behaviour MATCH in both environments and that differences be documented;
+      half the comparison cannot be made yet, so only half is recorded.
+    - **ONE DIFFERENCE IS ALREADY DOCUMENTED AND WORTH REPEATING HERE:** TASK-165's
+      `location /api/` is **dead in-cluster and load-bearing in Compose** - the Ingress routes
+      `/api` and `/media` there - so the same image behaves differently by design (v14.3). That is
+      a documented difference rather than a mismatch to fix.
 
 ---
 
@@ -1766,7 +1819,27 @@ and puts everything in CI.
   - Description: execute the same flow paying through the PayPal sandbox, including approval, capture, and webhook confirmation.
   - Dependencies: TASK-183
   - Expected result: the order reaches PAID through the webhook path with the payment and its transactions recorded.
-  - Status: Not started
+  - Status: Not started -> **BLOCKED on rule 5's first kind (2026-12-14) - see Change Log
+    v14.26.** Everything this task needs from the repository exists; what is missing is something
+    only the owner can supply.
+    - **THE APPROVAL STEP NEEDS A HUMAN SIGNING INTO A SANDBOX PAYER ACCOUNT.**
+      `infra/paypal/sandbox-e2e.sh` says so in its own words - "THIS IS THE ONE STEP NO AUTOMATED
+      TEST CAN PERFORM" - and `infra/.env` holds the MERCHANT credentials only
+      (`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`); there is no payer email or password anywhere,
+      nor should there be.
+    - **AND THE EXPECTED RESULT NAMES THE WEBHOOK PATH SPECIFICALLY** - "the order reaches PAID
+      through the webhook path". `PAYPAL_WEBHOOK_ID` is blank and `PayPalWebhookVerifier` therefore
+      refuses **every** webhook, which v11.80 records as the correct state for an endpoint that
+      moves money and cannot prove who is calling. Registering a listener needs a **publicly
+      reachable URL**, which does not exist until a real deployment - so this is blocked twice
+      over, and the second blocker is not one a browser session can clear either.
+    - **WHAT IS READY, so nothing has to be rediscovered.** E2E-02's precondition is met: the
+      scripts create **USD-priced** products, because the dev catalogue's only product is VND and
+      **VND cannot settle** (v11.74). `infra/e2e/purchase-flow.sh` already drives everything up to
+      the payment choice. TASK-105-108 proved order creation and capture against the real sandbox
+      (v11.79), so what remains is the approval and the webhook, not the integration.
+    - **TASK-185 IS RECORDED AS DONE FOR THE COD FLOW ONLY**, and TASK-187 omits payment failure
+      and payment timeout for this same reason.
 
 - **TASK-185 — Verify cross-service side effects**
   - Description: after each flow, verify inventory movements, order status history, payment transactions, notifications, and audit records are consistent with each other.
@@ -1829,19 +1902,101 @@ and puts everything in CI.
   - Description: execute internal login, role and permission changes, product and category management, stock adjustment, and order processing, verifying permission enforcement throughout.
   - Dependencies: TASK-185
   - Expected result: administrative flows work and every sensitive action is audited.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-14) - see Change Log v14.26.** `infra/e2e/dashboard-admin.sh`
+    drives all sixteen steps against the running stack, and **every sensitive action is audited.**
+    - **THE REFUSALS ARE THE TEST, AND A REFUSAL IS ONLY EVIDENCE BESIDE A SUCCESS.** So this
+      creates a role holding **exactly one** permission (`product:read`), gives it to a new user,
+      and then shows that user doing the one thing and being refused the next: `GET
+      /admin/products` **200**, `POST /admin/products` **403**, stock adjust **403**, order status
+      **403**. Without the 200 the three 403s would prove only that something was broken.
+    - **A NEW ROLE, NEVER A SEEDED ONE.** `setPermissions` refuses `is_system` roles outright and
+      ADMIN, CATALOG_MANAGER and ORDER_MANAGER are all system roles - v11.20's "stripping
+      role:update from ADMIN would leave nobody able to put it back".
+    - **VALIDATION BEFORE AUTHORIZATION IS NOW ASSERTED IN BOTH DIRECTIONS, having first tripped
+      me up.** v11.19 records it; I sent an invalid body expecting 403 and got **400**. The script
+      now checks both: an **invalid** body from an unauthorised caller is 400, so the schema is
+      learnable without permission, and only a **valid** body reaches the 403. **And it then
+      re-reads the catalogue to show the refused product is absent** - the 403 refused the write
+      rather than merely hiding it, which the status code alone does not say.
+    - **THE FORCED PASSWORD CHANGE AND ITS SCOPED TOKEN ARE BOTH EXERCISED.** Every internal
+      user's first login demands it (v11.19), and the scoped token answers **403 on a dashboard
+      endpoint - authenticated, without authority** (v11.42's distinction, live).
+    - **A DISABLED USER IS REFUSED 401, INDISTINGUISHABLE FROM A WRONG PASSWORD - BUT THE AUDIT
+      TELLS THEM APART.** `LOGIN_REFUSED` is recorded for the disabled account where a wrong
+      password records `LOGIN_FAILED`. The HTTP response deliberately does not distinguish them;
+      the audit trail does, which is the right split and worth knowing.
+    - **EVERY SENSITIVE ACTION IS AUDITED, MEASURED FROM THE TABLE:** `ROLE_CREATED`,
+      `ROLE_PERMISSIONS_REPLACED`, `ACCOUNT_CREATED`, `ACCOUNT_ROLES_REPLACED`,
+      `ACCOUNT_STATUS_CHANGED`, `PASSWORD_CHANGED`, `LOGIN_SUCCEEDED`, `LOGIN_FAILED`,
+      `LOGIN_REFUSED`, `ORDER_STATUS_CHANGE` - all UPPER_SNAKE, as TASK-210's CHECK constraint
+      requires.
+    - **A PERMISSION IS KEYED BY `code`, NOT `name`, AND THE REGISTRY HAS NO `name` AT ALL** - it
+      is resource, action and code. Matching on `name` found nothing while the call returned a
+      perfectly good 200, which is the quiet kind of wrong.
+    - **AN OMITTED PRIMITIVE ON A RECORD IS `MALFORMED_REQUEST`, NOT A FIELD ERROR.**
+      `CreateCategoryRequest.displayOrder` is a primitive `int`, so a body without it cannot be
+      deserialised: the answer is 400 "The request could not be processed as sent", naming **no
+      field**. Measured both ways - minimal body 400, full body 201. Left as it is, because the
+      dashboard always sends the full body, but recorded because a client reading that message
+      learns nothing about what is missing.
 
 - **TASK-187 — Failure and compensation scenarios**
   - Description: deliberately trigger out-of-stock checkout, payment failure, payment timeout, customer cancellation, and a service being down mid-saga.
   - Dependencies: TASK-186
   - Expected result: every failure ends in a consistent state with compensations applied and the customer informed.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-14) for every scenario that does not need PayPal - see
+    Change Log v14.26.** `infra/e2e/failure-scenarios.sh` covers out-of-stock and customer
+    cancellation; the service-down case was run by hand because it stops a container.
+    - **EACH SCENARIO ASSERTS THE REFUSAL AND THEN THE STATE**, because a refusal that leaves a
+      reservation behind is worse than one that fails loudly - the order is gone and the stock is
+      still held.
+    - **OUT OF STOCK: THE CART ACCEPTS 5 OF 3 AND THE CHECKOUT REFUSES IT.** That split is
+      deliberate - a shopper may fill a cart and come back later - so the scenario cannot be
+      tested at the add-to-cart boundary at all. `409 INSUFFICIENT_STOCK`, **no `fieldErrors`**,
+      and **`reserved=0` afterwards**: the refusal held nothing.
+    - **CUSTOMER CANCELLATION: `reserved=2` -> cancel -> `reserved=0` IN ABOUT A SECOND.** The
+      release travels by Kafka - `OrderCancelled` to inventory's `release()` - so it is awaited
+      rather than asserted immediately, and the movement log shows the compensation rather than
+      an absence.
+    - **A SERVICE DOWN MID-SAGA FAILS CLOSED, WHICH IS THE ANSWER THAT MATTERS.** With
+      inventory-service stopped, `POST /api/v1/orders` answers **503 UPSTREAM_UNAVAILABLE "Stock
+      information is unavailable"** - a typed refusal naming the dependency - and **zero orders
+      were created**, so there is no partial saga to compensate. After restarting it, the same
+      checkout answers **201** (`MS-20261214-0002`). Fail-closed plus clean recovery, measured in
+      both directions.
+    - **THE CART IS KEYED BY `variantId`, NOT BY A LINE ID.** `CartLineResponse` has no `id` field
+      and the path is `/items/{variantId}` - consistent with the cart being a Redis hash whose
+      field IS the variant. Looking for a line id produced `/api/v1/cart/items/` with an empty
+      segment and a **404 ENDPOINT_NOT_FOUND**, which reads as a missing endpoint rather than a
+      missing id.
+    - **PAYMENT FAILURE AND PAYMENT TIMEOUT ARE NOT COVERED, and the reason is TASK-184's.** Cash
+      on Delivery has no failure path to trigger - it is event-driven and always succeeds - so
+      both scenarios need PayPal, whose approval step needs a sandbox payer sign-in. Recorded
+      rather than quietly dropped.
 
 - **TASK-188 — Performance smoke test**
   - Description: run a modest load test on browsing, search, and checkout to find obvious bottlenecks and confirm caching actually helps.
   - Dependencies: TASK-187
   - Expected result: baseline latency and throughput numbers recorded, with any bottleneck noted for follow-up.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-14) - see Change Log v14.27.**
+    `infra/e2e/smoke-load.sh`, 30 sequential requests per path from inside the network.
+    - **THE BASELINE, RECORDED SO IT CAN BE COMPARED AGAINST LATER.** Shop listing **17ms mean /
+      28ms max**; search `q=Kale` **14ms / 26ms**; a search matching nothing **8ms / 13ms**;
+      provinces **10ms / 33ms**; and both `index.html` responses **under 1ms** through nginx. No
+      path showed an obvious bottleneck at this scale.
+    - **CACHING MEASURABLY HELPS, AND THE MEASUREMENT REQUIRED EVICTING IT.** With the cache
+      flushed, the first provinces call took **158ms**; the next five took **7-10ms**. A ~16x
+      difference, and the keys are real - `address:provinces:VN` and `address:wards:1`. The first
+      attempt at this measured nothing, because `REDIS_PASSWORD` is not the variable's name
+      (`REDIS_CACHE_PASSWORD` is) so the eviction silently failed and all six samples were warm;
+      the AUTH error was the only sign.
+    - **WHAT THIS IS NOT, STATED IN THE SCRIPT ITSELF.** Sequential curl from one container, no
+      concurrency: enough to spot an obvious bottleneck and to compare paths against each other,
+      and **not a throughput figure.** Calling it one would be the dishonest part, so the script's
+      own output says so.
+    - **ONE COLD-START COST WORTH KNOWING:** the `countries` endpoint showed an **854ms max**
+      across its 30 samples while averaging 37ms - the same first-call cache population, caught in
+      a run that was not looking for it.
 
 ---
 
@@ -3421,3 +3576,5 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-12-13 | v14.23 | **TASK-215 IS DONE, AND THE MEASUREMENT IS THE DELIVERABLE: 91s -> 86s PER IMAGE, WITH 61 TEST SOURCE FILES NO LONGER COMPILED.** Same image, `--no-cache` both times. `-DskipTests` skips RUNNING tests and still COMPILES them, so every image was compiling 1 + 48 + 12 test files across the four modules it builds, eleven times over; after `-Dmaven.test.skip=true` the build log contains **zero** occurrences of `to target/test-classes`. **ON WHETHER IT EARNS THE ELEVEN CACHE INVALIDATIONS - which the description said it had to:** the saving is ~5s per image and recurring, the invalidation is **one-time** and only on the next build, which any source change triggers anyway. **Modest and real** for a one-flag change - and the clearer half of the result is not the seconds but that **61 files were being compiled into images that can never run them.** **THE PREMISE WAS VERIFIED RATHER THAN QUOTED**: a search for `test-jar` and `<classifier>tests` across every pom returns nothing, so nothing downstream needs those classes. **CI is unaffected and that is the point** - it runs Maven directly, not through Docker, so it still compiles and runs everything. `DockerfileConsistencyTest`'s REQUIRED map pins the new flag, exactly as the description predicted it would have to; **probed by reverting one Dockerfile - CAUGHT**. And the rebuilt image was checked for its CONTENTS rather than its exit code (v12.8's rule, since a Dockerfile change is precisely when an image builds perfectly and holds the wrong service): `Start-Class: com.ministore.catalog.CatalogApplication`. | TASK-215, TASK-164, TASK-166 |
 | 2026-12-13 | v14.24 | **TASK-217 IS DONE, AND MEASURING ITS OWN PREMISE CORRECTED THE ENTRY THAT RAISED IT.** That entry said "no current caller has such a literal, which is why it has never fired". **Wrong**: api-gateway's `SecurityConfig` carries `"http://localhost:4200"` as a CODE literal, and both `BearerChallengeCoverageTest` and `GatewayBypassTest` strip comments from every `src/main` file - so the old stripper reduced that line to `"http:` and discarded the rest. **Three such lines in two files.** No wrong verdict ever came of it only because no assertion happened to target those lines, which is the `Files.walk` signature again (v14.15): correct about the system, wrong about how it looked. **SEVEN COPIES, NOT SIX, AND TWO IMPLEMENTATIONS** - four guards used a regex pair named `withoutComments` (`//[^\n]*` literally) and three a character scanner named `code`; the seventh arrived with TASK-169's own guard while this entry sat open, which is itself the argument for sharing. The shared version **tracks literal state** rather than pattern-matching: ordinary strings, character literals, **text blocks** - every native query here is one - and backslash escapes, and a comment becomes a **space rather than nothing** so removing one cannot glue two tokens into a third. **PROBED BY SUBSTITUTING THE OLD IMPLEMENTATION: 3 of 6 tests red**, which is what makes it demonstrably better rather than merely different - and why a test for a test helper is not ceremony when seven guards share it. **THE ESCAPES COLLAPSED AGAIN WHILE WRITING IT**: `'\\'` became `'\'` and the file would not compile, so `BACKSLASH = (char) 92` now sits beside `NEWLINE = (char) 10` - v14.13's remedy, applied rather than rediscovered. Notably the text-block literal in the same heredoc survived, so the collapse is unpredictable rather than a rule about one construct. **All 230 tests in `common` pass with the stricter stripper**, which was the point of checking: a guard quietly depending on the old behaviour would have failed, and none did. | TASK-217, TASK-169, TASK-194 |
 | 2026-12-13 | v14.25 | **TASK-183 AND TASK-185 ARE DONE FOR THE CASH-ON-DELIVERY FLOW, AND CHECKING "NOTIFICATIONS AT EACH STEP" PER CHANNEL FOUND THAT ONE PLURAL LETTER HAD TURNED OFF THE EMAIL CHANNEL FOR THE LIFE OF THE PROJECT.** `TokenService` writes `.claim("scope", scopes)`; catalog, inventory and order read `"scope"`; **customer-service read `"scopes"`** - the name of the DATABASE COLUMN on `service_clients`. `getClaimAsStringList` returned **null**, so a service token arrived with **no authorities at all** and every `@PreAuthorize` refused it. **A 403, not a 401**, because the audience validator had already passed - so it reads as "this client lacks the scope" rather than "the scope was never read", and the first place I looked was the registry I had just populated. notification-service resolves a recipient at DELIVERY time (v11.88), so it never could: **every EMAIL row ever produced sat at FAILED** with "Could not resolve the recipient: Forbidden", while **IN_APP worked throughout** - which is exactly why it looked healthy. Fixed and proved: MailHog **3 -> 6 messages** with real subjects, the newest order's three EMAIL rows all **SENT**, and **the retry mechanism recovered the pre-fix rows by itself** (v11.88's "the row is still there"). **NO TEST COULD HAVE CAUGHT IT**: every service's suite mints tokens with the claim names that service expects, so each agreed with itself - the mismatch exists only BETWEEN modules. `TokenClaimCoverageTest` asserts the GENERAL property, that no service reads a claim no issuer writes, rather than pinning `scope`, because pinning the known name would not catch the next typo; **probed, CAUGHT**, naming the file. **E2E-01's four clauses measured per order**: no orphaned reservation (`RESERVE -2` then `SHIP -2`, `reserved=0`), six history rows ending `DELIVERED -> PAID` (the documented COD path), one `CAPTURED 25.0000 USD`, and **8 notification documents with 0 duplicates**. **ONE ORPHANED HOLD REMAINS, RECORDED NOT HIDDEN** - the pre-`OrderShipped` order still reads `reserved=2`, because that fix is forward-only. **AND A SEPARATE LATENT TRAP, FOUND AND NOT FIXED**: api-gateway builds its internal decoder with a **single** `JwtAudienceValidator`, so a service token is **401** on any `/api/v1/internal/**` path through it. Nothing is broken today - every service-to-service call goes direct and minting is on a path that chain does not match - but it is a trap for the first caller that routes one through the gateway, and widening the audience is a security decision rather than a bug fix. **TASK-183 took four runs because the first three each found something**, which on a system nobody had run end to end is the unsurprising outcome. | TASK-183, TASK-185, TASK-169, TASK-197, TASK-184 |
+| 2026-12-14 | v14.26 | **TASK-186 AND TASK-187 ARE DONE, AND TASK-184 IS BLOCKED ON RULE 5's FIRST KIND.** **TASK-186**: `infra/e2e/dashboard-admin.sh`, sixteen steps, and **the refusals are the test** - a role holding **exactly one** permission, so `GET /admin/products` **200** sits beside `POST` **403**, stock adjust 403 and order status 403. Without the 200 the three 403s would prove only that something was broken. **Validation-before-authorization is now asserted in both directions**, having first tripped me up: an INVALID body from an unauthorised caller is **400** (so the schema is learnable without permission) and only a VALID one reaches the 403 - then the catalogue is re-read to show the refused product is **absent**, because a status code does not say whether the write was refused or merely hidden. **A disabled user is 401, indistinguishable from a wrong password - but the AUDIT distinguishes them**, recording `LOGIN_REFUSED` where a wrong password records `LOGIN_FAILED`: the right split, and worth knowing. Every sensitive action is audited, measured from the table, all UPPER_SNAKE per TASK-210. Two API facts found: **a permission is keyed by `code` and the registry has no `name` at all**, and **an omitted primitive on a record is `MALFORMED_REQUEST` naming no field** (`displayOrder` is an `int`; minimal body 400, full body 201). **TASK-187**: out-of-stock refuses at CHECKOUT, not at add-to-cart - the cart accepts 5 of 3 deliberately, so the scenario cannot be tested at that boundary - giving `409 INSUFFICIENT_STOCK` with **`reserved=0` afterwards**; customer cancellation goes `reserved=2 -> 0` in about a second through `OrderCancelled`; and **a service down mid-saga FAILS CLOSED**, which is the answer that matters: with inventory-service stopped, checkout is **503 UPSTREAM_UNAVAILABLE "Stock information is unavailable"** and **zero orders were created**, so there is no partial saga to compensate - then 201 after restarting it. **The cart is keyed by `variantId`, not a line id**; looking for one produced `/api/v1/cart/items/` and a 404 ENDPOINT_NOT_FOUND, which reads as a missing endpoint rather than a missing id. **TASK-184 IS BLOCKED TWICE OVER**: the approval needs a human signing into a **sandbox payer account** - `.env` holds merchant credentials only, and should - and the expected result names **the webhook path**, which needs a publicly reachable URL that no browser session can conjure. What is ready is recorded so nothing is rediscovered: the scripts create **USD** products, since VND cannot settle. Payment failure and payment timeout are omitted from TASK-187 for the same reason, and TASK-185 is done **for the COD flow only**. | TASK-186, TASK-187, TASK-184, TASK-185, TASK-210 |
+| 2026-12-14 | v14.27 | **TASK-188 IS DONE AND TASK-181 IS DONE FOR DOCKER COMPOSE; ITS KUBERNETES HALF WAITS ON TASK-177.** **TASK-181**: eight behaviours measured against the running containers rather than inferred - `/` 200, a deep link 200 (SPA fallback), the three security headers present **alongside `index.html`'s own `Cache-Control: no-store`**, which is v14.9's inheritance finding confirmed live; a hashed asset carrying `max-age=31536000, public, immutable`; `/api/` reaching the gateway; and `/media/img/none.png` answering **404 with the project's own JSON envelope**, proving it reached catalog-service rather than nginx's own 404 - v12.9's regex-vs-prefix defect, confirmed fixed. **The rate limit is proven in BOTH directions**, which is the half that matters: 14 rapid login attempts gave **8 x 429** and 14 shop requests gave **0 x 429**. A limit that fires is only half the claim; the other half is that it is scoped to auth and not to the shop. **The Kubernetes half is not claimed** - the expected result asks that behaviour MATCH in both environments, and half the comparison needs a cluster running the stack against a node of **4 CPU / 5.3 GiB versus ~4.2 GiB of requests.** One difference is already documented and is by design: TASK-165's `location /api/` is **dead in-cluster and load-bearing in Compose**. **TASK-188**: `infra/e2e/smoke-load.sh`, 30 sequential requests per path - shop listing **17ms mean / 28ms max**, search 14ms, a search matching nothing 8ms, both `index.html` responses **under 1ms** through nginx, and no obvious bottleneck at this scale. **CACHING MEASURABLY HELPS, AND MEASURING IT REQUIRED EVICTING IT**: flushed, the first provinces call took **158ms** and the next five **7-10ms**, a ~16x difference. **The first attempt measured nothing** - `REDIS_PASSWORD` is not the variable's name (`REDIS_CACHE_PASSWORD` is), so the eviction silently failed and all six samples were warm, with the AUTH error the only sign. **What it is NOT is stated in the script's own output**: sequential, single-client, no concurrency - enough to spot a bottleneck and compare paths, and **not a throughput figure.** A cold-start cost caught in passing: `countries` showed an **854ms max** while averaging 37ms. | TASK-181, TASK-188, TASK-177, TASK-165 |

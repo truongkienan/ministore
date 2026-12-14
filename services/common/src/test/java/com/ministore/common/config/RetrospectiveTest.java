@@ -38,6 +38,9 @@ class RetrospectiveTest {
     /** A task id as it appears in the table: TASK- followed by digits. */
     private static final Pattern TASK_ID = Pattern.compile("TASK-[0-9]+");
 
+    /** {@code TASK-184-188}, with a hyphen, en dash or em dash. */
+    private static final Pattern RANGE = Pattern.compile("TASK-[0-9]+[\u002d\u2013\u2014][0-9]+");
+
     @Test
     @DisplayName("every next step it names is still open in the task list")
     void itsNextStepsAreStillOpen() throws IOException {
@@ -97,6 +100,50 @@ class RetrospectiveTest {
      * The table is the block of {@code |} rows following the "Next steps" heading; the
      * scan stops at the next heading so that later sections cannot contribute.
      */
+    /**
+     * A RANGE HIDES EVERY TASK BUT ITS FIRST, WHICH THIS GUARD CANNOT SEE.
+     *
+     * The table said "TASK-184-188 - the remaining end-to-end runs" while 185,
+     * 186, 187 and 188 had all closed. {@code tasksNamedInTheNextStepsTable}
+     * extracts `TASK-184` and nothing else, because `TASK-188` never appears as
+     * a literal - so the row passed `itsNextStepsAreStillOpen` while telling a
+     * reader to redo four finished tasks. Exactly the failure that test exists
+     * to prevent, slipping through the one notation it is blind to.
+     *
+     * Expanding ranges in the parser would be the other fix and is worse: it
+     * would make the guard's correctness depend on inferring which ids a dash
+     * means. Forbidding the notation keeps the parser honest and costs the
+     * document one comma.
+     */
+    @Test
+    @DisplayName("no next step hides its tasks inside a range")
+    void noStepUsesARange() throws IOException {
+        List<String> ranged = new ArrayList<>();
+        boolean inTable = false;
+        for (String line : read(RETRO).split(String.valueOf((char) 10))) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("##")) {
+                if (inTable) {
+                    break;
+                }
+                inTable = trimmed.contains("What to do next");
+                continue;
+            }
+            if (!inTable || !trimmed.startsWith("|")) {
+                continue;
+            }
+            Matcher m = RANGE.matcher(trimmed);
+            while (m.find()) {
+                ranged.add(m.group());
+            }
+        }
+
+        assertThat(ranged)
+            .as("""
+                a next step names a RANGE of tasks. The parser reads only the first id, so                 every later one is invisible to the open-task check and the row can go on                 telling a reader to redo finished work. List them, or name the one that is                 actually still open.""")
+            .isEmpty();
+    }
+
     private static List<String> tasksNamedInTheNextStepsTable(String retro) {
         List<String> found = new ArrayList<>();
         boolean inTable = false;
