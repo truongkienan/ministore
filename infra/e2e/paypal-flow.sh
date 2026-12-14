@@ -149,10 +149,44 @@ ORDER=$(field "$RESP_BODY" id)
 ORDER_NUMBER=$(field "$RESP_BODY" orderNumber)
 ok "order=$ORDER_NUMBER"
 
+# THE PAYMENT ROW ARRIVES OVER KAFKA, SO THE FIRST CALL CAN LOSE A RACE -
+# TASK-184, measured.
+#
+# order-service publishes OrderCreated; payment-service's OrderEventListener
+# consumes it and writes a PENDING payment. Only then can this endpoint work:
+# createApproval READS that row for the order number, amount and currency, and
+# PayPalController.requireOwnership answers 404 when there is none.
+#
+# Measured: the endpoint was called at 16:17:01.604 and the listener wrote the
+# row at 16:17:02.170 - 566ms later - so a single immediate call loses more
+# often than it wins.
+#
+# AND IT LOSES AS THE SAME 404 AS A FAR WORSE BUG. Until this run the listener
+# skipped PAYPAL orders ENTIRELY, so the row never arrived and the 404 was
+# permanent - identical status, code and message to a 600ms race. One is a
+# wait; the other is a payment path that cannot work at all, which is what
+# E2E-02 found. So the retry is BOUNDED and its failure says which it was.
+#
+# RETRYING THIS POST IS SAFE, and there is no cheaper probe: payment-service
+# exposes only /paypal and /paypal/capture (v11.79), so there is no GET to ask
+# first. A 404 creates nothing at PayPal, and createApproval is re-entrant by
+# design - a second call for the same payment returns the FIRST PayPal order
+# rather than stranding an approvable one behind it.
 say 'Ask payment-service for a PayPal approval link'
-call POST "/api/v1/payments/$ORDER/paypal" \
-    "{\"returnUrl\":\"$RETURN_URL\",\"cancelUrl\":\"$CANCEL_URL\"}"
-case "$RESP_CODE" in 200|201) ;; *) die "approval creation refused with $RESP_CODE" ;; esac
+i=0
+APPROVED_OK=''
+while [ $i -lt 30 ]; do
+    call POST "/api/v1/payments/$ORDER/paypal" \
+        "{\"returnUrl\":\"$RETURN_URL\",\"cancelUrl\":\"$CANCEL_URL\"}"
+    case "$RESP_CODE" in
+        200|201) APPROVED_OK=yes; break ;;
+        404)     i=$((i + 1)); sleep 1 ;;
+        *)       die "approval creation refused with $RESP_CODE" ;;
+    esac
+done
+[ -n "$APPROVED_OK" ] || die "still 404 after ${i}s - payment-service is not \
+consuming OrderCreated for PAYPAL orders, which is a defect rather than a race"
+[ "$i" -gt 0 ] && ok "payment row took ${i}s to arrive over Kafka"
 PAYPAL_ORDER=$(field "$RESP_BODY" payPalOrderId)
 APPROVAL=$(field "$RESP_BODY" approvalUrl)
 [ -n "$APPROVAL" ] || die 'no approvalUrl in the response'

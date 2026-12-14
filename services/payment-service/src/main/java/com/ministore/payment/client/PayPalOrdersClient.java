@@ -11,7 +11,11 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import tools.jackson.databind.ObjectMapper;
+
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,6 +65,9 @@ import java.util.Optional;
 public class PayPalOrdersClient {
 
     private static final Logger log = LoggerFactory.getLogger(PayPalOrdersClient.class);
+
+    /** Shared, thread-safe, and used only to READ - the raw text is what we store. */
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final RestClient http;
     private final PayPalTokenClient tokens;
@@ -148,14 +155,15 @@ public class PayPalOrdersClient {
             "intent", "CAPTURE",
             "purchase_units", List.of(Map.of(
                 "reference_id", reference,
-                "amount", Map.of("currency_code", currency, "value", amount.toPlainString()))),
+                "amount", Map.of("currency_code", currency,
+                    "value", payPalAmount(amount, currency)))),
             "payment_source", Map.of("paypal", Map.of(
                 "experience_context", Map.of(
                     "return_url", returnUrl,
                     "cancel_url", cancelUrl))));
 
-        Map<?, ?> body = call("/v2/checkout/orders", request, reference);
-        PayPalOrder order = read(body);
+        String raw = call("/v2/checkout/orders", request, reference);
+        PayPalOrder order = read(parse(raw), raw);
 
         log.info("Created PayPal order {} for reference {}, status {}",
             order.orderId(), reference, order.status());
@@ -170,15 +178,32 @@ public class PayPalOrdersClient {
      *         not a sign PayPal is unwell.
      */
     public PayPalOrder captureOrder(String payPalOrderId) {
-        Map<?, ?> body = call("/v2/checkout/orders/" + payPalOrderId + "/capture",
+        String raw = call("/v2/checkout/orders/" + payPalOrderId + "/capture",
             Map.of(), payPalOrderId);
-        PayPalOrder captured = read(body);
+        PayPalOrder captured = read(parse(raw), raw);
 
         log.info("Captured PayPal order {}, status {}", payPalOrderId, captured.status());
         return captured;
     }
 
-    private Map<?, ?> call(String uri, Object request, String reference) {
+    /**
+     * Returns the RAW response text, not a parsed Map - TASK-184.
+     *
+     * `provider_response` is a JSONB column whose migration says it holds "the
+     * RAW provider payload", and it used to be handed `String.valueOf(map)`:
+     * Java's `{id=5O1..., status=CREATED}` rendering, which is not JSON. Every
+     * PayPal order creation therefore died at the INSERT with
+     * `invalid input syntax for type json` (SQLState 22P02), surfacing as a
+     * 409 CONSTRAINT_VIOLATION that names nothing useful.
+     *
+     * Re-serialising the Map would produce valid JSON and still be the wrong
+     * answer: it would be OUR rendering of PayPal's data, silently dropping
+     * whatever the Map lost. The webhook learned this already (v11.80) - "PayPal
+     * signs the exact JSON text... re-serialising gives a document equal in
+     * meaning and different in bytes" - so the body is kept as it arrived and
+     * parsed separately.
+     */
+    private String call(String uri, Object request, String reference) {
         try {
             return http.post()
                 .uri(uri)
@@ -192,7 +217,7 @@ public class PayPalOrdersClient {
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(request)
                 .retrieve()
-                .body(Map.class);
+                .body(String.class);
 
         } catch (RestClientResponseException e) {
             throw classify(e);
@@ -260,7 +285,7 @@ public class PayPalOrdersClient {
         return body.substring(at + 9, body.indexOf('"', at + 9));
     }
 
-    private static PayPalOrder read(Map<?, ?> body) {
+    private static PayPalOrder read(Map<?, ?> body, String raw) {
         if (body == null || body.get("id") == null) {
             throw new UpstreamUnavailableException("PayPal returned no order.");
         }
@@ -269,7 +294,22 @@ public class PayPalOrdersClient {
             String.valueOf(body.get("status")),
             approvalLink(body),
             capture(body),
-            String.valueOf(body));
+            // The bytes PayPal sent, NOT String.valueOf(body) - see call().
+            raw);
+    }
+
+    /** PayPal's response text as a Map, for reading fields out of. */
+    private static Map<?, ?> parse(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new UpstreamUnavailableException("PayPal returned an empty body.");
+        }
+        try {
+            return JSON.readValue(raw, Map.class);
+        } catch (RuntimeException e) {
+            // A 2xx whose body is not JSON is PayPal being broken, not the
+            // caller being wrong - so UPSTREAM, never a 4xx.
+            throw new UpstreamUnavailableException("PayPal returned an unreadable body.");
+        }
     }
 
     /**
@@ -328,5 +368,55 @@ public class PayPalOrdersClient {
                 || "approve".equals(link.get("rel")))
             .map(link -> String.valueOf(link.get("href")))
             .findFirst();
+    }
+
+    /**
+     * Render an amount the way PayPal requires: EXACTLY the currency's own
+     * number of decimal places.
+     *
+     * THIS IS NOT COSMETIC - WITHOUT IT NO PAYPAL PAYMENT CAN BE CREATED AT
+     * ALL. Found by TASK-184, running E2E-02 end to end for the first time:
+     * a USD 25 order was refused with 422 `DECIMAL_PRECISION`, because this
+     * project stores money at scale 4 and `toPlainString()` therefore sent
+     * `"25.0000"` where USD settles at two.
+     *
+     * It hid behind the measurement that was supposed to cover it. v11.74
+     * probed PayPal with `125.50` typed by hand - already two decimals - so it
+     * proved USD settles and said nothing about what this client SENDS. Every
+     * test here either mocks the HTTP call or uses a two-decimal literal, so
+     * the scale never reached PayPal in anger.
+     *
+     * ROUNDING MODE IS `UNNECESSARY` ON PURPOSE, AND THAT IS THE WHOLE POINT.
+     * Scaling money toward the provider is the one place where "just round it"
+     * is the dangerous answer: HALF_UP would let a 25.0050 order be charged as
+     * 25.01 silently, so the shopper is billed something the order does not
+     * say and the two records disagree for ever. `UNNECESSARY` throws instead,
+     * and this turns that into a typed refusal naming both figures. Every
+     * amount this system can produce today scales losslessly - prices are
+     * entered at two decimals and stored at four - so the refusal is a guard
+     * against a future that changes that, not a path taken now.
+     *
+     * The currency's precision comes from `java.util.Currency`, not a table of
+     * our own: USD and EUR are 2, VND is 0, and JPY is 0 - which is exactly
+     * the knowledge a hand-written constant gets wrong first.
+     */
+    private static String payPalAmount(BigDecimal amount, String currency) {
+        int digits;
+        try {
+            digits = Currency.getInstance(currency).getDefaultFractionDigits();
+        } catch (IllegalArgumentException e) {
+            // Unreachable from createOrder, which checks isSettleable first, but
+            // a helper that silently guessed a scale would be worse than loud.
+            throw new BadRequestException("CURRENCY_UNKNOWN",
+                "Not an ISO 4217 currency: " + currency);
+        }
+
+        try {
+            return amount.setScale(digits, RoundingMode.UNNECESSARY).toPlainString();
+        } catch (ArithmeticException e) {
+            throw new BadRequestException("AMOUNT_PRECISION",
+                "This amount cannot be charged in " + currency + " without changing it: "
+                    + amount.toPlainString() + " needs " + digits + " decimal places.");
+        }
     }
 }
