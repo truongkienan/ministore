@@ -1755,8 +1755,22 @@ and puts everything in CI.
   - Description: verify the configuration under Docker Compose and its Ingress equivalent in Kubernetes.
   - Dependencies: TASK-180, TASK-177
   - Expected result: behaviour matches in both environments; differences are documented.
-  - Status: Not started -> **DONE FOR DOCKER COMPOSE (2026-12-14); the Kubernetes half waits on
-    TASK-177 - see Change Log v14.27.** Eight behaviours verified against the running containers,
+  - Status: Not started -> **DONE FOR DOCKER COMPOSE; THE KUBERNETES HALF IS BLOCKED ON A
+    CLUSTER COMPONENT ONLY THE OWNER CAN INSTALL (2026-12-14, updated) - see Change Log v14.29.**
+    TASK-177 is no longer what it waits on: the cluster exists and the manifests deploy.
+    **MEASURED: this kind cluster ships NO INGRESS CONTROLLER**, so both `Ingress` objects apply
+    cleanly, report an address of nothing, and route nothing - which is the quiet kind of
+    success, since `kubectl get ingress` looks entirely healthy either way. Everything TASK-177
+    verified was therefore driven from a pod INSIDE the cluster against `api-gateway:8090`, which
+    is the stronger test (v13.1) and is **not** the same as proving the Ingress.
+    **WHY THIS IS RULE 5's FIRST KIND AND NOT A CAPACITY EXCUSE:** installing ingress-nginx means
+    applying a third-party manifest from a URL to the cluster, and that was refused as a change
+    only the owner should authorise. The node could hold the slice this needs - api-gateway,
+    client-web and postgres is well inside 5.3 GiB even though the full stack is not - so
+    **capacity is not what stops it.** One `kubectl apply` of the owner's choosing unblocks it,
+    after which the eight Compose behaviours can be compared against the Ingress one by one.
+    The Compose half, unchanged:
+    **DONE FOR DOCKER COMPOSE (2026-12-14) - see Change Log v14.27.** Eight behaviours verified against the running containers,
     not inferred from the config.
     - **WHAT WAS VERIFIED, each measured from inside the network.** `/` answers **200**; a deep
       link `/shop/anything` answers **200**, so the SPA fallback works; the three security headers
