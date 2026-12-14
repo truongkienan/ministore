@@ -39,6 +39,21 @@ data:
   # the connection succeeds and every produce and consume fails (TASK-166).
   KAFKA_BOOTSTRAP_SERVERS: kafka:29092
 
+  # THE BOOTSTRAP ADMINISTRATOR IS OFF BY DEFAULT, AND THAT DEFAULT MAKES A
+  # FRESH CLUSTER UNUSABLE - TASK-177, measured.
+  #
+  # `application.yml` reads `${BOOTSTRAP_ADMIN_ENABLED:false}`, so a cluster
+  # that says nothing gets no administrator; and because internal users are
+  # created only BY an administrator, there is no way to make one afterwards.
+  # Observed: 19 pods healthy, `internal_users` empty, every dashboard login
+  # 401 INVALID_CREDENTIALS - a system that is running and cannot be entered.
+  #
+  # KubernetesRequiredConfigTest could not catch it: its rule is "required
+  # means UNDEFAULTED", and this variable HAS a default. The default is simply
+  # the wrong one for a deployment. The username, email, full name and password
+  # are in the Secret, not here.
+  BOOTSTRAP_ADMIN_ENABLED: "true"
+
   # 6379 for BOTH, because a port mapping is a Compose concept: redis-state
   # listens on 6379 and Compose published it as 6380 on the host. In-cluster
   # there is no mapping, so 6380 would reach nothing (TASK-166).
