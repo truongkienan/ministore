@@ -408,6 +408,21 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-183 AND TASK-185 ARE DONE FOR THE COD FLOW, AND ONE PLURAL LETTER HAD TURNED OFF THE
+  EMAIL CHANNEL FOR THE LIFE OF THE PROJECT (v14.25).** `TokenService` writes `.claim("scope", …)`;
+  catalog, inventory and order read `"scope"`; **customer-service read `"scopes"`** - the name of
+  its database COLUMN. The claim came back null, so a service token had **no authorities** and
+  every `@PreAuthorize` refused it - **as a 403, not a 401**, because the audience had already
+  validated, which reads as a missing permission rather than an unread claim.
+  notification-service resolves a recipient at delivery time, so **every EMAIL row ever produced
+  sat at FAILED** while **IN_APP worked throughout**. Fixed: MailHog 3 -> 6 with real subjects.
+  **Checking "notifications at each step" PER CHANNEL is what found it** - checking only that
+  notifications existed would have passed. `TokenClaimCoverageTest` asserts the general property.
+- **A LATENT TRAP FOUND AND DELIBERATELY NOT FIXED (v14.25):** api-gateway builds its internal
+  decoder with a **single** `JwtAudienceValidator`, so a service token is **401** on any
+  `/api/v1/internal/**` routed through it. Nothing is broken today - every service-to-service call
+  goes direct and minting is on a path that chain does not match - but it traps the first caller
+  that routes one through the gateway. Widening the audience is a security decision.
 - **TASK-217 IS DONE, AND MEASURING ITS PREMISE CORRECTED THE ENTRY THAT RAISED IT (v14.24).**
   That entry said no caller had a `//` inside a string literal. **Wrong** - api-gateway's
   `SecurityConfig` has `"http://localhost:4200"` in CODE, and two guards strip comments from every
@@ -514,7 +529,7 @@ phases arrive (TASK-016).
   "the environment is at fault" was comfortable and incomplete in both directions.
 - **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
   Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
-  2026-12-13. **SEVEN TASKS REMAIN: TASK-177, TASK-181 AND THE TASK-183-188 CHAIN.**
+  2026-12-13. **SIX TASKS REMAIN: TASK-177, TASK-181, TASK-184, TASK-186, TASK-187 AND TASK-188.**
   TASK-214, TASK-215 and TASK-216 all closed on 2026-12-13, and TASK-217 needs no engine.
   **TASK-215 was described here as "effectively blocked" because its expected result demands "the
   measured before-and-after build time" - which was true only while the engine was down.** With it
@@ -2200,7 +2215,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.24. Read the recent entries before starting a task — several record
+- Change Log is at v14.25. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

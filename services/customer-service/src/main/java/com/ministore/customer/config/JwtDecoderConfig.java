@@ -98,8 +98,33 @@ public class JwtDecoderConfig {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
             String typ = jwt.getClaimAsString("typ");
+
+            /*
+             * "scope", SINGULAR, AND THE PLURAL HERE WAS A REAL DEFECT - TASK-185.
+             *
+             * TokenService writes `.claim("scope", scopes)`; catalog, inventory and
+             * order all read "scope". This read "scopes" - the name of the DATABASE
+             * COLUMN on service_clients, which is almost certainly where the slip
+             * came from - so getClaimAsStringList returned null, the token carried
+             * NO authorities, and every @PreAuthorize on the internal API refused
+             * it with 403.
+             *
+             * Nothing failed loudly. The token was minted, signed, and accepted:
+             * the audience validator passed, so this was a 403 rather than a 401,
+             * which reads as "the client lacks the scope" rather than "the scope
+             * was not read". The visible consequence was that
+             * notification-service could never resolve a recipient address, so
+             * **the EMAIL channel had never delivered a single message** - every
+             * EMAIL notification sat at FAILED with "Could not resolve the
+             * recipient: Forbidden", retried five times, and gave up. The in-app
+             * channel worked throughout, which is why it looked healthy.
+             *
+             * Found by TASK-185's cross-service check, not by any test: this
+             * service's own suite mints tokens with the claim name this file
+             * expected, so it agreed with itself.
+             */
             List<String> claims = "access".equals(typ) ? jwt.getClaimAsStringList("perms")
-                : "service".equals(typ) ? jwt.getClaimAsStringList("scopes")
+                : "service".equals(typ) ? jwt.getClaimAsStringList("scope")
                     : List.of();
 
             Collection<GrantedAuthority> authorities = new ArrayList<>();

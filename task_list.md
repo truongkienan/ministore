@@ -1744,7 +1744,23 @@ and puts everything in CI.
   - Description: execute register, login, browse, search, view product, add to cart, checkout with a hierarchical address, choose COD, create the order, and confirm delivery.
   - Dependencies: TASK-182
   - Expected result: the order reaches DELIVERED, stock is decremented once, and the customer received notifications at each step.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-13) - see Change Log v14.25.** E2E-01 ran end to end
+    against the containerised stack **four times**, and the last two cleanly. Scripted at
+    `infra/e2e/`, so it is repeatable rather than a claim: `purchase-flow.sh` covers steps 1-9 and
+    `purchase-flow-staff.sh` covers 10-12.
+    - **THE EXPECTED RESULT IS MET ON ALL THREE CLAUSES, EACH MEASURED.** The order reaches
+      DELIVERED (and then **PAID**, which is the documented COD path - v11.54's "DELIVERED still
+      allows PAID", with `delivered_at` recording that delivery happened). **Stock is decremented
+      exactly once**: `RESERVE -2` then `SHIP -2` for that order, ending `on_hand=98 reserved=0`.
+      And the customer received notifications at each step - **on both channels**, which is the
+      clause that was false until this run.
+    - **"NOTIFICATIONS AT EACH STEP" HAD TO BE CHECKED PER CHANNEL, AND THAT IS WHAT FOUND THE
+      DEFECT.** IN_APP was always healthy; **every EMAIL notification this project has ever
+      produced sat at FAILED.** Checking only that notifications existed would have passed. See
+      TASK-185.
+    - **FOUR RUNS, BECAUSE THE FIRST THREE EACH FOUND SOMETHING** - the catalog 401, the missing
+      `OrderShipped`, and the `scope`/`scopes` claim. A flow that passes first time on a system
+      nobody has run end to end would have been the surprising outcome.
 
 - **TASK-184 — Full purchase flow with PayPal**
   - Description: execute the same flow paying through the PayPal sandbox, including approval, capture, and webhook confirmation.
@@ -1756,7 +1772,58 @@ and puts everything in CI.
   - Description: after each flow, verify inventory movements, order status history, payment transactions, notifications, and audit records are consistent with each other.
   - Dependencies: TASK-184
   - Expected result: no orphaned reservation, no missing history row, no duplicated notification.
-  - Status: Not started
+  - Status: Not started -> **DONE (2026-12-13) for the Cash-on-Delivery flow - see Change Log
+    v14.25.** Every clause of the expected result is verified against a specific order
+    (`MS-20261213-0003`) rather than in aggregate, and **the check found a defect that had
+    disabled an entire delivery channel for the life of the project.**
+    - **ONE PLURAL LETTER TURNED OFF THE EMAIL CHANNEL.** `TokenService` writes
+      `.claim("scope", scopes)`; catalog, inventory and order all read `"scope"`;
+      **customer-service read `"scopes"`** - the name of the DATABASE COLUMN on `service_clients`,
+      which is almost certainly where the slip came from. `getClaimAsStringList` returned **null**,
+      so a service token arrived with **no authorities at all** and every `@PreAuthorize` on the
+      internal API refused it.
+    - **AND IT WAS A 403, NOT A 401, WHICH IS WHY IT READ AS THE WRONG PROBLEM.** The audience
+      validator had already passed, so the refusal says "this client lacks the scope" rather than
+      "the scope was never read" - and the first place I looked was the client registry I had just
+      populated.
+    - **THE VISIBLE CONSEQUENCE WAS INVISIBLE.** notification-service resolves a recipient's
+      address by calling customer-service at DELIVERY time (v11.88), so it never could: every
+      EMAIL row sat at FAILED with "Could not resolve the recipient: Forbidden", retried five
+      times and gave up. **The IN_APP channel worked throughout**, which is exactly why it looked
+      healthy. Fixed, and proved: MailHog went **3 -> 6 messages** with real subjects - "We have
+      received order ...", "Your order is on its way", "Your order has been delivered" - and the
+      newest order's three EMAIL rows all read **SENT**.
+    - **THE RETRY MECHANISM RECOVERED THE PREVIOUSLY-FAILED ROWS BY ITSELF**, which is v11.88's
+      "retry is just the row still being there" working as designed: the first three emails to
+      arrive were for the order that had failed BEFORE the fix.
+    - **NO TEST COULD HAVE CAUGHT IT, AND THE REASON IS THE REASON THIS GUARD FAMILY EXISTS.**
+      Every service's own suite mints tokens with the claim names that service expects, so each
+      agreed with itself; the mismatch only exists BETWEEN a writer and a reader in different
+      modules. `TokenClaimCoverageTest` now asserts the general property - **no service reads a
+      claim no issuer writes** - rather than pinning `scope`, because a guard that pinned the one
+      known name would not catch the next typo. **Probed: CAUGHT**, naming the file and listing
+      what issuers actually write.
+    - **THE FOUR CLAUSES, MEASURED PER ORDER.** No orphaned reservation: `RESERVE -2` then
+      `SHIP -2`, ending `reserved=0`. No missing history row: `(none) -> PENDING -> CONFIRMED ->
+      PROCESSING -> SHIPPED -> DELIVERED -> PAID`, six rows. Payment once: one `CAPTURED 25.0000
+      USD`. No duplicated notification: **8 documents, 8 distinct type+channel, 0 duplicates.**
+      Audit: `ORDER_STATUS_CHANGE x6` across two orders - three STAFF transitions each, the
+      event-driven ones correctly not audited.
+    - **ONE ORPHANED HOLD REMAINS AND IS RECORDED RATHER THAN HIDDEN.** The variant from the
+      pre-`OrderShipped` order still reads `on_hand=100 reserved=2`, because that fix is
+      **forward-only** - no migration closes a hold whose `OrderShipped` was never published.
+      Harmless in a development database and worth knowing before anyone reads those rows as
+      current.
+    - **A SEPARATE LATENT TRAP, FOUND WHILE DIAGNOSING AND NOT FIXED.** The **api-gateway** builds
+      its internal decoder with `new JwtAudienceValidator(properties.audience())` - a **single**
+      audience - so a service token (`aud=ministore-internal`) is **401** on any
+      `/api/v1/internal/**` path routed through it. Nothing is broken today: every
+      service-to-service call goes direct by container name, and minting is on
+      `/api/v1/auth/internal/**`, which that chain does not match. **It is a trap for the first
+      caller that routes a service token through the gateway**, and widening the gateway's
+      audience is a security decision rather than a bug fix, so it is recorded here instead.
+    - **THE PAYPAL HALF AWAITS TASK-184.** This verifies the side effects of the COD flow; E2E-02's
+      are its own.
 
 - **TASK-186 — Dashboard administrative flows**
   - Description: execute internal login, role and permission changes, product and category management, stock adjustment, and order processing, verifying permission enforcement throughout.
@@ -3353,3 +3420,4 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-12-13 | v14.22 | **TASK-214 IS DONE: ALL TWELVE TOPICS CARRY THE DOCUMENTED RETENTION, VERIFIED BY READING IT BACK FROM THE BROKER.** Measured before: `kafka-configs --describe` printed "Dynamic configs for topic order-events are:" and **nothing**, for every topic - so `log.retention.hours=168` applied to all twelve, confirming TASK-153 on a second broker. After: audit-events **31536000000ms (365 days)**, order and payment 30 days, customer/product/inventory 7, and every `.dlt` 30 - which matters because a parked business event, alertable under TASK-152 precisely because it never took effect, was being **deleted a week later** whether or not anyone looked. **IT TOOK TWO CHANGES, EXACTLY AS THE DESCRIPTION WARNED:** Kafka applies a `NewTopic` config **only at creation**, so the 17 declarations that now pass `.config(RETENTION_MS_CONFIG, ...)` fix a FRESH environment and would have left the running twelve untouched; `infra/kafka/apply-retention.sh` does the `--alter` and then asks the broker what took. **THE REAL CHANGE IS THAT THE VALUES LIVE IN ONE PLACE** - `TopicRetention` in `common`, which a service **asks** rather than chooses from. **Four topics are declared by more than one service and `order-events.dlt` by four**, so two declarers disagreeing would have been a silent coin toss - the same "whichever declaration wins the race wins permanently" property `TopicDeclarationTest` guarded for partitions. Letting nobody choose removes the disagreement **by construction**. It **throws on an unknown topic rather than defaulting**, the trade `AbstractOutboxRelay.topicFor` makes, because **a wrong retention is invisible until the day someone needs to replay.** Two new assertions, **both probed**: every declaration takes its retention from the shared source (drop one `.config` -> CAUGHT) and the shared source matches the document **in milliseconds** (change audit-events to 7 days -> CAUGHT) - compared in ms because "30 days" and `2592000000` are easy to write inconsistently and impossible to notice. **The shell script duplicates the table and says so**, since it cannot call Java - the honest version rather than pretending one source. **And the document's own warning block was the thing to delete**: "THE RETENTION COLUMN IS AN INTENTION, NOT THE RUNNING CONFIGURATION" had been true since TASK-008, and leaving it after fixing the configuration would have been Phase 20's failure pointed the other way. | TASK-214, TASK-153, TASK-152, TASK-008 |
 | 2026-12-13 | v14.23 | **TASK-215 IS DONE, AND THE MEASUREMENT IS THE DELIVERABLE: 91s -> 86s PER IMAGE, WITH 61 TEST SOURCE FILES NO LONGER COMPILED.** Same image, `--no-cache` both times. `-DskipTests` skips RUNNING tests and still COMPILES them, so every image was compiling 1 + 48 + 12 test files across the four modules it builds, eleven times over; after `-Dmaven.test.skip=true` the build log contains **zero** occurrences of `to target/test-classes`. **ON WHETHER IT EARNS THE ELEVEN CACHE INVALIDATIONS - which the description said it had to:** the saving is ~5s per image and recurring, the invalidation is **one-time** and only on the next build, which any source change triggers anyway. **Modest and real** for a one-flag change - and the clearer half of the result is not the seconds but that **61 files were being compiled into images that can never run them.** **THE PREMISE WAS VERIFIED RATHER THAN QUOTED**: a search for `test-jar` and `<classifier>tests` across every pom returns nothing, so nothing downstream needs those classes. **CI is unaffected and that is the point** - it runs Maven directly, not through Docker, so it still compiles and runs everything. `DockerfileConsistencyTest`'s REQUIRED map pins the new flag, exactly as the description predicted it would have to; **probed by reverting one Dockerfile - CAUGHT**. And the rebuilt image was checked for its CONTENTS rather than its exit code (v12.8's rule, since a Dockerfile change is precisely when an image builds perfectly and holds the wrong service): `Start-Class: com.ministore.catalog.CatalogApplication`. | TASK-215, TASK-164, TASK-166 |
 | 2026-12-13 | v14.24 | **TASK-217 IS DONE, AND MEASURING ITS OWN PREMISE CORRECTED THE ENTRY THAT RAISED IT.** That entry said "no current caller has such a literal, which is why it has never fired". **Wrong**: api-gateway's `SecurityConfig` carries `"http://localhost:4200"` as a CODE literal, and both `BearerChallengeCoverageTest` and `GatewayBypassTest` strip comments from every `src/main` file - so the old stripper reduced that line to `"http:` and discarded the rest. **Three such lines in two files.** No wrong verdict ever came of it only because no assertion happened to target those lines, which is the `Files.walk` signature again (v14.15): correct about the system, wrong about how it looked. **SEVEN COPIES, NOT SIX, AND TWO IMPLEMENTATIONS** - four guards used a regex pair named `withoutComments` (`//[^\n]*` literally) and three a character scanner named `code`; the seventh arrived with TASK-169's own guard while this entry sat open, which is itself the argument for sharing. The shared version **tracks literal state** rather than pattern-matching: ordinary strings, character literals, **text blocks** - every native query here is one - and backslash escapes, and a comment becomes a **space rather than nothing** so removing one cannot glue two tokens into a third. **PROBED BY SUBSTITUTING THE OLD IMPLEMENTATION: 3 of 6 tests red**, which is what makes it demonstrably better rather than merely different - and why a test for a test helper is not ceremony when seven guards share it. **THE ESCAPES COLLAPSED AGAIN WHILE WRITING IT**: `'\\'` became `'\'` and the file would not compile, so `BACKSLASH = (char) 92` now sits beside `NEWLINE = (char) 10` - v14.13's remedy, applied rather than rediscovered. Notably the text-block literal in the same heredoc survived, so the collapse is unpredictable rather than a rule about one construct. **All 230 tests in `common` pass with the stricter stripper**, which was the point of checking: a guard quietly depending on the old behaviour would have failed, and none did. | TASK-217, TASK-169, TASK-194 |
+| 2026-12-13 | v14.25 | **TASK-183 AND TASK-185 ARE DONE FOR THE CASH-ON-DELIVERY FLOW, AND CHECKING "NOTIFICATIONS AT EACH STEP" PER CHANNEL FOUND THAT ONE PLURAL LETTER HAD TURNED OFF THE EMAIL CHANNEL FOR THE LIFE OF THE PROJECT.** `TokenService` writes `.claim("scope", scopes)`; catalog, inventory and order read `"scope"`; **customer-service read `"scopes"`** - the name of the DATABASE COLUMN on `service_clients`. `getClaimAsStringList` returned **null**, so a service token arrived with **no authorities at all** and every `@PreAuthorize` refused it. **A 403, not a 401**, because the audience validator had already passed - so it reads as "this client lacks the scope" rather than "the scope was never read", and the first place I looked was the registry I had just populated. notification-service resolves a recipient at DELIVERY time (v11.88), so it never could: **every EMAIL row ever produced sat at FAILED** with "Could not resolve the recipient: Forbidden", while **IN_APP worked throughout** - which is exactly why it looked healthy. Fixed and proved: MailHog **3 -> 6 messages** with real subjects, the newest order's three EMAIL rows all **SENT**, and **the retry mechanism recovered the pre-fix rows by itself** (v11.88's "the row is still there"). **NO TEST COULD HAVE CAUGHT IT**: every service's suite mints tokens with the claim names that service expects, so each agreed with itself - the mismatch exists only BETWEEN modules. `TokenClaimCoverageTest` asserts the GENERAL property, that no service reads a claim no issuer writes, rather than pinning `scope`, because pinning the known name would not catch the next typo; **probed, CAUGHT**, naming the file. **E2E-01's four clauses measured per order**: no orphaned reservation (`RESERVE -2` then `SHIP -2`, `reserved=0`), six history rows ending `DELIVERED -> PAID` (the documented COD path), one `CAPTURED 25.0000 USD`, and **8 notification documents with 0 duplicates**. **ONE ORPHANED HOLD REMAINS, RECORDED NOT HIDDEN** - the pre-`OrderShipped` order still reads `reserved=2`, because that fix is forward-only. **AND A SEPARATE LATENT TRAP, FOUND AND NOT FIXED**: api-gateway builds its internal decoder with a **single** `JwtAudienceValidator`, so a service token is **401** on any `/api/v1/internal/**` path through it. Nothing is broken today - every service-to-service call goes direct and minting is on a path that chain does not match - but it is a trap for the first caller that routes one through the gateway, and widening the audience is a security decision rather than a bug fix. **TASK-183 took four runs because the first three each found something**, which on a system nobody had run end to end is the unsurprising outcome. | TASK-183, TASK-185, TASK-169, TASK-197, TASK-184 |
