@@ -61,7 +61,7 @@ class OutboxClaimTest {
     @Test
     @DisplayName("the claim skips rows another replica holds rather than waiting or ignoring them")
     void theClaimTakesALock() throws IOException {
-        assertThat(code(REPOSITORY))
+        assertThat(RepoSources.code(REPOSITORY))
             .as("without SKIP LOCKED a second replica BLOCKS on the first, which works "
                 + "and scales to exactly one replica; without FOR UPDATE at all it takes "
                 + "the same rows and publishes them twice")
@@ -71,7 +71,7 @@ class OutboxClaimTest {
     @Test
     @DisplayName("the claim isolates one row per aggregate, so an aggregate cannot be split")
     void theClaimIsScopedToWholeAggregates() throws IOException {
-        assertThat(code(REPOSITORY))
+        assertThat(RepoSources.code(REPOSITORY))
             .as("the NOT EXISTS is what makes the locked row the aggregate's only "
                 + "candidate; without it SKIP LOCKED hands replica B the next row of the "
                 + "aggregate replica A is already publishing — measured on PostgreSQL 17")
@@ -82,7 +82,7 @@ class OutboxClaimTest {
     @Test
     @DisplayName("ties on created_at are broken by the row value, not left to the index")
     void theClaimComparesTheRowValue() throws IOException {
-        assertThat(collapseWhitespace(code(REPOSITORY)))
+        assertThat(collapseWhitespace(RepoSources.code(REPOSITORY)))
             .as("two events of one aggregate are written in one transaction and can share "
                 + "a timestamp; comparing created_at alone makes BOTH of them the oldest "
                 + "row, so the aggregate is claimed twice and then split between replicas")
@@ -92,7 +92,7 @@ class OutboxClaimTest {
     @Test
     @DisplayName("the relay claims before it reads, and reads only what it claimed")
     void theRelayPublishesOnlyClaimedAggregates() throws IOException {
-        String relay = code(RELAY);
+        String relay = RepoSources.code(RELAY);
 
         assertThat(relay)
             .as("a relay that reads without claiming is the pre-TASK-216 defect itself")
@@ -125,7 +125,7 @@ class OutboxClaimTest {
     @DisplayName("no unfiltered whole-table finder survives anywhere on the repository")
     void theRepositoryDeclaresNoUnscopedFinder() throws IOException {
         List<String> unscoped = new ArrayList<>();
-        for (String line : code(REPOSITORY).split(String.valueOf((char) 10))) {
+        for (String line : RepoSources.code(REPOSITORY).split(String.valueOf((char) 10))) {
             if (line.contains("findByPublishedAtIsNull") && !line.contains("AggregateIdIn")) {
                 unscoped.add(line.trim());
             }
@@ -198,38 +198,8 @@ class OutboxClaimTest {
         return all.toString();
     }
 
-    /**
-     * The file with its comments removed.
-     *
-     * THE SIXTH JAVA-COMMENT STRIPPER IN THIS MODULE, and copying one rather
-     * than sharing it is a choice. Measured: four guards use a regex pair named
-     * {@code withoutComments}, and {@code CodingRulesTest} uses this character
-     * scanner — two implementations, not one, and a further five guards strip
-     * YAML comments, which is a different job entirely.
-     *
-     * Promoting either into {@code RepoSources} would make working guards depend
-     * on one implementation in the same change that alters the outbox — and
-     * both carry the same weakness, which should be fixed before it is shared:
-     * each treats {@code //} inside a STRING LITERAL as a comment start, so a
-     * guard run over a file with a URL in code silently loses the rest of that
-     * line. Neither file read here contains one. Raised as TASK-217.
-     */
-    private static String code(Path file) throws IOException {
-        String text = normalise(Files.readString(file, StandardCharsets.UTF_8));
-        StringBuilder out = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            if (text.startsWith("/*", i)) {
-                int end = text.indexOf("*/", i + 2);
-                i = end < 0 ? text.length() : end + 1;
-            } else if (text.startsWith("//", i)) {
-                int end = text.indexOf((char) 10, i);
-                i = end < 0 ? text.length() : end - 1;
-            } else {
-                out.append(text.charAt(i));
-            }
-        }
-        return out.toString();
-    }
+    
+
 
     /**
      * Carriage returns dropped by CHARACTER CODE rather than by an escape

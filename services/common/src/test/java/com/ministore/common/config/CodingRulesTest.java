@@ -75,31 +75,8 @@ class CodingRulesTest {
         "org.postgresql", "org.flywaydb",
         "org.testcontainers", "com.redis", "org.junit.jupiter", "org.assertj");
 
-    /**
-     * Java source with block and line comments removed.
-     *
-     * <p>v12.3's trap, hit again by this very test: `PayPalWebhookVerifier`'s javadoc EXPLAINS
-     * why the controller takes a raw `@RequestBody String`, so a naive scan found the
-     * annotation in prose and accused a class that has no request body at all. Every
-     * requirement in this project is explained in a comment above the line satisfying it, which
-     * makes comment-stripping mandatory rather than tidy.
-     */
-    private static String code(Path p) throws IOException {
-        String text = read(p);
-        StringBuilder out = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            if (text.startsWith("/*", i)) {
-                int end = text.indexOf("*/", i + 2);
-                i = end < 0 ? text.length() : end + 1;
-            } else if (text.startsWith("//", i)) {
-                int end = text.indexOf((char) 10, i);
-                i = end < 0 ? text.length() : end - 1;
-            } else {
-                out.append(text.charAt(i));
-            }
-        }
-        return out.toString();
-    }
+    
+
 
     private static String read(Path p) throws IOException {
         return Files.readString(p, StandardCharsets.UTF_8).replace("\r\n", "\n");
@@ -112,7 +89,7 @@ class CodingRulesTest {
         Set<String> entities = new LinkedHashSet<>();
         List<Path> controllers = new ArrayList<>();
         for (Path source : sources) {
-            String text = code(source);
+            String text = RepoSources.code(source);
             if (ENTITY.matcher(text).find()) {
                 entities.add(source.getFileName().toString().replace(".java", ""));
             }
@@ -125,7 +102,7 @@ class CodingRulesTest {
         assertThat(controllers).as("the scan found controllers").hasSizeGreaterThanOrEqualTo(20);
 
         for (Path controller : controllers) {
-            Matcher methods = PUBLIC_METHOD.matcher(code(controller));
+            Matcher methods = PUBLIC_METHOD.matcher(RepoSources.code(controller));
             while (methods.find()) {
                 String signature = methods.group(1) + " " + methods.group(3);
                 for (String entity : entities) {
@@ -145,7 +122,7 @@ class CodingRulesTest {
     void everyRequestBodyIsValidated() throws IOException {
         int bodies = 0;
         for (Path source : RepoSources.mainJava()) {
-            String text = code(source);
+            String text = RepoSources.code(source);
             if (!text.contains("@RequestBody")) {
                 continue;
             }
@@ -175,7 +152,7 @@ class CodingRulesTest {
     void exceptionHandlingIsCentralised() throws IOException {
         List<String> advices = new ArrayList<>();
         for (Path source : RepoSources.mainJava()) {
-            String text = code(source);
+            String text = RepoSources.code(source);
             if (text.contains("@RestControllerAdvice") || text.contains("@ControllerAdvice")) {
                 advices.add(source.getFileName().toString().replace(".java", ""));
             }

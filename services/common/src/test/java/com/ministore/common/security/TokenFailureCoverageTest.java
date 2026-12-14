@@ -1,5 +1,7 @@
 package com.ministore.common.security;
 
+import com.ministore.common.testsupport.RepoSources;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -108,10 +110,7 @@ class TokenFailureCoverageTest {
         "anExpiredTokenIsRejected",
         "aTamperedSignatureIsRejected");
 
-    private static String withoutComments(String source) {
-        return LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(source).replaceAll(" "))
-            .replaceAll(" ");
-    }
+
 
     private static List<Path> services() throws IOException {
         try (Stream<Path> children = Files.list(SERVICES)) {
@@ -143,7 +142,7 @@ class TokenFailureCoverageTest {
                     .filter(p -> p.toString().endsWith(".java"))
                     .anyMatch(p -> {
                         try {
-                            return withoutComments(Files.readString(p))
+                            return RepoSources.stripComments(Files.readString(p))
                                 .contains(".oauth2ResourceServer(");
                         } catch (IOException e) {
                             throw new IllegalStateException(p.toString(), e);

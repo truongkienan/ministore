@@ -1,5 +1,7 @@
 package com.ministore.common.kafka;
 
+import com.ministore.common.testsupport.RepoSources;
+
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
@@ -93,12 +95,8 @@ class KafkaTestIsolationTest {
         return target.contains("9092");
     }
 
-    /** Block and line comments removed, so prose cannot satisfy a code check. */
-    private static String withoutComments(String source) {
-        return source
-            .replaceAll("(?s)/\\*.*?\\*/", "")
-            .replaceAll("//.*", "");
-    }
+    
+
 
     /**
      * A service with no test yml has nowhere to put a module-wide pin, so every
@@ -140,7 +138,7 @@ class KafkaTestIsolationTest {
                     // uses an ApplicationContextRunner instead — a context with no
                     // Kafka in it at all. Matching prose is the standing hazard of a
                     // source scan; CanonicalCodeExposureTest needed the same fix.
-                    String src = withoutComments(Files.readString(f));
+                    String src = RepoSources.stripComments(Files.readString(f));
 
                     boolean bootsContext = src.contains("@SpringBootTest")
                         || src.contains("extends AbstractIntegrationTest");

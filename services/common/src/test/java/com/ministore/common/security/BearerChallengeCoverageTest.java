@@ -65,10 +65,7 @@ class BearerChallengeCoverageTest {
     private record Chain(String service, String file, int declared, int sanitised) {
     }
 
-    private static String withoutComments(String source) {
-        return LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(source).replaceAll(" "))
-            .replaceAll(" ");
-    }
+
 
     private static int count(String haystack, String needle) {
         int seen = 0;
@@ -94,7 +91,7 @@ class BearerChallengeCoverageTest {
                 })
                 .toList()) {
 
-                String code = withoutComments(Files.readString(source));
+                String code = RepoSources.stripComments(Files.readString(source));
                 int declared = count(code, ".oauth2ResourceServer(");
                 if (declared == 0) {
                     continue;

@@ -85,7 +85,7 @@ class ProducedEventCoverageTest {
             if (!isListener(source)) {
                 continue;
             }
-            String text = code(source);
+            String text = RepoSources.code(source);
             for (Pattern pattern : List.of(SWITCH_CASE, MAP_ENTRY)) {
                 Matcher m = pattern.matcher(text);
                 while (m.find()) {
@@ -158,7 +158,7 @@ class ProducedEventCoverageTest {
             if (isListener(source)) {
                 continue;
             }
-            String text = code(source);
+            String text = RepoSources.code(source);
             allProducerCode.append(text).append((char) 10);
 
             /*
@@ -229,45 +229,7 @@ class ProducedEventCoverageTest {
         return spans;
     }
 
-    /**
-     * The file with its comments removed.
-     *
-     * NOT A PRECAUTION - A PROBE WENT UNCAUGHT WITHOUT IT, TWICE OVER. The
-     * comment this very test caused to be written in OrderStatusService quotes
-     * `case "OrderShipped" -> ship(order)` while explaining the defect, so the
-     * literal survived in prose after the publish was removed. v12.3's trap
-     * exactly: nine correct services were once accused because each explained
-     * the requirement in a comment above satisfying it, and here it reads the
-     * other way - a comment made a missing producer look present.
-     *
-     * Stripping also keeps the paren matcher honest: an unbalanced paren inside
-     * a comment would let an OutboxEvent argument span run past the end of its
-     * own call and swallow unrelated text.
-     *
-     * Carries the same `//`-inside-a-string-literal weakness as the project's
-     * five other Java comment strippers; TASK-217 tracks fixing them together.
-     * No file read here contains such a literal.
-     */
-    private static String code(Path file) throws IOException {
-        String text = Files.readString(file, StandardCharsets.UTF_8)
-            .replace(String.valueOf((char) 13), "");
-        StringBuilder out = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            if (text.startsWith("/*", i)) {
-                int close = text.indexOf("*/", i + 2);
-                i = close < 0 ? text.length() : close + 1;
-                out.append(' ');
-            } else if (text.startsWith("//", i)) {
-                int eol = text.indexOf((char) 10, i);
-                i = eol < 0 ? text.length() : eol - 1;
-                out.append(' ');
-            } else {
-                out.append(text.charAt(i));
-            }
-        }
-        return out.toString();
-    }
-
+    
     private static boolean isListener(Path source) throws IOException {
         return Files.readString(source, StandardCharsets.UTF_8).contains("@KafkaListener");
     }

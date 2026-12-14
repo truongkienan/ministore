@@ -90,10 +90,7 @@ class GatewayBypassTest {
     private static final Pattern IDENTITY_HEADER_LITERAL =
         Pattern.compile("\"[xX]-[uU][sS][eE][rR]-[^\"]*\"");
 
-    private static String withoutComments(String source) {
-        return LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(source).replaceAll(" "))
-            .replaceAll(" ");
-    }
+
 
     private static List<Path> mainSources() throws IOException {
         try (Stream<Path> tree = RepoSources.under("main").stream()) {
@@ -129,7 +126,7 @@ class GatewayBypassTest {
                 continue;
             }
             Matcher found = IDENTITY_HEADER_LITERAL.matcher(
-                withoutComments(Files.readString(source)));
+                RepoSources.stripComments(Files.readString(source)));
             while (found.find()) {
                 offenders.add("%s/%s names %s"
                     .formatted(module(source), source.getFileName(), found.group()));
@@ -168,7 +165,7 @@ class GatewayBypassTest {
                 + "authentication.md has promised that strip since TASK-007")
             .exists();
 
-        String code = withoutComments(Files.readString(filter));
+        String code = RepoSources.stripComments(Files.readString(filter));
 
         assertThat(code)
             .as("""

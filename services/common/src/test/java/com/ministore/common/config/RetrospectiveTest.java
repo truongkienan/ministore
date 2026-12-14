@@ -57,10 +57,18 @@ class RetrospectiveTest {
          * and every one of those is DONE, which is the point of mentioning them.
          */
         List<String> namedTasks = tasksNamedInTheNextStepsTable(retro);
+        /*
+         * NOT A FLOOR OF FOUR, WHICH IS WHAT THIS FIRST SAID AND WHICH WAS WRONG.
+         * The list legitimately SHRINKS as tasks finish - three came off it in one
+         * day - so a count conflates "the parse missed the table" with "few tasks
+         * remain", and the second is success. Emptiness is the only thing that
+         * really means the scan failed, because a retrospective with no next steps
+         * at all would not have a table to parse.
+         */
         assertThat(namedTasks)
-            .as("the next-steps table should name several open tasks; finding none would mean "
-                + "the parse missed the table and every assertion below is vacuous")
-            .hasSizeGreaterThanOrEqualTo(4);
+            .as("the next-steps table named no task at all, so every assertion below is "
+                + "vacuous - the table's shape probably changed")
+            .isNotEmpty();
 
         for (String task : namedTasks) {
 

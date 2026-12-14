@@ -94,15 +94,14 @@ says otherwise.
 
 The order is dependency-driven, not preference.
 
-**Step 1 was TASK-216 and it closed on 2026-12-13 (v14.20), so it is no longer listed.** It was not done as written: a row-level `SKIP LOCKED` does not preserve per-aggregate order, which was **measured** rather than argued, so the claim is aggregate-scoped instead. The HPA exclusion is lifted for catalog-service and order-service, and **`deployment.md`'s expand/contract rule is now load-bearing for those two** - exactly what that row predicted. A finished step is removed rather than struck through, because this list is parsed by `RetrospectiveTest` and a row that names a done task is the failure that guard exists to catch.
+**Step 1 was TASK-216 and it closed on 2026-12-13 (v14.20), so it is no longer listed.** **TASK-183 closed the same day** - E2E-01 runs end to end from `infra/e2e/`, which is why the range below starts at 184 rather than 183; the explanation lives here rather than in the row because `RetrospectiveTest` parses that table and reads any `TASK-nnn` in it as a step still to do. It was not done as written: a row-level `SKIP LOCKED` does not preserve per-aggregate order, which was **measured** rather than argued, so the claim is aggregate-scoped instead. The HPA exclusion is lifted for catalog-service and order-service, and **`deployment.md`'s expand/contract rule is now load-bearing for those two** - exactly what that row predicted. A finished step is removed rather than struck through, because this list is parsed by `RetrospectiveTest` and a row that names a done task is the failure that guard exists to catch.
 
 | # | Next step | Why first |
 |---|---|---|
 | 1 | **A cluster that fits, then TASK-177 and TASK-181** | Everything in Phase 19 waits on a running system, and the node is the blocker rather than the manifests. The manifests are verified client-side and three cluster-only defects have already been found and fixed by applying them |
-| 2 | **TASK-183–188 — the end-to-end runs** | The scenarios are specified. **Note E2E-02's precondition: a USD-priced product must exist first**, because the dev catalogue's only product is VND and VND cannot settle |
+| 2 | **TASK-184–188 — the remaining end-to-end runs** | The remaining scenarios are specified. **Note E2E-02's precondition: a USD-priced product must exist first**, because the dev catalogue's only product is VND and VND cannot settle |
 | 3 | **Multi-key JWT verification keyed on `kid`** | Required before any key rotation can be scheduled. Until it exists, a cadence is a number nobody could follow |
 | 4 | **Decide `product_reviews`: build it or remove it from the ownership map** | A specified table that does not exist is a trap for anyone comparing the map against a live database |
-| 5 | **TASK-217 — share the Java comment stripper the invariant guards each copy** | Six guards carry one of two implementations and **both treat `//` inside a string literal as a comment**, so a guard run over a file with a URL in code silently drops the rest of that line. Measured: three such lines in two files today, which is why it has never fired. Fix the string handling, probe it, then share it |
 
 ## 4. What this project got right, and what it cost
 

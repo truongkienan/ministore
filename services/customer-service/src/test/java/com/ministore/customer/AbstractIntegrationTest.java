@@ -179,9 +179,26 @@ public abstract class AbstractIntegrationTest {
                                      String audience,
                                      UUID subject,
                                      List<String> scopes) throws Exception {
+        /*
+         * "scope", SINGULAR - AND THIS TEST HELPER WAS THE REASON THE DEFECT
+         * SURVIVED (TASK-185).
+         *
+         * TokenService, the real issuer, writes `.claim("scope", scopes)`. This
+         * helper wrote "scopes", matching what JwtDecoderConfig read - so the
+         * suite and the implementation agreed with each other and both were
+         * wrong. `aServiceTokenWithTheScopeIsAccepted` passed throughout, while
+         * a REAL service token was refused 403 by this service and the email
+         * channel never delivered a message.
+         *
+         * That is the whole argument for the cross-module guards: a test that
+         * mints its own tokens can only ever check the service against itself.
+         * `TokenClaimCoverageTest` in `common` now compares what issuers write
+         * against what services read, which is the only place the mismatch was
+         * visible.
+         */
         JWTClaimsSet claims = baseClaims(INTERNAL_ISSUER, audience, subject)
             .claim("typ", "service")
-            .claim("scopes", scopes)
+            .claim("scope", scopes)
             .build();
 
         return serialize(pair, claims);
