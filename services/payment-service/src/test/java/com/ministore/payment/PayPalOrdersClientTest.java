@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -86,9 +87,27 @@ class PayPalOrdersClientTest {
         assertThat(order.approvalLink().orElseThrow())
             .startsWith("https://www.sandbox.paypal.com/checkoutnow?token=");
 
+        /*
+         * THIS ASSERTION USED TO BE `contains(order.orderId())` ALONE, AND THAT
+         * IS EXACTLY WHY TASK-184's THIRD DEFECT SURVIVED.
+         *
+         * `String.valueOf(map)` - Java's `{id=5O1..., status=CREATED}` - also
+         * contains the order id, so the old assertion passed for a value that
+         * is not JSON at all. `provider_response` is a JSONB column, so every
+         * order creation died at the INSERT with `invalid input syntax for type
+         * json`, surfacing as a 409 that named nothing.
+         *
+         * Assert the PROPERTY the column requires, not a substring that happens
+         * to appear in both the right answer and the wrong one.
+         */
         assertThat(order.rawResponse())
             .as("the whole body is kept for payment_transactions.provider_response")
             .contains(order.orderId());
+        assertThatCode(() -> new tools.jackson.databind.ObjectMapper()
+                .readTree(order.rawResponse()))
+            .as("provider_response is JSONB: a Java Map toString is not JSON and the "
+                + "INSERT rejects it")
+            .doesNotThrowAnyException();
     }
 
     /**
