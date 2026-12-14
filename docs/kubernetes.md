@@ -198,16 +198,22 @@ has already migrated. Migrations for those two must be expand/contract. See `dep
 
 ## The deployment procedure — TASK-177
 
-**Verified in part, and the parts are marked.** Steps 1–4 and 6 have been run against Docker
-Desktop's Kubernetes (v14.5); step 5's *full* stack has not, because the node does not fit it —
-see "What is settled" below. Nothing here is written from the manifests alone.
+**Verified against a real cluster on 2026-12-14 (v14.29), and what is still unverified is marked.**
+Every step below has been run on Docker Desktop's kind-based Kubernetes v1.36.1, single node,
+4 CPU / 5.3 GiB. **All 19 pods reached Running and Ready, and E2E-01 steps 1–12 passed from inside
+the cluster.** Nothing here is written from the manifests alone, and three defects in this document's
+own procedure were found by running it — they are in "What each failure looks like" below.
+
+**The one thing this cluster could not do is SUSTAIN the stack.** It reaches all-Ready and then
+services accumulate liveness-probe restarts under CPU contention; see "What has NOT been run".
 
 ### Prerequisites
 
 | # | Needed | Why, and what happens without it |
 |---|---|---|
 | P1 | A cluster | Docker Desktop's Kubernetes, `kind` or `minikube`. **Verify with `kubectl config get-contexts` before anything else:** with no context `kubectl` falls through to a default address and can answer with whatever else is listening locally — an HTML login page, in one case, which looks nothing like a cluster problem |
-| P2 | The images, locally or in a registry | Docker Desktop's Kubernetes **shares the engine's image store**, so tagging local builds as `ghcr.io/<owner>/ministore/<service>:<tag>` and relying on `imagePullPolicy: IfNotPresent` deploys them **without publishing anything** (v14.5) |
+| P2 | The images, locally or in a registry | Docker Desktop's Kubernetes **shares the engine's image store**, so tagging local builds as `ghcr.io/<owner>/ministore/<service>:<tag>` and relying on `imagePullPolicy: IfNotPresent` deploys them **without publishing anything**. **Re-confirmed on the kind-based provisioning (v14.29)**, which was not obvious — a kind node normally has its own containerd store and needs `kind load docker-image` — but Docker Desktop backs both with the same containerd, so 13 retagged local images were found with no registry and no load step |
+| P2b | Two bootstrap steps a fresh database needs, **neither of which is automatic** | `service_clients` has **no seed rows and no registration endpoint** (a secret in a migration is a secret in git history), and the address hierarchy fixture is mounted nowhere on purpose. Without the first, the first service-to-service call is a 503 whose three possible causes **only the caller's log separates**; without the second, checkout has no address to use. Run `infra/e2e/register-service-clients.sh` and apply `infra/postgres/dev-seed/01-address-hierarchy-dev.sql`, against the **cluster's** postgres — it is a different database from Compose's |
 | P3 | `infra/.env` and `infra/keys/` | The overlay's `secretGenerator` reads them at apply time. **Absent, the build fails with "cannot find the file specified"**, which is intended: a missing credential should stop a deploy, not produce pods that start and refuse every request |
 | P4 | An `imagePullSecret`, if pulling from GHCR | A private repository's packages are private, so without one every pod fails `ImagePullBackOff` with **401 Unauthorized — which reads as a missing image rather than a missing credential** (v14.0) |
 | P5 | `metrics-server`, for the HPAs only | Not part of Kubernetes. Without it an HPA reports `<unknown>` and **never scales, without erroring** |
@@ -251,17 +257,63 @@ kubectl get ingress -n ministore
   `/actuator/health/{liveness,readiness}` only when it detects Kubernetes, and no service sets
   `probes.enabled`, so the ConfigMap sets `MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED`. A pod that
   never becomes ready takes its Service's endpoints with it (v14.0).
+- **Kafka restarting for ever with `UnknownHostException: kafka-0.kafka-headless`** — and its
+  headless Service exists, with a **correct selector**, which is what makes this one hard. A
+  headless Service publishes an endpoint, and therefore a DNS record, only for a pod that is
+  **Ready**; Kafka's KRaft controller must reach itself as a quorum voter at
+  `kafka-0.kafka-headless:9093` *before* it can be ready. Not ready → no DNS → cannot reach itself
+  → never ready, restarting on its liveness probe (exit 143) for ever. Diagnose it by comparing
+  endpoints: `kafka-headless` had **none** while `postgres-headless` and `mongo-headless` each had
+  one, because those two do not need to find themselves. Fixed by `publishNotReadyAddresses: true`
+  **on kafka's headless Service only** — publishing a not-ready *database* address would hand
+  clients a server that is still starting. **Compose cannot reproduce this at all**: Docker's
+  embedded DNS resolves a container name as soon as the container exists (v14.29).
+- **Every pod healthy and nobody can sign in** — `internal_users` is empty. `application.yml`
+  reads `${BOOTSTRAP_ADMIN_ENABLED:false}`, so a cluster that says nothing about it gets **no
+  administrator**, and because internal users are created only *by* an administrator there is no
+  way to make one afterwards. There is no error anywhere: 19 pods Ready, every probe green, every
+  dashboard login a plain 401. The ConfigMap sets the flag; the username, email, full name and
+  password live in the **Secret**, because the ConfigMap is committed and those four identify the
+  owner's own account (v14.29).
+- **internal-identity-service in CrashLoopBackOff that looks like a broken image** — read the log:
+  `IllegalStateException: BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters`, exit 1.
+  `infra/.env` sets `INTERNAL_PASSWORD_MIN_LENGTH=3` for development and **the cluster carries no
+  such override**, so a development password copied across kills the service at context start.
+  Generate a separate one for the cluster (v14.29).
+- **A `rollout restart` that never finishes, on a small node** — Kubernetes defaults a Deployment
+  to `maxSurge: 25%`, so a restart **adds** JVMs before removing any. Measured here: pods went
+  19 → 22, the new containers could not boot inside the 180s startup budget, the kubelet killed
+  them, and because the new pod never became Ready **the old one was never removed** — so the node
+  stayed oversubscribed and the rollout deadlocked on itself. The local overlay sets
+  `maxSurge: 0`; the base keeps the default, because a multi-node cluster *should* surge (v14.29).
 - **`PGDATA` must point at a subdirectory of the mount**, never the mount: a PersistentVolume often
   arrives carrying a `lost+found`, and postgres refuses a non-empty directory. The commonest reason
   a postgres StatefulSet will not start (v14.1).
 
 ### What has NOT been run
 
-**The full stack on one node.** It requests ~4.2 GiB against a 4 CPU / 5.3 GiB node, before
-anything else on the engine — so a single-node cluster takes a slice, and the purchase flow against
-a full in-cluster deployment is the part of TASK-177 that remains. `client-web` and `dashboard-web`
-*have* reached Running **and Ready** there, which proves the local-image path, the nginx `/` probe
-and the ConfigMap mount together.
+**A SUSTAINED full stack on one node, and this corrects v14.5 in both directions.** That entry said
+the stack "does not fit a single-node cluster". It **fits at rest** — all 19 pods Ready, memory
+requests 4994Mi against 5422Mi allocatable — and it **cannot be sustained**: left running, services
+accumulate liveness-probe restarts as the JVMs contend for 4 CPUs. Measured over roughly forty
+minutes: inventory-service and customer-service reached **10 restarts each**, address-service 7,
+catalog-service 5, api-gateway 3. Nothing is misconfigured; the node is simply too small to keep
+eleven JVMs responsive.
+
+So the honest claim is neither "fits" nor "does not fit" but **"reaches Ready and cannot stay
+there"**, which has a different fix: more CPU, or fewer services per node.
+
+**What that cost concretely:** E2E-01 steps 1–12 pass in-cluster — internal login, the forced
+password change, product creation and publication, the Kafka-created inventory row, stock receipt,
+customer registration, the Kafka-delivered profile row, search, and the product page. **Step 13,
+add-to-cart, fails** with `UPSTREAM_UNAVAILABLE` whenever internal-identity-service happens to be
+mid-restart — cart needs a service token from it. That is the contention above and not a defect in
+the manifests; the same step passes against Compose.
+
+**Also not run:** the Ingress. This kind cluster ships **no ingress controller**, so the two
+`Ingress` objects are applied and unexercised. Everything above was driven from a pod *inside* the
+cluster against `api-gateway:8090`, which is the stronger test anyway (v13.1) but is not the same
+as proving the Ingress routes.
 
 ## What is settled, and what a reader should not re-litigate
 
