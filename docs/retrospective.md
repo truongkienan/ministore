@@ -99,7 +99,7 @@ The order is dependency-driven, not preference.
 | # | Next step | Why first |
 |---|---|---|
 | 1 | **A cluster that fits, then TASK-177** | Everything in Phase 19 waits on a running system, and the node is the blocker rather than the manifests. The manifests are verified client-side and three cluster-only defects have already been found and fixed by applying them |
-| 2 | **TASK-184–188 — the remaining end-to-end runs** | The remaining scenarios are specified. **Note E2E-02's precondition: a USD-priced product must exist first**, because the dev catalogue's only product is VND and VND cannot settle |
+| 2 | **TASK-184 — the PayPal end-to-end run** | **BLOCKED, and the only end-to-end run still open: 183, 185, 186, 187 and 188 all closed on 2026-12-13/14.** Its approval step needs a human signing into a **sandbox payer account** - `infra/.env` holds merchant credentials only, and should - and its expected result names **the webhook path**, which needs a publicly reachable URL. E2E-02's precondition is already met: `infra/e2e/` creates **USD-priced** products, because the dev catalogue's only product is VND and VND cannot settle |
 | 3 | **Multi-key JWT verification keyed on `kid`** | Required before any key rotation can be scheduled. Until it exists, a cadence is a number nobody could follow |
 | 4 | **Decide `product_reviews`: build it or remove it from the ownership map** | A specified table that does not exist is a trap for anyone comparing the map against a live database |
 
