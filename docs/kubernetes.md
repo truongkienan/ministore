@@ -196,6 +196,73 @@ claim turns the manifest guard red even though no manifest changed.
 databases, so their rolling updates are now a genuine overlap — old pod serving while the new pod
 has already migrated. Migrations for those two must be expand/contract. See `deployment.md`.
 
+## The deployment procedure — TASK-177
+
+**Verified in part, and the parts are marked.** Steps 1–4 and 6 have been run against Docker
+Desktop's Kubernetes (v14.5); step 5's *full* stack has not, because the node does not fit it —
+see "What is settled" below. Nothing here is written from the manifests alone.
+
+### Prerequisites
+
+| # | Needed | Why, and what happens without it |
+|---|---|---|
+| P1 | A cluster | Docker Desktop's Kubernetes, `kind` or `minikube`. **Verify with `kubectl config get-contexts` before anything else:** with no context `kubectl` falls through to a default address and can answer with whatever else is listening locally — an HTML login page, in one case, which looks nothing like a cluster problem |
+| P2 | The images, locally or in a registry | Docker Desktop's Kubernetes **shares the engine's image store**, so tagging local builds as `ghcr.io/<owner>/ministore/<service>:<tag>` and relying on `imagePullPolicy: IfNotPresent` deploys them **without publishing anything** (v14.5) |
+| P3 | `infra/.env` and `infra/keys/` | The overlay's `secretGenerator` reads them at apply time. **Absent, the build fails with "cannot find the file specified"**, which is intended: a missing credential should stop a deploy, not produce pods that start and refuse every request |
+| P4 | An `imagePullSecret`, if pulling from GHCR | A private repository's packages are private, so without one every pod fails `ImagePullBackOff` with **401 Unauthorized — which reads as a missing image rather than a missing credential** (v14.0) |
+| P5 | `metrics-server`, for the HPAs only | Not part of Kubernetes. Without it an HPA reports `<unknown>` and **never scales, without erroring** |
+
+### The steps
+
+```
+# 1. Confirm which cluster you are pointed at. Do not skip this.
+kubectl config current-context
+
+# 2. Build the overlay WITHOUT applying it, and read what comes out.
+kubectl kustomize deploy/k8s/overlays/local | head -40
+
+# 3. Apply.
+kubectl apply -k deploy/k8s/overlays/local
+
+# 4. Watch the datastores become ready before expecting anything of the services.
+kubectl get pods -n ministore -w
+
+# 5. Then the services. Expect a slow first start: TASK-167 measured 13.5s-43.2s
+#    per container, and 74s for the gateway's web context alone with thirteen
+#    booting together - which is why every service has a startupProbe.
+kubectl get deploy -n ministore
+
+# 6. Reach it.
+kubectl get ingress -n ministore
+```
+
+### What to check, and what each failure looks like
+
+- **A pod stuck in `ContainerCreating` for ever** — the Secrets landed in the wrong namespace. A
+  kustomization's namespace transformer applies only to resources *that* kustomization builds, and
+  the overlay generates its Secrets itself, so the overlay must set `namespace:` too. `kubectl
+  apply` prints `secret/ministore-credentials configured` either way, **and that is true** (v14.15).
+- **postgres or mongo refusing to initialise while naming the variable it wants** — `envFrom`
+  cannot rename a key, so the superuser password has to be mapped explicitly (v14.15).
+- **A Service with no endpoints** — its selector does not match its pods. The DNS name resolves and
+  `kubectl get svc` looks healthy; callers get a connection refused that looks like the *other*
+  service being down (v14.0).
+- **A readiness probe answering 404** — Spring Boot creates
+  `/actuator/health/{liveness,readiness}` only when it detects Kubernetes, and no service sets
+  `probes.enabled`, so the ConfigMap sets `MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED`. A pod that
+  never becomes ready takes its Service's endpoints with it (v14.0).
+- **`PGDATA` must point at a subdirectory of the mount**, never the mount: a PersistentVolume often
+  arrives carrying a `lost+found`, and postgres refuses a non-empty directory. The commonest reason
+  a postgres StatefulSet will not start (v14.1).
+
+### What has NOT been run
+
+**The full stack on one node.** It requests ~4.2 GiB against a 4 CPU / 5.3 GiB node, before
+anything else on the engine — so a single-node cluster takes a slice, and the purchase flow against
+a full in-cluster deployment is the part of TASK-177 that remains. `client-web` and `dashboard-web`
+*have* reached Running **and Ready** there, which proves the local-image path, the nginx `/` probe
+and the ConfigMap mount together.
+
 ## What is settled, and what a reader should not re-litigate
 
 **Q-008 — whether the stateful datastores run in-cluster — is RESOLVED (v14.1): they do.**

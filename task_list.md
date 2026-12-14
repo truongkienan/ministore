@@ -1559,6 +1559,21 @@ and puts everything in CI.
       a larger node, a multi-node cluster, or a deliberate decision to deploy a reduced slice and
       call that the verified procedure. That last is a product decision rather than a technical
       one, so it is recorded here instead of taken.
+    - **THE DOCUMENT THE TASK ASKS FOR NOW EXISTS, WITH ITS VERIFICATION STATUS MARKED PER STEP.**
+      `docs/kubernetes.md` had `kubectl apply -k` in a layout note and no procedure at all;
+      it now carries prerequisites P1-P5, six ordered steps, and a what-each-failure-looks-like
+      list built from what v14.0, v14.1 and v14.15 actually hit - the Secrets landing in the wrong
+      namespace while `apply` prints a truthful "configured", `envFrom` being unable to rename a
+      key, a Service with no endpoints looking like the OTHER service being down, a readiness probe
+      404ing because Boot creates the probe groups only when it detects Kubernetes, and `PGDATA`
+      needing a subdirectory because a volume arrives carrying `lost+found`.
+    - **P1 IS "CONFIRM WHICH CLUSTER YOU ARE POINTED AT", AND IT IS FIRST BECAUSE OF THIS SESSION.**
+      With no context `kubectl` fell through to a default address and answered with an **HTML login
+      page** from something else listening locally - which looks nothing like a cluster problem and
+      cost real time to recognise.
+    - **IT IS STILL NOT "A VERIFIED DEPLOYMENT PROCEDURE" AND IS NOT CLAIMED AS ONE.** Steps 1-4
+      and 6 have been run (v14.5); the full-stack step has not, and the document says so in its own
+      "What has NOT been run" section rather than leaving a reader to assume.
     - **TASK-181's KUBERNETES HALF IS BLOCKED BEHIND THIS**, which is why that task is recorded as
       done for Compose only.
 
