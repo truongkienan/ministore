@@ -408,6 +408,27 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-188 IS DONE AND TASK-181 IS DONE FOR COMPOSE (v14.27).** Baseline: shop listing **17ms
+  mean**, search 14ms, both `index.html` **under 1ms** through nginx, no obvious bottleneck.
+  **Caching measurably helps and measuring it required evicting it**: flushed, the first provinces
+  call took **158ms** and the next five **7-10ms**. The first attempt measured nothing, because
+  `REDIS_PASSWORD` is not the variable's name - `REDIS_CACHE_PASSWORD` is - so the eviction failed
+  silently and every sample was warm. TASK-181's **rate limit is proven in both directions**: 14
+  login attempts gave 8 x 429, 14 shop requests gave 0. **Its Kubernetes half is not claimed** -
+  that comparison needs TASK-177 and a node of 4 CPU / 5.3 GiB against ~4.2 GiB of requests.
+- **TASK-186 AND TASK-187 ARE DONE; TASK-184 IS BLOCKED ON RULE 5's FIRST KIND (v14.26).**
+  **The refusals are the test, and a refusal is only evidence beside a success** - so TASK-186
+  grants exactly ONE permission and shows the 200 next to the 403s. **Validation runs before
+  authorization**, so an invalid body from an unauthorised caller is 400 and only a valid one
+  reaches 403 - then the catalogue is re-read to show the write was refused rather than hidden.
+  **A disabled user is 401 like a wrong password, but the AUDIT distinguishes them**
+  (`LOGIN_REFUSED` vs `LOGIN_FAILED`). TASK-187: out-of-stock refuses at CHECKOUT not at
+  add-to-cart, cancellation releases the hold in ~1s, and **a service down mid-saga FAILS
+  CLOSED** - 503 with **zero orders created**, then 201 after restart.
+- **TASK-184 IS BLOCKED TWICE OVER (v14.26):** the approval needs a human signing into a **sandbox
+  payer account** - `.env` holds merchant credentials only, and should - and the expected result
+  names **the webhook path**, which needs a publicly reachable URL. Payment failure and timeout
+  are omitted from TASK-187 for the same reason, and TASK-185 is done **for the COD flow only**.
 - **TASK-183 AND TASK-185 ARE DONE FOR THE COD FLOW, AND ONE PLURAL LETTER HAD TURNED OFF THE
   EMAIL CHANNEL FOR THE LIFE OF THE PROJECT (v14.25).** `TokenService` writes `.claim("scope", …)`;
   catalog, inventory and order read `"scope"`; **customer-service read `"scopes"`** - the name of
@@ -529,7 +550,11 @@ phases arrive (TASK-016).
   "the environment is at fault" was comfortable and incomplete in both directions.
 - **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
   Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
-  2026-12-13. **SIX TASKS REMAIN: TASK-177, TASK-181, TASK-184, TASK-186, TASK-187 AND TASK-188.**
+  2026-12-13. **THE NUMBERED PLAN AND THE BACKLOG ARE NOW CLOSED EXCEPT FOR TWO BLOCKERS.** TASK-177 is
+  blocked on **capacity** - the node is 4 CPU / 5.3 GiB against ~4.2 GiB of requests, and
+  Kubernetes is currently **disabled** on this machine - and TASK-184 on a **sandbox payer
+  sign-in** plus a publicly reachable webhook URL. TASK-181's Kubernetes half waits behind
+  TASK-177. Everything else is done.
   TASK-214, TASK-215 and TASK-216 all closed on 2026-12-13, and TASK-217 needs no engine.
   **TASK-215 was described here as "effectively blocked" because its expected result demands "the
   measured before-and-after build time" - which was true only while the engine was down.** With it
@@ -2215,7 +2240,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.25. Read the recent entries before starting a task — several record
+- Change Log is at v14.27. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
