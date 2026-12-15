@@ -445,6 +445,67 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **WHERE THE PROJECT ACTUALLY STANDS (v14.33, 2026-12-15): FIVE ITEMS REMAIN AND EVERY ONE
+  NEEDS THE OWNER.** Four are rule 5's FIRST kind - something only they can supply or authorise:
+  **TASK-184's approval click** (a sandbox payer sign-in - entering a password on a third-party
+  page is not something I may do), **TASK-184's webhook half** (`PAYPAL_WEBHOOK_ID` is blank and
+  registering a listener needs a PUBLICLY REACHABLE URL), **TASK-181's Kubernetes half** (an
+  ingress controller - `kubectl apply` of a third-party manifest was refused as the owner's
+  decision, and **capacity is NOT what stops it**), and **TASK-053** (the published Vietnam CSVs).
+  **The fifth is rule 5's SECOND kind and I had left it off the list entirely: TASK-168** needs
+  the images PUBLISHED to GHCR - one "Run workflow" with `publish` typed - which is publication
+  outside this repository and therefore the owner's call, not a task's.
+  **THE OMISSION IS THE LESSON, NOT THE TASK.** I listed four blockers from memory, twice, and a
+  systematic scan of every task's LAST verdict word found the fifth in one pass. That is the same
+  ratio this project keeps measuring - 21 missing Kubernetes variables where reading found one,
+  two undocumented tables in 1,500 lines - and it held even for a list I believed I knew.
+- **TASK-177 IS DEPLOYED AND VERIFIED IN PART, AND THE RUN FOUND THREE DEFECTS (v14.29).** All 19
+  pods reached Running AND Ready on Docker Desktop's kind-based cluster, with local images
+  resolved through the shared containerd store so **nothing was published**. **Kafka deadlocked on
+  its own DNS name** - a headless Service publishes a record only for a READY pod and KRaft must
+  reach itself to BECOME ready, so not-ready -> no DNS -> never ready; the selector was CORRECT
+  throughout, which is what makes it read as v14.0's selector mismatch and is not.
+  `publishNotReadyAddresses: true` on kafka alone; ready 15 seconds later. **A cluster nobody
+  could sign in to** - no `BOOTSTRAP_ADMIN_*` reached any pod, `internal_users` EMPTY, every login
+  401, and **internal users are created only BY an administrator**. **The node cannot surge** -
+  the default `maxSurge: 25%` took pods 19 -> 22, the new JVMs missed the 180s startup budget, and
+  because they never became Ready the OLD ones were never removed: **the rollout deadlocked on
+  itself.** `maxSurge: 0` in the LOCAL overlay only.
+- **THE CAPACITY VERDICT CORRECTS v14.5 IN BOTH DIRECTIONS (v14.29).** That entry said the full
+  stack "does not fit a single-node cluster". **It FITS AT REST** - 19/19 Ready, requests 4994Mi
+  against 5422Mi allocatable - **and CANNOT BE SUSTAINED**: left running, services accumulate
+  liveness-probe restarts under CPU contention (inventory and customer-service reached **10
+  each**, address 7). Neither "fits" nor "does not fit" was right. **E2E-01 steps 1-12 pass
+  in-cluster.** The cluster ships **no ingress controller**, so both Ingress objects are applied
+  and unexercised.
+- **TASK-184 FOUND THE PAYPAL PAYMENT PATH COMPLETELY UNREACHABLE - THREE DEFECTS, EACH FATAL ON
+  ITS OWN (v14.30, v14.31).** (1) payment-service **skipped PAYPAL orders**, so the payment row
+  never existed - while `createApproval`, `capture` and `requireOwnership` all READ one and 404
+  without it. **A circle: the endpoint meant to create the row refused to run without it.** Its
+  comment said "records nothing until TASK-105", and TASK-105 shipped in v11.79 and inserts
+  nothing. (2) **The amount was never scaled to the currency** - money is stored at scale 4, so
+  USD 25 went out as `"25.0000"` and PayPal refused every creation with `422 DECIMAL_PRECISION`.
+  (3) The "raw response" written to a **JSONB** column was `String.valueOf(map)`, so every
+  creation **died at the INSERT** as a 409 naming nothing. **ALL THREE SURVIVED FOR THE SAME
+  REASON: `PayPalOrdersClientTest` calls the client and never persists; `PayPalApiTest` goes
+  through HTTP and never reaches PayPal. Each half green, the join never run.** Fixed and guarded;
+  **114 payment-service tests, zero skips**, live sandbox calls included.
+- **TWO RULES WORTH CARRYING FORWARD FROM TASK-184 (v14.31, v14.33).** **Scaling money toward a
+  provider uses `RoundingMode.UNNECESSARY`, never `HALF_UP`** - rounding would let 25.0050 be
+  charged as 25.01 in silence, so the shopper pays what the order does not record. And **a String
+  field mapped to JSONB is the only dangerous shape**: a `Map<String, Object>` is safe by
+  construction because Hibernate serialises it. `JsonColumnTest` pins the three String ones and
+  **found the third on its first run**.
+- **TASK-208's FLAKE IS DIAGNOSED AND IT WAS NEVER A LOST WRITE (v14.32).** v13.7's diagnostic -
+  added under protest, unproven, and unused for days - printed two things that cannot both be true
+  of one moment: `getExpire = -2` directly above `every key in Redis = [that key]`. **The
+  resolution is ORDER**: the check ran before the write was visible and the diagnostic's own
+  `keys("*")` ran after. That retires three wrong leads (the reset, `transactionAware()`, a prefix
+  mismatch) and explains why eleven local runs never reproduced it while CI did. Fixed with a
+  **bounded** wait in BOTH cache tests - **not "re-run until green", which rule 12 forbids by
+  name** - and the failure path is unchanged. **A flake that cannot be reproduced can still be
+  made to explain itself.**
+
 - **TASK-188 IS DONE AND TASK-181 IS DONE FOR COMPOSE (v14.27).** Baseline: shop listing **17ms
   mean**, search 14ms, both `index.html` **under 1ms** through nginx, no obvious bottleneck.
   **Caching measurably helps and measuring it required evicting it**: flushed, the first provinces
@@ -598,7 +659,7 @@ phases arrive (TASK-016).
   **TASK-215 was described here as "effectively blocked" because its expected result demands "the
   measured before-and-after build time" - which was true only while the engine was down.** With it
   up, the measurement took two `--no-cache` builds.
-- **START WITH TASK-177 OR TASK-183: the Compose stack is verified, so Phase 19 is unblocked.**
+- **STALE AS OF v14.29 - TASK-177 AND TASK-183 ARE BOTH DONE. Kept for the reasoning below, not as an instruction.** The original read "START WITH TASK-177 OR TASK-183":
   TASK-183 is E2E-01, which `infra/e2e/purchase-flow.sh` now runs end to end - so that task is
   mostly recording what the scripts already prove, plus the cross-service checks. TASK-177 needs
   the CLUSTER rather than Compose, and **the node is 4 CPU / 5.3 GiB against ~4.2 GiB of
@@ -2279,7 +2340,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.33. Read the recent entries before starting a task — several record
+- Change Log is at v14.34. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
