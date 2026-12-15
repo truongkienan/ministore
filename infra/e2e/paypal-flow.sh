@@ -203,6 +203,31 @@ printf '    ---------------------------------------------------------------\n'
 printf '\nPress Enter once you have approved it (or Ctrl+C to stop)... '
 read -r _ignored
 
+# THE SHOPPER'S TOKEN IS DEAD BY NOW, AND THE 401 LOOKS LIKE PAYPAL REFUSING -
+# TASK-184, measured on the first run that actually reached this line.
+#
+# The access token above was minted BEFORE the human gate and is good for
+# fifteen minutes; a human approving at PayPal takes as long as it takes. So
+# the capture went out with an expired token and came back
+# `401` with a ZERO-BYTE BODY - which is Spring Security's own rejection
+# (v11.31), not an answer from payment-service and nothing to do with PayPal.
+#
+# **The failure message said "capture refused with 401", which is actively
+# misleading at this point in the script**: everything around it is about
+# PayPal, so the natural reading is that the approval did not take. Re-signing
+# in costs one call and removes a whole class of wrong diagnosis.
+#
+# The script already re-authenticated further down, before re-reading the
+# order - so the mechanism was there and sat one step too late. The gate is
+# what makes a token stale, so the refresh belongs immediately after it.
+say 'Re-authenticate: the token from before the gate has expired by now'
+AUTH=""
+call POST /api/v1/auth/customers/login     "{\"email\":\"$SHOPPER\",\"password\":\"$SHOPPER_PASS\"}"
+[ "$RESP_CODE" = "200" ] || die 'could not sign the shopper back in after the gate'
+AUTH=$(field "$RESP_BODY" accessToken)
+ok 'fresh token'
+
+
 # A CAPTURE IS READ FROM THE CAPTURE, NEVER THE ORDER AROUND IT (v11.79). On
 # capture the ORDER goes COMPLETED whether or not money settled; the CAPTURE
 # carries PENDING for a bank-funded eCheck, and only the capture's id is
