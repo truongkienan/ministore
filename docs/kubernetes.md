@@ -310,6 +310,14 @@ add-to-cart, fails** with `UPSTREAM_UNAVAILABLE` whenever internal-identity-serv
 mid-restart — cart needs a service token from it. That is the contention above and not a defect in
 the manifests; the same step passes against Compose.
 
+**The Kafka fix is confirmed on a FRESH POD, and a full cold start is not claimed.** Scaling the
+StatefulSet from zero after the fix produced **zero `UnknownHostException`** in its log - so
+`publishNotReadyAddresses` works on a pod that has never been Ready, not merely as a rescue for
+one already deadlocked, which is the weaker thing the original run proved. What could not be
+completed is the pod reaching Ready: with the 20-container Compose stack also running, `kubectl`
+calls themselves began timing out, which is the same contention "What has NOT been run" describes
+above and not a new fault. **Run the two one at a time.**
+
 **Also not run:** the Ingress. This kind cluster ships **no ingress controller**, so the two
 `Ingress` objects are applied and unexercised. Everything above was driven from a pod *inside* the
 cluster against `api-gateway:8090`, which is the stronger test anyway (v13.1) but is not the same
