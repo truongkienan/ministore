@@ -445,13 +445,20 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **WHERE THE PROJECT ACTUALLY STANDS (v14.33, 2026-12-15): EVERYTHING LEFT IS RULE 5's FIRST
-  KIND.** Four items, each needing something only the owner can supply or authorise, and nothing
-  else is open: **TASK-184's approval click** (a sandbox payer sign-in - entering a password on a
-  third-party page is not something I may do), **TASK-184's webhook half** (`PAYPAL_WEBHOOK_ID` is
-  blank and registering a listener needs a PUBLICLY REACHABLE URL), **TASK-181's Kubernetes half**
-  (an ingress controller - `kubectl apply` of a third-party manifest was refused as the owner's
+- **WHERE THE PROJECT ACTUALLY STANDS (v14.33, 2026-12-15): FIVE ITEMS REMAIN AND EVERY ONE
+  NEEDS THE OWNER.** Four are rule 5's FIRST kind - something only they can supply or authorise:
+  **TASK-184's approval click** (a sandbox payer sign-in - entering a password on a third-party
+  page is not something I may do), **TASK-184's webhook half** (`PAYPAL_WEBHOOK_ID` is blank and
+  registering a listener needs a PUBLICLY REACHABLE URL), **TASK-181's Kubernetes half** (an
+  ingress controller - `kubectl apply` of a third-party manifest was refused as the owner's
   decision, and **capacity is NOT what stops it**), and **TASK-053** (the published Vietnam CSVs).
+  **The fifth is rule 5's SECOND kind and I had left it off the list entirely: TASK-168** needs
+  the images PUBLISHED to GHCR - one "Run workflow" with `publish` typed - which is publication
+  outside this repository and therefore the owner's call, not a task's.
+  **THE OMISSION IS THE LESSON, NOT THE TASK.** I listed four blockers from memory, twice, and a
+  systematic scan of every task's LAST verdict word found the fifth in one pass. That is the same
+  ratio this project keeps measuring - 21 missing Kubernetes variables where reading found one,
+  two undocumented tables in 1,500 lines - and it held even for a list I believed I knew.
 - **TASK-177 IS DEPLOYED AND VERIFIED IN PART, AND THE RUN FOUND THREE DEFECTS (v14.29).** All 19
   pods reached Running AND Ready on Docker Desktop's kind-based cluster, with local images
   resolved through the shared containerd store so **nothing was published**. **Kafka deadlocked on
