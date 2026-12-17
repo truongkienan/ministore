@@ -52,14 +52,6 @@ after_approval() {
 
 # RESUME MODE: skip straight to the capture using the state written before the
 # gate, which is what makes the human step cost one click rather than a rerun.
-STATE="${STATE:-/tmp/e2e-paypal-state.env}"
-if [ -n "${RESUME:-}" ]; then
-    [ -f "$STATE" ] || die "no state at $STATE - run without RESUME first"
-    . "$STATE"
-    printf 'E2E-02 resuming for order %s\n' "$ORDER_NUMBER"
-    after_approval
-    exit 0
-fi
 
 #!/bin/sh
 # E2E-02, the PayPal purchase flow -- TASK-184.
@@ -127,6 +119,22 @@ call() {
 
 field() { printf '%s' "$1" | tr '{},' '\n\n\n' | grep -m1 "\"$2\"[[:space:]]*:" | cut -d'"' -f4; }
 flag()  { printf '%s' "$1" | tr '{},' '\n\n\n' | grep -m1 "\"$2\"[[:space:]]*:" | sed 's/.*: *//' | tr -d '"'; }
+
+# THE RESUME BLOCK SITS HERE, BELOW THE HELPERS, AND THAT PLACEMENT IS THE
+# WHOLE POINT - it was above them for one run and every helper call inside
+# after_approval died with `call: not found`. A shell resolves a function at
+# CALL time, so defining after_approval early is fine; what is not fine is
+# `exit 0` running before the helpers it depends on have been defined at all.
+# The failure is loud but reads oddly: the summary still printed, because the
+# printf lines are builtins and only the helper calls between them vanished.
+STATE="${STATE:-/tmp/e2e-paypal-state.env}"
+if [ -n "${RESUME:-}" ]; then
+    [ -f "$STATE" ] || die "no state at $STATE - run without RESUME first"
+    . "$STATE"
+    printf 'E2E-02 resuming for order %s\n' "$ORDER_NUMBER"
+    after_approval
+    exit 0
+fi
 
 printf 'E2E-02 against %s\n' "$BASE"
 
