@@ -68,9 +68,16 @@ class RetrospectiveTest {
          * really means the scan failed, because a retrospective with no next steps
          * at all would not have a table to parse.
          */
-        assertThat(namedTasks)
-            .as("the next-steps table named no task at all, so every assertion below is "
-                + "vacuous - the table's shape probably changed")
+        // AND NOT A FLOOR OF ONE EITHER, WHICH IS WHAT THIS SAID UNTIL 2026-12-17.
+        // Emptiness used to mean only that the parse had broken. It now has a second
+        // cause: TASK-053 and TASK-168 closed within hours of each other, and with them
+        // NO NUMBERED TASK IS OPEN. What is left on that table is named by what it IS -
+        // an ingress controller, a publicly reachable URL - because the tasks that would
+        // have carried those ids are finished. So the thing that still means a broken
+        // scan is a table with no ROWS; a table whose rows name no task is what the end
+        // of a plan looks like.
+        assertThat(nextStepRows(retro))
+            .as("the next-steps table has no rows at all, so every assertion below is vacuous - the table's shape probably changed")
             .isNotEmpty();
 
         for (String task : namedTasks) {
@@ -142,6 +149,14 @@ class RetrospectiveTest {
             .as("""
                 a next step names a RANGE of tasks. The parser reads only the first id, so                 every later one is invisible to the open-task check and the row can go on                 telling a reader to redo finished work. List them, or name the one that is                 actually still open.""")
             .isEmpty();
+    }
+
+    /** The next-steps table's own rows, whether or not they name a TASK-nnn. */
+    private static List<String> nextStepRows(String retro) {
+        return retro.lines()
+            .map(String::strip)
+            .filter(line -> line.startsWith("| ") && line.length() > 3 && Character.isDigit(line.charAt(2)))
+            .toList();
     }
 
     private static List<String> tasksNamedInTheNextStepsTable(String retro) {
