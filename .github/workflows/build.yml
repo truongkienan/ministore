@@ -1,23 +1,36 @@
 name: build
 
-# Every push, not only pushes to main - TASK-163 asks for "on each push", and a
-# `branches: [main]` filter here meant a push to a feature branch ran NOTHING
-# until a pull request existed. The pull_request trigger covered the normal
-# workflow and hid the gap: work pushed for safe-keeping, or a branch whose PR
-# was not open yet, was unbuilt.
+# THE PUSH TRIGGER IS SCOPED TO main, AND THIS IS A RECORDED REVERSAL TRIGGER
+# FIRING RATHER THAN A CHANGE OF MIND - 2026-12-17.
 #
-# BOTH TRIGGERS, AND THE DUPLICATE RUN IS ACCEPTED ON PURPOSE. They test
-# different commits: a push builds the branch TIP, a pull_request builds the
-# MERGE RESULT. Those differ exactly when main has moved since the branch was
-# cut, which is the case where a green branch can still break main - and rule
-# 11's manual read of `gh pr checks` is the only thing standing between a red
-# build and main on this repository, since branch protection needs GitHub Pro
-# and rulesets need a Team organization (both 403 here). On a private repo with
-# one maintainer the extra minutes are free; losing the merge-result build is
-# not. Reversal trigger: CI minutes start being billed, or concurrent merges
-# make the push run the useful one.
+# TASK-163 ran on every push AND every pull request, deliberately, because they
+# test different commits: a push builds the branch TIP and a pull_request builds
+# the MERGE RESULT, and those differ exactly when main has moved since the branch
+# was cut - the one case where a green branch can still break main. That reasoning
+# is unchanged and is why `pull_request` is the trigger that stayed.
+#
+# What was wrong was the cost. The comment here read: "On a private repo with one
+# maintainer the extra minutes are free; losing the merge-result build is not.
+# Reversal trigger: CI minutes start being billed." **The premise was false** -
+# a private repository on the Free plan gets 2,000 Actions minutes a month, not
+# unlimited ones - and the trigger fired on 2026-12-15, when every job began
+# failing in 2 SECONDS with "recent account payments have failed or your spending
+# limit needs to be increased".
+#
+# MEASURED BEFORE CHANGING ANYTHING: 200 runs in December. Billing counts each
+# JOB, not each run, so a run costs backend (12-13 min) + client (~40s) +
+# dashboard (~40s) - about 14 billable minutes. 200 x 14 is roughly 2,800 against
+# an allowance of 2,000, and running on both triggers is what doubled it.
+#
+# ACCEPTED COST: a feature branch pushed with NO pull request open now builds
+# nothing, which is the exact gap TASK-163 closed. It is much smaller in this
+# project than it was then, because a branch here gets its pull request within
+# minutes of its first commit - but it is a real loss and it is not pretended
+# otherwise. Reversal trigger: a branch sits unbuilt long enough for someone to
+# be surprised by it, or the allowance stops being the constraint.
 on:
   push:
+    branches: [main]
   pull_request:
 
 # A second push to the same branch makes the first run's result worthless.
