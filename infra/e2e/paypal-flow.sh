@@ -1,3 +1,58 @@
+after_approval() {
+    say 'Re-authenticate: the token from before the gate has expired by now'
+    AUTH=""
+    call POST /api/v1/auth/customers/login     "{\"email\":\"$SHOPPER\",\"password\":\"$SHOPPER_PASS\"}"
+    [ "$RESP_CODE" = "200" ] || die 'could not sign the shopper back in after the gate'
+    AUTH=$(field "$RESP_BODY" accessToken)
+    ok 'fresh token'
+
+
+    # A CAPTURE IS READ FROM THE CAPTURE, NEVER THE ORDER AROUND IT (v11.79). On
+    # capture the ORDER goes COMPLETED whether or not money settled; the CAPTURE
+    # carries PENDING for a bank-funded eCheck, and only the capture's id is
+    # refundable. Reading the order would mark an unsettled payment as paid.
+    say 'Capture'
+    call POST "/api/v1/payments/$ORDER/paypal/capture"
+    case "$RESP_CODE" in 200|201) ;; *) die "capture refused with $RESP_CODE" ;; esac
+    STATUS=$(field "$RESP_BODY" status)
+    SETTLED=$(flag "$RESP_BODY" settled)
+    ok "status=$STATUS settled=$SETTLED"
+
+    # A `settled: false` CAPTURE IS NOT A SUCCESS. A bank-funded eCheck returns 200
+    # with the money unmoved, maps to AUTHORIZED rather than CAPTURED, and the
+    # WEBHOOK resolves it later. Treating it as paid is the defect TASK-105-108
+    # exist to prevent, so this script refuses to call it done either.
+    if [ "$SETTLED" = "true" ]; then
+        ok 'settled - the money moved'
+    else
+        printf '      NOTE: settled=false. This is NOT a failure and NOT a success:\n'
+        printf '            a bank-funded eCheck returns 200 with the money unmoved and\n'
+        printf '            maps to AUTHORIZED, never CAPTURED. The webhook resolves it\n'
+        printf '            when it clears - and PAYPAL_WEBHOOK_ID is blank, so that\n'
+        printf '            path needs a registered listener on a public URL first.\n'
+    fi
+
+    say 'The order and its payment were recorded'
+    AUTH=""
+    call POST /api/v1/auth/customers/login \
+        "{\"email\":\"$SHOPPER\",\"password\":\"$SHOPPER_PASS\"}"
+    AUTH=$(field "$RESP_BODY" accessToken)
+    call GET "/api/v1/orders/$ORDER"
+    [ "$RESP_CODE" = "200" ] || die 'could not re-read the order'
+    ok "order status: $(field "$RESP_BODY" status)"
+
+    printf '\n--- E2E-02 reached a capture. ---\n'
+    printf 'order       : %s (%s)\n' "$ORDER_NUMBER" "$ORDER"
+    printf 'paypal order: %s\n' "$PAYPAL_ORDER"
+    printf 'settled     : %s\n' "$SETTLED"
+    printf '\nThe webhook half needs PAYPAL_WEBHOOK_ID and a publicly reachable URL.\n'
+
+}
+
+
+# RESUME MODE: skip straight to the capture using the state written before the
+# gate, which is what makes the human step cost one click rather than a rerun.
+
 #!/bin/sh
 # E2E-02, the PayPal purchase flow -- TASK-184.
 #
@@ -64,6 +119,22 @@ call() {
 
 field() { printf '%s' "$1" | tr '{},' '\n\n\n' | grep -m1 "\"$2\"[[:space:]]*:" | cut -d'"' -f4; }
 flag()  { printf '%s' "$1" | tr '{},' '\n\n\n' | grep -m1 "\"$2\"[[:space:]]*:" | sed 's/.*: *//' | tr -d '"'; }
+
+# THE RESUME BLOCK SITS HERE, BELOW THE HELPERS, AND THAT PLACEMENT IS THE
+# WHOLE POINT - it was above them for one run and every helper call inside
+# after_approval died with `call: not found`. A shell resolves a function at
+# CALL time, so defining after_approval early is fine; what is not fine is
+# `exit 0` running before the helpers it depends on have been defined at all.
+# The failure is loud but reads oddly: the summary still printed, because the
+# printf lines are builtins and only the helper calls between them vanished.
+STATE="${STATE:-/tmp/e2e-paypal-state.env}"
+if [ -n "${RESUME:-}" ]; then
+    [ -f "$STATE" ] || die "no state at $STATE - run without RESUME first"
+    . "$STATE"
+    printf 'E2E-02 resuming for order %s\n' "$ORDER_NUMBER"
+    after_approval
+    exit 0
+fi
 
 printf 'E2E-02 against %s\n' "$BASE"
 
@@ -200,70 +271,39 @@ printf '    The browser will then try to reach %s\n' "$RETURN_URL"
 printf '    and probably fail, which does not matter: approval is recorded at\n'
 printf "    PayPal's end, not by that redirect landing.\n"
 printf '    ---------------------------------------------------------------\n'
+
+# ---------------------------------------------------------------- the gate
+# WRITE THE STATE BEFORE BLOCKING, SO THIS IS RESUMABLE - TASK-184.
+#
+# Everything above this line is automated; the approval is not, and cannot be -
+# it needs a human signed in as a sandbox PAYER at PayPal's own checkout. So the
+# script has to survive being interrupted here, and the first version did not: it
+# held the order id and the shopper's session in shell variables and nothing else,
+# so losing the terminal lost the run and the next attempt built a whole new order.
+# That happened, and it is why this exists.
+#
+# The credentials go to a FILE inside the container rather than to the screen.
+# They belong to a throwaway account this script created seconds ago against a
+# local stack - but a password printed to a terminal is a password in a scrollback
+# and in whatever captured it, which is not a line worth blurring.
+cat > "$STATE" <<STATE_EOF
+ORDER=$ORDER
+ORDER_NUMBER=$ORDER_NUMBER
+PAYPAL_ORDER=$PAYPAL_ORDER
+SHOPPER=$SHOPPER
+SHOPPER_PASS=$SHOPPER_PASS
+APPROVAL=$APPROVAL
+STATE_EOF
+ok "state written to $STATE - rerun with RESUME=1 after approving"
+
+# NO_GATE: print the link and stop, for a caller that cannot hold a terminal open.
+if [ -n "${NO_GATE:-}" ]; then
+    printf '\n    NO_GATE set: not waiting. Approve the link above, then rerun\n'
+    printf '    with RESUME=1 to capture.\n'
+    exit 0
+fi
+
 printf '\nPress Enter once you have approved it (or Ctrl+C to stop)... '
 read -r _ignored
 
-# THE SHOPPER'S TOKEN IS DEAD BY NOW, AND THE 401 LOOKS LIKE PAYPAL REFUSING -
-# TASK-184, measured on the first run that actually reached this line.
-#
-# The access token above was minted BEFORE the human gate and is good for
-# fifteen minutes; a human approving at PayPal takes as long as it takes. So
-# the capture went out with an expired token and came back
-# `401` with a ZERO-BYTE BODY - which is Spring Security's own rejection
-# (v11.31), not an answer from payment-service and nothing to do with PayPal.
-#
-# **The failure message said "capture refused with 401", which is actively
-# misleading at this point in the script**: everything around it is about
-# PayPal, so the natural reading is that the approval did not take. Re-signing
-# in costs one call and removes a whole class of wrong diagnosis.
-#
-# The script already re-authenticated further down, before re-reading the
-# order - so the mechanism was there and sat one step too late. The gate is
-# what makes a token stale, so the refresh belongs immediately after it.
-say 'Re-authenticate: the token from before the gate has expired by now'
-AUTH=""
-call POST /api/v1/auth/customers/login     "{\"email\":\"$SHOPPER\",\"password\":\"$SHOPPER_PASS\"}"
-[ "$RESP_CODE" = "200" ] || die 'could not sign the shopper back in after the gate'
-AUTH=$(field "$RESP_BODY" accessToken)
-ok 'fresh token'
-
-
-# A CAPTURE IS READ FROM THE CAPTURE, NEVER THE ORDER AROUND IT (v11.79). On
-# capture the ORDER goes COMPLETED whether or not money settled; the CAPTURE
-# carries PENDING for a bank-funded eCheck, and only the capture's id is
-# refundable. Reading the order would mark an unsettled payment as paid.
-say 'Capture'
-call POST "/api/v1/payments/$ORDER/paypal/capture"
-case "$RESP_CODE" in 200|201) ;; *) die "capture refused with $RESP_CODE" ;; esac
-STATUS=$(field "$RESP_BODY" status)
-SETTLED=$(flag "$RESP_BODY" settled)
-ok "status=$STATUS settled=$SETTLED"
-
-# A `settled: false` CAPTURE IS NOT A SUCCESS. A bank-funded eCheck returns 200
-# with the money unmoved, maps to AUTHORIZED rather than CAPTURED, and the
-# WEBHOOK resolves it later. Treating it as paid is the defect TASK-105-108
-# exist to prevent, so this script refuses to call it done either.
-if [ "$SETTLED" = "true" ]; then
-    ok 'settled - the money moved'
-else
-    printf '      NOTE: settled=false. This is NOT a failure and NOT a success:\n'
-    printf '            a bank-funded eCheck returns 200 with the money unmoved and\n'
-    printf '            maps to AUTHORIZED, never CAPTURED. The webhook resolves it\n'
-    printf '            when it clears - and PAYPAL_WEBHOOK_ID is blank, so that\n'
-    printf '            path needs a registered listener on a public URL first.\n'
-fi
-
-say 'The order and its payment were recorded'
-AUTH=""
-call POST /api/v1/auth/customers/login \
-    "{\"email\":\"$SHOPPER\",\"password\":\"$SHOPPER_PASS\"}"
-AUTH=$(field "$RESP_BODY" accessToken)
-call GET "/api/v1/orders/$ORDER"
-[ "$RESP_CODE" = "200" ] || die 'could not re-read the order'
-ok "order status: $(field "$RESP_BODY" status)"
-
-printf '\n--- E2E-02 reached a capture. ---\n'
-printf 'order       : %s (%s)\n' "$ORDER_NUMBER" "$ORDER"
-printf 'paypal order: %s\n' "$PAYPAL_ORDER"
-printf 'settled     : %s\n' "$SETTLED"
-printf '\nThe webhook half needs PAYPAL_WEBHOOK_ID and a publicly reachable URL.\n'
+after_approval

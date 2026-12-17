@@ -427,6 +427,34 @@ CLI does not prompt and hang.
 which is the configuration carrying the bundle budgets, and a budget ERROR fails the step. That
 is the only reason building in CI asserts anything.
 
+### A check that fails in SECONDS has not run your tests — 2026-12-15
+
+The durations above are not trivia; they are the instrument for reading a red check.
+
+Every check on PR #236 came back `fail`, and **all six in 2 seconds**. Against a backend job that
+takes 12–13 minutes and frontend jobs that take 40 seconds, two seconds means **the job never
+started**. The annotation said so:
+
+> The job was not started because recent account payments have failed or your spending limit
+> needs to be increased.
+
+**`gh pr checks` cannot tell you this.** It prints `fail` for a billing refusal and `fail` for a
+genuine regression, identically — the only distinguishing fields on that screen are the
+*durations*, and the reflex on seeing six reds is to go looking for what broke rather than to
+notice that nothing ran. Ask `gh run view <id>` for the **annotation** before concluding anything
+about the code.
+
+So, concretely, when checks are red:
+
+- **Read the duration first.** Seconds for a job that takes minutes is infrastructure — billing,
+  a quota, a runner outage, a malformed workflow — and nothing to do with the diff.
+- **Then read the annotation, not just the conclusion.** A job that was refused has no logs to
+  read, so `--log-failed` returns a single line or nothing, which itself reads like a tooling
+  failure.
+- **A check that cannot run is not a green check.** Rule 11's gate does not soften because the
+  cause is external: there is nothing to merge on. A local suite is evidence for later and never
+  a substitute — merging on a local green is exactly the substitution the gate exists to forbid.
+
 ### Two defects this task found, both of them silence
 
 **`push` was filtered to `main`, so a push to a feature branch ran nothing.** The

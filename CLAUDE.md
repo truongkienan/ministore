@@ -385,6 +385,25 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     "Complete the project as soon as possible" is part of this instruction too, and uncommitted
     work is the one kind that can cost the whole session rather than a turn.
 
+    **AMENDED AN EIGHTH TIME 2026-12-17, AFTER AN ELEVENTH REPETITION, AND THE CAUSE IS THE
+    THIRD AMENDMENT'S, AGAIN - I WROTE LONG REPORTS.**
+
+    The seventh amendment fixed its own cause: I have committed steadily since, fifteen-odd
+    commits across four pull requests, and nothing has sat uncommitted. That part took.
+
+    What came back is prose. Several turns ended in multi-paragraph Vietnamese write-ups with
+    headings and tables - the PayPal options table, the "what this run did" summary, the CI
+    billing explanation. Each felt like answering a direct question, and some were. **It does
+    not matter.** The third amendment's words are "One or two lines, maximum... No headings, no
+    tables, no bulleted findings", and the fourth says a rule followed twice and then abandoned
+    is worth nothing.
+
+    **The only new content here is the count: this is the second time this exact cause has
+    produced a repetition, which makes it the most durable failure mode in this file.** The
+    remedy is unchanged and is one line long - between tasks, one or two lines, and keep going.
+    When a question genuinely needs a longer answer, answer it and then keep working in the same
+    turn, rather than ending the turn on the answer.
+
 
 ## Project files
 
@@ -445,6 +464,25 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **CI IS DEAD AND THE MERGE LOOP IS STOPPED (2026-12-15, v14.35). THIS OUTRANKS EVERY OTHER
+  ITEM HERE.** GitHub Actions refuses to start any job: *"The job was not started because recent
+  account payments have failed or your spending limit needs to be increased."* **All six checks
+  fail in 2 SECONDS**, which is the signature - a test failure takes minutes, a billing refusal
+  takes seconds, and the two look identical in `gh pr checks` output until the annotation is
+  read. **Last good run `2d5a269` at 14:36; first refused run `39a930b` at 14:57.**
+  **This is rule 5's THIRD blocker (absent CI) and fixing it is rule 5's SECOND (money), so it
+  points at the owner twice over.** Rule 11's gate is unchanged and absolute: **nothing merges
+  without a green check that was actually read**, and a check that cannot run is not a green one.
+  **PR #236 is open and unmergeable** - a documentation-only change, verified locally.
+  **WHAT STILL WORKS, so the session is not idle:** branches, commits, pushes, the full local
+  suite and every guard. **What does NOT: merging, and therefore `main` moving at all.** Build on
+  branches and let them queue; do not be tempted to merge on a local green, which is exactly the
+  substitution rule 11 exists to forbid.
+  **AND IT TOOK TASK-168 WITH IT, BY WAY OF THAT TASK'S OWN SELLING POINT.** v13.5 recorded, as
+  an advantage, that "the publish needs no local Docker - **it runs on GitHub's runners**", so it
+  waited on a decision rather than on the wedged engine. Those runners are exactly what is now
+  refused, so the one property that made it reachable is what blocks it. **Double-blocked: the
+  owner's go-ahead AND billing**, and the second must clear first.
 - **WHERE THE PROJECT ACTUALLY STANDS (v14.33, 2026-12-15): FIVE ITEMS REMAIN AND EVERY ONE
   NEEDS THE OWNER.** Four are rule 5's FIRST kind - something only they can supply or authorise:
   **TASK-184's approval click** (a sandbox payer sign-in - entering a password on a third-party
@@ -2340,7 +2378,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.34. Read the recent entries before starting a task — several record
+- Change Log is at v14.36. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
