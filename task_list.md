@@ -423,7 +423,22 @@ reference it.
   - Description: import a real dataset (Vietnam provinces, districts, wards) through a repeatable migration or a seed job rather than inserting rows by hand.
   - Dependencies: TASK-052
   - Expected result: the hierarchy is populated and row counts per level are verified.
-  - Status: Not started — a DEVELOPMENT FIXTURE now exists at `infra/postgres/dev-seed/01-address-hierarchy-dev.sql` with four INVENTED ward codes so TASK-091 can be built; see Change Log v9.6. The real dataset import this task specifies is untouched, and the fixture rows are identifiable by their out-of-range 9xxxxx codes
+  - Status: Not started -> **DONE (2026-12-17).** The published data was found and imported:
+    **34 provinces and 3,321 communes**, both matching the official figures exactly, from a
+    CC BY 4.0 compilation of Decision 19/2025/QD-TTg and the merger resolutions - and **every
+    ward row in the source cites its own resolution**, 34 distinct with none missing, which is
+    what makes a third-party compilation checkable rather than merely plausible. The source CSVs
+    live in `infra/address-data/` with their LICENCE and NOTICE; `generate-migration.py` is the
+    repeatable transform TASK-053 asks for, and it ASSERTS the counts before writing a line.
+    `V3__seed_administrative_units.sql` also DELETES the fixture's four invented wards.
+    **THE HARNESS HAD TO BE STEPPED AROUND, NOT CHANGED**: `AbstractIntegrationTest` runs
+    `DELETE FROM wards/provinces/countries` before every test - harmless while they were empty,
+    and a reset that destroys reference data the moment real rows arrived (v11.51's shape).
+    47 calls to its seed helpers across four classes need that isolation, so
+    `AdministrativeUnitsSeedTest` brings its own container and runs Flyway itself. **NOT the
+    official statistics-office file** - its portal does not resolve from here; reversal trigger
+    is that it becomes reachable, then re-import and diff. The old text follows:
+    Not started — a DEVELOPMENT FIXTURE now exists at `infra/postgres/dev-seed/01-address-hierarchy-dev.sql` with four INVENTED ward codes so TASK-091 can be built; see Change Log v9.6. The real dataset import this task specifies is untouched, and the fixture rows are identifiable by their out-of-range 9xxxxx codes
 
 - **TASK-054 — Hierarchy lookup APIs**
   - Description: implement cascading read endpoints: list countries, provinces by country, districts by province, wards by district, with pagination where the result set is large.
