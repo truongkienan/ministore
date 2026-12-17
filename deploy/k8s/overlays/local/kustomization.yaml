@@ -85,33 +85,35 @@ secretGenerator:
 # manifest is worse than an explicit name; TASK-172 should turn it back on.
 generatorOptions:
   disableNameSuffixHash: true
+patches:
 
 # ---------------------------------------------------------------------------
 # The registry pull secret - TASK-172, closing a gap TASK-168 predicted.
 # ---------------------------------------------------------------------------
-# TASK-168's images live in GHCR, and a PRIVATE repository's packages are
-# private - so without this every one of the thirteen pods fails with
-# ImagePullBackOff and `401 Unauthorized`, which reads as a MISSING IMAGE
-# rather than a missing credential. Measured in the built manifests: 13 of 13
-# Deployments had no imagePullSecrets until this patch.
+# ---------------------------------------------------------------------------
+# THERE IS NO imagePullSecret, AND THAT IS NOW MEASURED RATHER THAN ASSUMED.
+# ---------------------------------------------------------------------------
+# TASK-168 patched `imagePullSecrets: [ghcr-pull]` onto all thirteen Deployments
+# because a PRIVATE repository's GHCR packages are private, so every pod would
+# have failed `ImagePullBackOff` with **401 Unauthorized - which reads as a
+# missing IMAGE rather than a missing credential** (v14.0).
 #
-# The secret itself is NOT generated from a file here, unlike the others. It
-# needs a GitHub personal access token with read:packages, and that is a
-# credential only the repository owner can issue - so it is created
-# out-of-band and never passes through this repository:
+# The repository became PUBLIC on 2026-12-17 and the images were published that
+# day. MEASURED, and the measurement is the whole point: `docker logout ghcr.io`
+# first, then `docker pull ghcr.io/truongkienan/ministore/catalog-service:2d12f5b`
+# **succeeded ANONYMOUSLY**. So the packages are public, no credential is needed,
+# and the patch named a secret nobody creates.
 #
-#   kubectl create secret docker-registry ghcr-pull #     --namespace ministore #     --docker-server=ghcr.io #     --docker-username=<github-username> #     --docker-password=<a PAT with read:packages>
+# It is REMOVED rather than left harmless. A named-but-absent secret does no
+# damage on a public image - the pull falls back to anonymous - but it is a
+# standing invitation to go and create a credential that nothing wants, and the
+# next reader cannot tell from the file which of those two worlds they are in.
 #
-# A patch rather than thirteen edits: one `imagePullSecrets` applied to every
-# Deployment, so a fourteenth service inherits it instead of being forgotten.
-patches:
-  - target:
-      kind: Deployment
-    patch: |-
-      - op: add
-        path: /spec/template/spec/imagePullSecrets
-        value:
-          - name: ghcr-pull
+# REVERSAL TRIGGER, and it is one action away: make the repository private
+# again, or publish to a registry that requires authentication. Then thirteen
+# pods fail with a 401 that names no credential, and this patch comes back.
+# `kubectl create secret docker-registry ghcr-pull --namespace ministore #   --docker-server=ghcr.io --docker-username=<user> --docker-password=<PAT>`
+# creates what it needs; the secret itself never belongs in this repository.
 
   # -------------------------------------------------------------------------
   # NO SURGE DURING A ROLLOUT - this node cannot afford one (TASK-177).

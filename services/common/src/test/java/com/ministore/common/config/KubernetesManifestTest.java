@@ -384,17 +384,53 @@ class KubernetesManifestTest {
     }
 
     @Test
-    @DisplayName("the overlay gives every Deployment a registry pull secret")
-    void theOverlayGivesEveryDeploymentAPullSecret() throws IOException {
-        assertThat(read(K8S.resolve("overlays/local/kustomization.yaml")))
-            .as("""
-                GHCR packages of a PRIVATE repository are private, so without a pull secret \
-                every pod fails with ImagePullBackOff and 401 Unauthorized - which reads as a \
-                MISSING IMAGE rather than a missing credential. Measured: 13 of 13 \
-                Deployments had none until the overlay patched them, and a patch rather than \
-                thirteen edits means a fourteenth service inherits it.""")
-            .contains("imagePullSecrets")
-            .contains("ghcr-pull");
+    @DisplayName("the pull-secret decision is recorded wherever it currently stands")
+    void thePullSecretDecisionIsRecorded() throws IOException {
+        /*
+         * THIS TEST USED TO DEMAND A PULL SECRET, AND THE ANSWER FLIPPED UNDER IT.
+         *
+         * TASK-168 patched one onto all thirteen Deployments, because a PRIVATE
+         * repository's GHCR packages are private and every pod would otherwise fail
+         * ImagePullBackOff with 401 Unauthorized - which reads as a missing IMAGE rather
+         * than a missing credential (v14.0).
+         *
+         * The repository became public on 2026-12-17 and the images were published that
+         * day. MEASURED: logged OUT of ghcr.io first, then pulled a short-SHA tag, and it
+         * succeeded anonymously. So no credential is needed and the patch named a secret
+         * nobody creates.
+         *
+         * WHAT THIS GUARDS IS NOT WHICH ANSWER IS RIGHT - that follows repository
+         * visibility, which no test here can read. It guards that the file SAYS which
+         * world it is in. An overlay with no pull secret and no explanation cannot be
+         * told apart from one where somebody forgot.
+         *
+         * AND IT READS CODE, NOT COMMENTS, WHICH THIS TEST LEARNED THE HARD WAY: the
+         * first version matched on the raw file, so the comment explaining the REMOVAL
+         * satisfied the assertion that the patch was PRESENT. It went green for exactly
+         * the wrong reason. v12.3's rule, in a new place.
+         */
+        String raw = read(K8S.resolve("overlays/local/kustomization.yaml"));
+        // A YAML comment strip, NOT RepoSources.stripComments - that one implements
+        // JAVA's rules, and feeding it yaml is how the first version of this test went
+        // green in both directions at once: the ELSE branch fired when the patch was
+        // absent, yet the IF branch passed when it was restored under a DIFFERENT secret
+        // name, because `ghcr-pull` survived in a # comment it never removed. Two
+        // contradictory results from one helper is the signal that it was the wrong
+        // helper, not that the assertions were wrong.
+        String code = raw.lines()
+            .filter(line -> !line.strip().startsWith("#"))
+            .collect(java.util.stream.Collectors.joining(String.valueOf((char) 10)));
+
+        if (code.contains("imagePullSecrets")) {
+            assertThat(code)
+                .as("The overlay patches imagePullSecrets in, so it must name the secret it expects - otherwise every pod fails ImagePullBackOff with 401 Unauthorized, which reads as a missing IMAGE rather than a missing credential (v14.0).")
+                .contains("ghcr-pull");
+        } else {
+            assertThat(raw)
+                .as("The overlay patches NO imagePullSecrets, which is correct only while the packages are public. Say so in the file, with what was measured and what would reverse it: a reader cannot otherwise tell this from an omission, and the failure it causes - pods on a 401 that names no credential - is expensive to diagnose from scratch.")
+                .contains("REVERSAL TRIGGER")
+                .contains("ANONYMOUSLY");
+        }
     }
 
     @Test

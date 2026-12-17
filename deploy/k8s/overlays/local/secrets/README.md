@@ -94,7 +94,7 @@ Copy them from `infra/keys/`. The **path** is configuration and lives in the Con
 
 ## The registry pull secret, which is NOT generated here
 
-TASK-168's images live in GHCR, and a private repository's packages are private — so without a
+TASK-168's images live in GHCR. A private repository's packages are private — so without a
 pull secret every pod fails with `ImagePullBackOff` and `401 Unauthorized`, **which reads as a
 missing image rather than a missing credential.**
 

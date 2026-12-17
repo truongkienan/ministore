@@ -95,7 +95,7 @@ From TASK-168's scheme: `ghcr.io/truongkienan/ministore/<service>:<short-sha>`.
 `:latest` and `IfNotPresent` for every other tag, so a moving tag plus a rolling update lets two
 nodes run different code under one name. `docs/docker.md` has the full reasoning.
 
-**The images are private**, because a private repository's GHCR packages are. So a pod needs an
+**The images were private**, because a private repository's GHCR packages are. So a pod needs an
 `imagePullSecret`, and its absence looks like `ImagePullBackOff` with `401 Unauthorized` — which
 reads as a missing image rather than a missing credential. TASK-171 creates it, and the overlay
 is where it belongs.
@@ -215,7 +215,7 @@ services accumulate liveness-probe restarts under CPU contention; see "What has 
 | P2 | The images, locally or in a registry | Docker Desktop's Kubernetes **shares the engine's image store**, so tagging local builds as `ghcr.io/<owner>/ministore/<service>:<tag>` and relying on `imagePullPolicy: IfNotPresent` deploys them **without publishing anything**. **Re-confirmed on the kind-based provisioning (v14.29)**, which was not obvious — a kind node normally has its own containerd store and needs `kind load docker-image` — but Docker Desktop backs both with the same containerd, so 13 retagged local images were found with no registry and no load step |
 | P2b | Two bootstrap steps a fresh database needs, **neither of which is automatic** | `service_clients` has **no seed rows and no registration endpoint** (a secret in a migration is a secret in git history), and the address hierarchy fixture is mounted nowhere on purpose. Without the first, the first service-to-service call is a 503 whose three possible causes **only the caller's log separates**; without the second, checkout has no address to use. Run `infra/e2e/register-service-clients.sh` and apply `infra/postgres/dev-seed/01-address-hierarchy-dev.sql`, against the **cluster's** postgres — it is a different database from Compose's |
 | P3 | `infra/.env` and `infra/keys/` | The overlay's `secretGenerator` reads them at apply time. **Absent, the build fails with "cannot find the file specified"**, which is intended: a missing credential should stop a deploy, not produce pods that start and refuse every request |
-| P4 | An `imagePullSecret`, if pulling from GHCR | A private repository's packages are private, so without one every pod fails `ImagePullBackOff` with **401 Unauthorized — which reads as a missing image rather than a missing credential** (v14.0) |
+| P4 | An `imagePullSecret`, **only if the packages are private** | A PRIVATE repository's packages are private, so without one every pod fails `ImagePullBackOff` with **401 Unauthorized — which reads as a missing IMAGE rather than a missing credential** (v14.0). **This repository became PUBLIC on 2026-12-17**, so this may no longer apply — but nothing has ever been published, and a package's visibility is settled at its first publish, so verify rather than assume. The overlay still patches the secret in; on a public image that is harmless, since the pull is anonymous |
 | P5 | `metrics-server`, for the HPAs only | Not part of Kubernetes. Without it an HPA reports `<unknown>` and **never scales, without erroring** |
 
 ### The steps

@@ -473,7 +473,7 @@ lowering it to 400 kB: `bundle initial exceeded maximum budget`, exit 1.
 pull request builds the MERGE RESULT. Those differ exactly when `main` has moved since the
 branch was cut — the case where a green branch can still break `main` — and a human read of
 `gh pr checks` is the only gate here, because branch protection needs GitHub Pro and rulesets
-need a Team organization, both 403 on this repository. On a private repo with one maintainer the
+need a Team organization, both 403 on this repository **while it was private — it became PUBLIC on 2026-12-17, which made both free, and `main` now carries required status checks with `enforce_admins` on, so a red pull request cannot be merged rather than merely must not be (see CLAUDE.md rule 11)**. On a private repo with one maintainer the
 extra minutes are free; losing the merge-result build is not. A `concurrency` group with
 `cancel-in-progress` stops a superseded commit's run, which previously kept burning minutes —
 observed on TASK-162, where two runs for the same pull request ran to completion side by side.
