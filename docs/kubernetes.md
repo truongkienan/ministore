@@ -338,6 +338,26 @@ so nothing from the cluster ever reaches the host's port 80. Everything above wa
 measured through `kubectl port-forward` to the controller Service, which exercises the Ingress
 RULES and deliberately does not claim anything about host port publishing.
 
+**THE ONE BEHAVIOUR THAT DOES NOT MATCH IS THE RATE LIMIT, AND IT IS A SECURITY CONTROL.**
+Compose refuses brute-force login: 14 rapid `POST /api/v1/auth/customers/login` gave **8 x 429**
+(v14.27). Through the Ingress, **60 requests gave 0 x 429**, and repeating it against a live
+api-gateway rather than a scaled-to-zero one gave **20 requests, 0 x 429** - so an absent backend
+short-circuiting the check is ruled out.
+
+The configuration is present and looks right: `ministore-auth` carries
+`nginx.ingress.kubernetes.io/limit-rpm: "10"` with `limit-burst-multiplier: "5"`, and that
+second Ingress object exists precisely because those annotations apply to a whole object rather
+than to a path. The paths do not conflict either - `/api/v1/auth` is a longer prefix than
+`/api`, so it wins, and the controller logs no duplicate-path warning.
+
+**WHAT IS NOT YET KNOWN IS WHY**, and it is recorded that way rather than guessed at. The
+leading candidate is that Compose uses `limit_req ... nodelay`, which REJECTS immediately with
+429, while ingress-nginx's annotation form may DELAY instead - a difference that would make the
+two environments behave differently under exactly the attack the limit exists to stop, without
+either looking broken. **Do not close TASK-181 as "matching" on the strength of the five that
+do.** A limit that queues where its counterpart refuses is the kind of difference that is
+discovered during an incident.
+
 **And the first attempt over HTTP answered 308, which is not a fault:** ingress-nginx redirects
 to HTTPS by default, so the tests run against the TLS port with `--resolve` and `-k`.
 
