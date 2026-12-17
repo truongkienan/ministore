@@ -459,6 +459,11 @@ phases arrive (TASK-016).
   suite and every guard. **What does NOT: merging, and therefore `main` moving at all.** Build on
   branches and let them queue; do not be tempted to merge on a local green, which is exactly the
   substitution rule 11 exists to forbid.
+  **AND IT TOOK TASK-168 WITH IT, BY WAY OF THAT TASK'S OWN SELLING POINT.** v13.5 recorded, as
+  an advantage, that "the publish needs no local Docker - **it runs on GitHub's runners**", so it
+  waited on a decision rather than on the wedged engine. Those runners are exactly what is now
+  refused, so the one property that made it reachable is what blocks it. **Double-blocked: the
+  owner's go-ahead AND billing**, and the second must clear first.
 - **WHERE THE PROJECT ACTUALLY STANDS (v14.33, 2026-12-15): FIVE ITEMS REMAIN AND EVERY ONE
   NEEDS THE OWNER.** Four are rule 5's FIRST kind - something only they can supply or authorise:
   **TASK-184's approval click** (a sandbox payer sign-in - entering a password on a third-party
