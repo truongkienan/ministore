@@ -318,10 +318,28 @@ completed is the pod reaching Ready: with the 20-container Compose stack also ru
 calls themselves began timing out, which is the same contention "What has NOT been run" describes
 above and not a new fault. **Run the two one at a time.**
 
-**Also not run:** the Ingress. This kind cluster ships **no ingress controller**, so the two
-`Ingress` objects are applied and unexercised. Everything above was driven from a pod *inside* the
-cluster against `api-gateway:8090`, which is the stronger test anyway (v13.1) but is not the same
-as proving the Ingress routes.
+**THE INGRESS IS NOW VERIFIED, AND GETTING TO IT FOUND A PROVISIONING GAP (2026-12-17).** The
+owner installed ingress-nginx, and the five behaviours that have a Compose counterpart match it
+exactly: `/` answers **200**, the deep link `/shop/anything` answers **200** so the SPA fallback
+works, `index.html` carries all three security headers **alongside its own
+`Cache-Control: no-store`** - v14.9's finding confirmed on the cluster, since nginx inherits
+`add_header` only where the current level sets none - a hashed asset carries
+**`max-age=31536000`** and **`public, immutable`**, and `/api/v1/shop/products` answers **503**
+rather than 404, which is the evidence that matters: the Ingress ROUTED it to api-gateway, which
+was scaled to zero, instead of serving it from the static tier.
+
+**WHAT THE ROUTE TO THAT RESULT COST, AND IT IS A REAL DEFECT OF THIS CLUSTER RATHER THAN OF THE
+MANIFESTS.** `http://localhost/` answered **404 with `Server: Microsoft-HTTPAPI/2.0`** - Windows'
+own HTTP.sys, not nginx at all. ingress-nginx's kind provider binds the controller with
+**`hostPort: 80` and `hostPort: 443`**, which publishes those ports on the *kind node container*,
+and a kind cluster is normally created with `extraPortMappings` to forward them to the host.
+**Docker Desktop's managed cluster has none** - `docker ps` shows the node publishing nothing -
+so nothing from the cluster ever reaches the host's port 80. Everything above was therefore
+measured through `kubectl port-forward` to the controller Service, which exercises the Ingress
+RULES and deliberately does not claim anything about host port publishing.
+
+**And the first attempt over HTTP answered 308, which is not a fault:** ingress-nginx redirects
+to HTTPS by default, so the tests run against the TLS port with `--resolve` and `-k`.
 
 ## What is settled, and what a reader should not re-litigate
 
