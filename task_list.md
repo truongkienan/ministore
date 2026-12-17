@@ -444,7 +444,16 @@ reference it.
   - Description: implement cascading read endpoints: list countries, provinces by country, districts by province, wards by district, with pagination where the result set is large.
   - Dependencies: TASK-053
   - Expected result: endpoints return correct children and can drive a cascading dropdown.
-  - Status: Done (2026-09-29) — endpoints verified against an empty hierarchy; the populated-dropdown half needs TASK-053
+  - Status: Done (2026-09-29) — endpoints verified against an empty hierarchy -> **THE
+    POPULATED-DROPDOWN HALF IS NOW VERIFIED TOO (2026-12-17), because TASK-053 closed.** Driven
+    against the cluster with the real seed loaded: `/countries` returns VN, `/countries/VN/
+    provinces` returns **34**, and `/provinces/1/wards` returns **126** for Hà Nội.
+    **THAT 126 IS A CROSS-CHECK RATHER THAN A COUNT**: the source's province row carries its own
+    `so_don_vi_cap_xa` field saying Hà Nội has 126 commune-level units, and the ward endpoint
+    returns exactly that - two independently-produced fields agreeing, which is a different kind
+    of evidence from counting the same rows twice. Codes come back **zero-padded strings**
+    (`"04"`, `"00004"`), the convention v11.37 recorded and which a client comparing against a
+    resolve response must respect.
 
 - **TASK-055 — Cache the hierarchy in Redis**
   - Description: cache lookup responses with a long TTL since the data almost never changes; document the key scheme and the manual invalidation path.
