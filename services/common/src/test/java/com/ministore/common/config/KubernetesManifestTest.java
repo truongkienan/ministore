@@ -388,7 +388,7 @@ class KubernetesManifestTest {
     void theOverlayGivesEveryDeploymentAPullSecret() throws IOException {
         assertThat(read(K8S.resolve("overlays/local/kustomization.yaml")))
             .as("""
-                GHCR packages of a PRIVATE repository are private, so without a pull secret \
+                GHCR packages follow the repository's visibility, so without a pull secret where one is needed \
                 every pod fails with ImagePullBackOff and 401 Unauthorized - which reads as a \
                 MISSING IMAGE rather than a missing credential. Measured: 13 of 13 \
                 Deployments had none until the overlay patched them, and a patch rather than \

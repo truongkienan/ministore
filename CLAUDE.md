@@ -128,12 +128,27 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     actually read; use `--admin` or `--auto`; push or merge directly to `main`; force-push any
     branch; or reopen a branch I have closed.
 
-    **THE GATE IS YOU, NOT GITHUB, AND THAT IS WHY THE POLL IS MANDATORY.** `ministore` is a
-    private repository on a free plan, so branch protection needs GitHub Pro and rulesets need
-    a Team organization — both return 403, and GitHub will let a ruleset be *created* on this
-    repo while enforcing nothing. There is therefore no required status check for `--auto` to
-    wait on. Reading the result of `gh pr checks` is the only thing standing between a red
-    build and `main`.
+    **THE GATE IS NOW GITHUB AS WELL AS YOU — CHANGED 2026-12-17, AND THE POLL IS STILL
+    MANDATORY.** This paragraph read "THE GATE IS YOU, NOT GITHUB" and gave the reason:
+    `ministore` was a private repository on a free plan, so branch protection needed GitHub Pro
+    and rulesets needed a Team organization, both 403. **The owner made the repository public**,
+    which is what made those free, and `main` now carries real protection:
+
+    - **required status checks**: `backend (Maven)`, `frontend (client)`, `frontend (dashboard)`
+    - **`enforce_admins: true`** — nobody bypasses it, the owner included
+    - force pushes and branch deletion both refused
+
+    So a red or pending pull request **cannot** be merged now, rather than merely must not be.
+    **Nothing above is relaxed by this.** Keep polling and keep reading the result: a mechanical
+    gate tells you a check PASSED, where reading tells you WHAT passed — and this project has
+    twice had a green check on a superseded commit, which the gate does not distinguish and you
+    must. The ban on `--admin` and `--auto` stands for the same reason.
+
+    **AND THE PROTECTION ITSELF IS NOW A SINGLE POINT OF FAILURE WORTH KNOWING ABOUT.** With
+    `enforce_admins` on, anything that stops CI from running stops merging entirely — which is
+    not hypothetical: GitHub refused every job for two days in December when the Actions budget
+    hit $0. That is the correct behaviour and it is also a trap if nobody remembers the setting
+    exists. Lifting it is the owner's call and theirs alone, in Settings → Branches.
 
     If checks are still pending after about ten minutes, STOP and report rather than waiting
     longer or merging. Report the PR number, the check result you actually saw, and the merge.

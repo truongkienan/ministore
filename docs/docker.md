@@ -38,9 +38,22 @@ packages are private by default, so image visibility matches repository visibili
 anybody choosing it. Docker Hub would need an account, an access token in repository secrets,
 and a decision about visibility that nobody has been asked for.
 
-**The consequence of that default, which is easy to miss:** these images are **private**, so a
-Kubernetes cluster needs an `imagePullSecret` to pull them. Phase 17 owns creating it, and
-`ImagePullBackOff` with `401 Unauthorized` is what its absence looks like — not a missing image.
+**The consequence of that default, which is easy to miss:** image visibility follows the
+repository's, so a cluster may or may not need an `imagePullSecret`, and `ImagePullBackOff` with
+`401 Unauthorized` is what a missing one looks like — not a missing image.
+
+**THE REPOSITORY BECAME PUBLIC ON 2026-12-17, SO THE PARAGRAPH ABOVE NOW CUTS THE OTHER WAY, AND
+THIS IS RECORDED AS A QUESTION RATHER THAN AN ANSWER.** It was private when this was written, and
+"these images are **private**, so a Kubernetes cluster needs an `imagePullSecret`" was the stated
+consequence — which Phase 17 acted on, patching `imagePullSecrets: [ghcr-pull]` onto all thirteen
+Deployments.
+
+By the same rule, a public repository's packages are public and no pull secret is needed. **But
+nothing has ever been published** (see the status note below), so which way GHCR actually resolves
+it has not been observed here, and a package's visibility is settled at its FIRST publish rather
+than tracked afterwards. So: **verify at publish time, and do not assume either way.** If the
+packages land public, the overlay's `imagePullSecrets` patch becomes dead weight naming a secret
+nobody creates — harmless for a public image, which pulls anonymously, but misleading to read.
 
 Accepted cost: the images are tied to this GitHub repository. Reversal trigger: publishing to a
 second registry, or making the images public, both change `IMAGE_PREFIX` and nothing else — which

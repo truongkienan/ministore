@@ -89,6 +89,14 @@ generatorOptions:
 # ---------------------------------------------------------------------------
 # The registry pull secret - TASK-172, closing a gap TASK-168 predicted.
 # ---------------------------------------------------------------------------
+# NOTE, 2026-12-17: the repository became PUBLIC, so the premise below may have
+# inverted - a public repository's packages are public and need no pull secret.
+# Nothing has been published yet, and a package's visibility is settled at its
+# FIRST publish, so this patch is left in place deliberately: it is harmless on
+# a public image (which pulls anonymously even with a missing secret named) and
+# removing it on an assumption would be the costlier mistake. Verify when
+# TASK-168 publishes, then delete this patch or this note. The original:
+#
 # TASK-168's images live in GHCR, and a PRIVATE repository's packages are
 # private - so without this every one of the thirteen pods fails with
 # ImagePullBackOff and `401 Unauthorized`, which reads as a MISSING IMAGE

@@ -40,7 +40,12 @@ jobs:
     permissions:
       contents: read
       # GHCR rather than Docker Hub: GITHUB_TOKEN authenticates here with no
-      # secret to create or rotate, and a private repository's packages are
+      # secret to create or rotate. NOTE 2026-12-17: this repository is now
+      # PUBLIC, so the sentence below describes what WAS true; a public
+      # repository's packages are public. Nothing has been published yet, and
+      # visibility is settled at the first publish - so check what this run
+      # actually produces rather than trusting either version.
+      # Originally: a private repository's packages are
       # private by default - so visibility matches the repository without
       # anybody choosing it. docs/docker.md records the consequence: a private
       # image needs an imagePullSecret in Kubernetes.
