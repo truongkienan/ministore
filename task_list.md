@@ -1762,7 +1762,19 @@ and puts everything in CI.
   - Description: verify the configuration under Docker Compose and its Ingress equivalent in Kubernetes.
   - Dependencies: TASK-180, TASK-177
   - Expected result: behaviour matches in both environments; differences are documented.
-  - Status: Not started -> **DONE FOR DOCKER COMPOSE; THE KUBERNETES HALF IS BLOCKED ON A
+  - Status: Not started -> DONE FOR COMPOSE -> **DONE FOR BOTH (2026-12-17).** The owner
+    installed ingress-nginx and the five behaviours with a Compose counterpart match exactly:
+    `/` 200, deep link 200, **all three security headers alongside `Cache-Control: no-store`**
+    (v14.9 confirmed on the cluster), a hashed asset at `max-age=31536000, public, immutable`,
+    and `/api/v1/shop/products` answering **503 rather than 404** - which is the evidence that
+    matters, because it proves the Ingress ROUTED to api-gateway rather than serving from the
+    static tier. **A PROVISIONING GAP WAS FOUND ON THE WAY**: `http://localhost/` answered 404
+    with `Server: Microsoft-HTTPAPI/2.0`, Windows' own HTTP.sys - ingress-nginx's kind provider
+    uses `hostPort: 80/443`, which needs the cluster created with `extraPortMappings`, and
+    **Docker Desktop's managed cluster has none**. Measured through `kubectl port-forward`
+    instead, which exercises the Ingress RULES and claims nothing about host port publishing.
+    The older text follows:
+    **DONE FOR DOCKER COMPOSE; THE KUBERNETES HALF IS BLOCKED ON A
     CLUSTER COMPONENT ONLY THE OWNER CAN INSTALL (2026-12-14, updated) - see Change Log v14.29.**
     TASK-177 is no longer what it waits on: the cluster exists and the manifests deploy.
     **MEASURED: this kind cluster ships NO INGRESS CONTROLLER**, so both `Ingress` objects apply
