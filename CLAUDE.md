@@ -499,6 +499,74 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **THE PLAN IS FINISHED EXCEPT FOR ONE HALF OF ONE TASK (2026-12-17/18, v14.38).** 217 tasks,
+  and the only work left is **TASK-184's WEBHOOK**: `PAYPAL_WEBHOOK_ID` is blank because
+  registering a listener needs a **publicly reachable URL**, which a local stack does not have.
+  Everything else closed. **Four things cleared in one day, and three of them were never the
+  blockers they were recorded as.**
+- **CI DIED ON BILLING AND THE FIX WAS TO GO PUBLIC (v14.35).** GitHub refused every job -
+  **all six checks failing in 2 SECONDS**, which is the signature, since a real failure takes
+  11-13 minutes and only the DURATION distinguishes them in `gh pr checks`. Cause: exactly
+  **2,000 Actions minutes** consumed, the Free allowance for a private repository, with
+  **$0 ever billed**. **Most of it was mine** - 200 runs in December, doubled because the
+  workflow ran on both `push` and `pull_request`. The workflow's own comment carried the
+  reversal trigger and its premise was false: "on a private repo the extra minutes are free".
+  `push` is now scoped to `main`. The owner made the repository **public**, which made Actions
+  and GHCR free - and **branch protection free as well**.
+- **RULE 11's GATE IS NO LONGER ONLY YOU.** `main` carries required status checks on all three
+  jobs with **`enforce_admins: true`**, so a red pull request **cannot** be merged rather than
+  merely must not be. Keep reading `gh pr checks` anyway: a gate says a check PASSED, reading
+  says WHAT passed, and this project has twice had a green check on a superseded commit.
+  **The protection is also a single point of failure** - with CI down, nothing merges at all.
+- **TASK-053 IS DONE, AND THE BLOCK WAS NEVER THAT THE DATA DID NOT EXIST (v14.38).** It was
+  that nobody had looked. The published dataset gives **34 provinces and 3,321 communes**, both
+  matching the official figures **exactly**, from a CC BY 4.0 compilation of Decision
+  19/2025/QD-TTg - and **every ward row cites its own resolution**, 34 distinct with none
+  missing, which is what makes a third-party compilation checkable rather than merely
+  plausible. `infra/address-data/generate-migration.py` is the repeatable transform and
+  **asserts the counts before writing a line**. The four INVENTED dev-fixture wards are deleted
+  by the migration. `/provinces/1/wards` returns **126** for Hà Nội, which the source's own
+  `so_don_vi_cap_xa` field independently says - a cross-check, not a recount.
+- **A TEST HARNESS BECAME A REFERENCE-DATA SHREDDER THE MOMENT REAL ROWS ARRIVED (v14.38).**
+  address-service's `AbstractIntegrationTest` runs `DELETE FROM wards/provinces/countries`
+  before every test. Harmless while all three were empty - TASK-053 was blocked, so there was
+  nothing to delete. The seed test saw three empty tables **milliseconds after Flyway reported
+  v3**. It is left alone on purpose: 47 calls to its seed helpers across four classes insert
+  province 1 and ward 1 to test traversal, and those collide head-on with real codes. So
+  `AdministrativeUnitsSeedTest` **steps outside the harness** - own container, Flyway once, no
+  reset. v11.51's shape in a new service.
+- **TASK-168 IS DONE AND THE PULL PROVED TWO THINGS AT ONCE (v14.37).** 13 of 13 jobs green,
+  images at `ghcr.io/truongkienan/ministore/<service>:2d12f5b`. Verified by **`docker logout
+  ghcr.io` FIRST**, so the pull was **anonymous** - which both satisfies "exist and are
+  pullable" in the strong sense and settles that the packages are **public**. That made
+  TASK-168's own `imagePullSecrets` patch dead weight; removed, with the reversal trigger in
+  the overlay.
+- **TASK-181 IS DONE FOR BOTH ENVIRONMENTS (v14.38).** Five behaviours match Compose exactly
+  through the Ingress, the sharpest being `/api/v1/shop/products` answering **503 rather than
+  404** - proof it ROUTED to api-gateway rather than being swallowed by the static tier.
+  **A provisioning gap was found getting there**: `http://localhost/` answered 404 with
+  **`Server: Microsoft-HTTPAPI/2.0`**, Windows' own HTTP.sys. ingress-nginx's kind provider
+  uses `hostPort: 80/443`, which needs `extraPortMappings` at cluster creation, and **Docker
+  Desktop's managed cluster has none**. Measured through `kubectl port-forward` instead.
+- **TASK-184's CAPTURE PATH IS DONE: A PAYPAL PAYMENT COMPLETED END TO END (v14.36).** Order
+  MS-20261217-0001, `CAPTURED settled=true`, and `order_status_history` shows
+  **`PENDING -> PAID -> CONFIRMED`** - so "reaches PAID" is met **by the history, not the
+  current row**, 8ms apart. The checkout's default funding source was a BANK account, which is
+  v11.79's eCheck case and would have produced an unsettled capture; the card was chosen
+  deliberately as the only one of three that could settle.
+- **THREE DEFECTS HAD MADE THE PAYPAL PATH UNREACHABLE, EACH FATAL ALONE (v14.30, v14.31).**
+  payment-service skipped PAYPAL orders so the payment row never existed, while the endpoint
+  meant to create it **refused to run without it**; the amount was never scaled to the currency
+  so scale-4 money was refused `422 DECIMAL_PRECISION`; and the "raw response" written to a
+  **JSONB** column was `String.valueOf(map)`. **All three survived because
+  `PayPalOrdersClientTest` calls the client and never persists, while `PayPalApiTest` goes
+  through HTTP and never reaches PayPal - each half green, the join never run.**
+- **TASK-208's FLAKE IS DIAGNOSED AND WAS NEVER A LOST WRITE (v14.32).** v13.7's diagnostic -
+  added under protest and unused for days - printed `getExpire = -2` directly above
+  `every key in Redis = [that key]`. **The resolution is ORDER**: the check ran before the
+  write was visible. That retires three wrong leads and explains why eleven local runs never
+  reproduced it while CI did. Fixed with a **bounded** wait in both cache tests.
+
 - **CI IS DEAD AND THE MERGE LOOP IS STOPPED (2026-12-15, v14.35). THIS OUTRANKS EVERY OTHER
   ITEM HERE.** GitHub Actions refuses to start any job: *"The job was not started because recent
   account payments have failed or your spending limit needs to be increased."* **All six checks
@@ -2413,7 +2481,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.37. Read the recent entries before starting a task — several record
+- Change Log is at v14.39. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
