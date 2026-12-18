@@ -515,6 +515,14 @@ phases arrive (TASK-016).
   **FIVE THINGS CLEARED IN TWO DAYS AND FOUR WERE NEVER THE BLOCKERS THEY WERE RECORDED AS** -
   TASK-053's dataset, TASK-168's registry, TASK-181's ingress, and now this one's webhook id.
   The pattern is not bad luck: each was a question nobody had asked.
+- **A THIRD CI FAILURE DURATION, AND DURATION IS STILL THE ONLY THING THAT SEPARATES THEM
+  (v14.40).** v14.35 recorded that a **2-second** failure is a billing refusal and a real test
+  failure takes **11-13 minutes**. There is a third: run 50144826339 on `main` failed in
+  **39 seconds** with `wget: Failed to fetch .../apache-maven-3.9.16-bin.zip` - **Maven Central
+  unreachable from the runner**, before a line of our code ran. Transient, and the next run
+  passed. **All three look identical in `gh pr checks`**, which is why rule 11 says to read the
+  result rather than trust the gate: a re-run fixes the third, nothing fixes the first, and
+  only the second means anything about the change.
 - **PAYPAL ANSWERS HTTP 200 FOR A FORGED WEBHOOK SIGNATURE, NOT A 4xx (v14.40).**
   `{"verification_status":"FAILURE"}` arrives with a **200**, so a verifier that trusted the
   HTTP status - the obvious way to write it, and what `.retrieve()` encourages by throwing on an
