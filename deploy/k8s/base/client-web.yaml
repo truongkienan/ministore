@@ -44,7 +44,7 @@ spec:
         runAsGroup: 101
       containers:
         - name: client-web
-          image: ghcr.io/truongkienan/ministore/client-web:main
+          image: ghcr.io/truongkienan/ministore/client-web:set-by-overlay
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:

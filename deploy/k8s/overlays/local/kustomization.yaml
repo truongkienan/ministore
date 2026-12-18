@@ -15,6 +15,69 @@ resources:
   - ../../base
 
 # ---------------------------------------------------------------------------
+# THE IMAGE TAG - TASK-219, and the base deliberately does not name one.
+# ---------------------------------------------------------------------------
+# The base says `:set-by-overlay` on all thirteen images, which is not a tag any
+# registry holds. That is the point: an overlay that forgets to pin fails with
+# an ImagePullBackOff naming a tag that says what is wrong, rather than
+# deploying something nobody chose.
+#
+# WHY THE BASE CANNOT SAY `:main`. `docs/docker.md` states the rule in its own
+# words - "main exists only so a human can pull 'the current one' without
+# looking up a SHA. Nothing should deploy from it" - and its tagging table marks
+# `main` mutable against the short SHA's immutable. Every publish rewrites it,
+# and `imagePullPolicy: IfNotPresent` then means a node holding a cached `main`
+# NEVER re-pulls: `kubectl rollout restart` recreates pods on the OLD image and
+# reports success. Thirteen manifests did exactly that for six tasks.
+#
+# WHY THIS OVERLAY SETS IT BACK TO `main` ANYWAY, which is not a contradiction.
+# TASK-177 deployed to Docker Desktop's cluster with NOTHING published, by
+# tagging locally built images `:main` and letting `IfNotPresent` find them in
+# the shared containerd store (v14.5). That is the only deployment path this
+# project has verified, and it is a LOCAL property - the tag never leaves this
+# machine, so nothing can rewrite it underneath a node.
+#
+# So the rule and the local convention each live where they belong: the base
+# names no mutable tag, and the environment that genuinely wants one says so
+# out loud. A real deployment sets `newTag: <short-sha>` here instead, which is
+# the scheme `docs/kubernetes.md` already specifies.
+#
+# VERIFIED BY DIFF, which is what makes this safe without a cluster: the built
+# output of this overlay is BYTE-IDENTICAL before and after the change, so the
+# verified deployment path provably did not move.
+#
+# Reversal trigger: a second environment. Then this list is copied, the copy
+# names short SHAs, and the duplication is the signal to generate it from the
+# publish workflow rather than maintain it by hand.
+images:
+  - name: ghcr.io/truongkienan/ministore/address-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/api-gateway
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/cart-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/catalog-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/client-web
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/customer-auth-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/customer-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/dashboard-web
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/internal-identity-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/inventory-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/notification-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/order-service
+    newTag: main
+  - name: ghcr.io/truongkienan/ministore/payment-service
+    newTag: main
+
+# ---------------------------------------------------------------------------
 # The namespace, AGAIN - and the repetition is load-bearing (TASK-177).
 # ---------------------------------------------------------------------------
 # The base already says `namespace: ministore`, and that is NOT enough. A

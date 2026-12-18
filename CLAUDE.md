@@ -548,6 +548,21 @@ phases arrive (TASK-016).
   ERROR stack trace is gone too**, which matters in an outage: every such request used to print a
   full trace, and it is one WARN line now with the URL and correlation id - **URL in the log,
   never in the body**, which is v11.63's 401-challenge leak by another route.
+- **TASK-219 IS DONE, AND A GUARD STATED THE RIGHT REASON WHILE CHECKING THE WRONG THING
+  (v14.46).** All thirteen base manifests deployed from **`:main`**, a tag every publish
+  rewrites, with `imagePullPolicy: IfNotPresent` - so a node holding a cached copy **never
+  re-pulls**, and `kubectl rollout restart` recreates pods on the OLD image and reports success.
+  `docs/docker.md` forbids it in its own words: "Nothing should deploy from it."
+  **`noManifestPinsAMovingTag` has failed with the sentence "a moving tag plus a rolling update
+  lets two nodes run different code under one name" since TASK-172 - and only ever checked
+  `:latest`**, so this sat for six tasks under a green guard whose own message condemned it. The
+  base names `:set-by-overlay` now and each overlay pins its own tag. **Verified by DIFF, not by
+  a cluster**: the local overlay's built output is byte-identical, 2,414 lines, so the only
+  deployment path this project has verified provably did not move.
+- **AND THAT DEFERRAL WAS THE SAME MISTAKE TWICE IN ONE RUN (v14.46).** TASK-219's Status, written
+  minutes after v14.44 recorded this exact failure, said verification needed the cluster and
+  nineteen pods. It needed a diff. **Checking whether a reason expires is now the thing to do
+  BEFORE writing it down, not after.**
 - **A REASON THAT EXPIRES IS NOT A BLOCKER (v14.44).** TASK-218's own Status said "not fixed in
   the run that found it" because the fix touches `common` and needs a full re-verification - true
   while Maven was busy with the suite, and **false the moment the suite finished**, an hour later.
@@ -2561,7 +2576,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.45. Read the recent entries before starting a task — several record
+- Change Log is at v14.46. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

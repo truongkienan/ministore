@@ -22,7 +22,7 @@ spec:
         runAsGroup: 10001
       containers:
         - name: customer-auth-service
-          image: ghcr.io/truongkienan/ministore/customer-auth-service:main
+          image: ghcr.io/truongkienan/ministore/customer-auth-service:set-by-overlay
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
