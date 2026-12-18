@@ -85,6 +85,16 @@ overwrites it.
 `main` exists only so a human can pull "the current one" without looking up a SHA. **Nothing
 should deploy from it**, for reason 1.
 
+> **AND SOMETHING DOES — TASK-219, raised 2026-12-18.** All thirteen manifests under
+> `deploy/k8s/base/` name `<service>:main`, with `imagePullPolicy: IfNotPresent`, which is
+> precisely the combination reason 2 describes and this paragraph forbids in its own words.
+> **Latent rather than active**: the images have been published once, so `main` has not yet
+> moved. It is also not simply a mistake — TASK-177 deployed with nothing published by tagging
+> locally built images `:main`, so the base cannot just be pinned without breaking the only
+> deployment path this project has verified. The fix is kustomize's `images:` transformer, per
+> that task. Recorded here, beside the rule, because a rule stated in one file and broken in
+> another is how this went unnoticed for six tasks.
+
 ## One Compose file, two modes
 
 `infra/docker-compose.app.yml` writes every image as:
@@ -122,8 +132,10 @@ Reversal trigger: once a deployment pipeline exists (Phase 17/20) and the regist
 established, adding `push: branches: [main]` is a one-line change — at which point every main
 build is published under its own immutable short-SHA tag and nothing is overwritten.
 
-**Nothing has been published yet**, so no image is pullable from GHCR at the time of writing.
-TASK-168's "tagged images exist in the registry and are pullable" needs that first manual run.
+**~~Nothing has been published yet~~ — DONE 2026-12-17 (v14.37).** All thirteen images are
+pullable from GHCR. Verified the strong way: `docker logout ghcr.io` FIRST, so the pull was
+**anonymous**, which proves both that they exist and that the packages are public. Re-checked
+anonymously on 2026-12-18 against the registry API — `api-gateway` returns `2d12f5b` and `main`.
 
 ## Build cost, and what makes it invisible
 

@@ -22,7 +22,7 @@ spec:
         runAsGroup: 10001
       containers:
         - name: cart-service
-          image: ghcr.io/truongkienan/ministore/cart-service:main
+          image: ghcr.io/truongkienan/ministore/cart-service:set-by-overlay
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:

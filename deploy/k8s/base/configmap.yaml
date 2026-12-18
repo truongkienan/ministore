@@ -15,8 +15,15 @@
 #   - *_SERVICE_CLIENT_ID and PAYPAL_CLIENT_ID are identifiers; the matching
 #     _CLIENT_SECRET is the credential. Keeping the id greppable is what an
 #     operator wants when a service-token call is refused.
-#   - PAYPAL_WEBHOOK_ID is an identifier, and blank until TASK-178 gives the
-#     webhook a publicly reachable URL to register (TASK-106).
+#   - PAYPAL_WEBHOOK_ID is an identifier. CORRECTED 2026-12-18: this said it was
+#     "blank until TASK-178 gives the webhook a publicly reachable URL to
+#     register". PayPal does NOT check reachability at registration -- measured,
+#     with a URL on RFC 2606's reserved example.com, accepted outright -- so an
+#     id is obtainable without a deployment and one IS registered now. What
+#     needs a reachable URL is DELIVERY, because PayPal signs only what it
+#     transmits. It stays out of the ConfigMap regardless: a webhook id names a
+#     specific PayPal account, which is v13.9's test (does committing this
+#     disclose anything about the owner's accounts?) answered yes.
 apiVersion: v1
 kind: ConfigMap
 metadata:

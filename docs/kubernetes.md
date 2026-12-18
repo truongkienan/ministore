@@ -338,28 +338,89 @@ so nothing from the cluster ever reaches the host's port 80. Everything above wa
 measured through `kubectl port-forward` to the controller Service, which exercises the Ingress
 RULES and deliberately does not claim anything about host port publishing.
 
-**THE ONE BEHAVIOUR THAT DOES NOT MATCH IS THE RATE LIMIT, AND IT IS A SECURITY CONTROL.**
-Compose refuses brute-force login: 14 rapid `POST /api/v1/auth/customers/login` gave **8 x 429**
-(v14.27). Through the Ingress, **60 requests gave 0 x 429**, and repeating it against a live
-api-gateway rather than a scaled-to-zero one gave **20 requests, 0 x 429** - so an absent backend
-short-circuiting the check is ruled out.
+**THE RATE LIMIT MATCHES TOO -- CORRECTED 2026-12-18 (v14.41). IT WAS NEVER BROKEN; THE
+MEASUREMENT WAS.** This section previously read "the one behaviour that does not match is the
+rate limit" and recorded the cause as unknown, with a leading candidate that ingress-nginx
+might DELAY where Compose REJECTS. **That candidate was wrong, and so was the claim that an
+absent backend had been ruled out -- an absent backend is the entire explanation.**
 
-The configuration is present and looks right: `ministore-auth` carries
-`nginx.ingress.kubernetes.io/limit-rpm: "10"` with `limit-burst-multiplier: "5"`, and that
-second Ingress object exists precisely because those annotations apply to a whole object rather
-than to a path. The paths do not conflict either - `/api/v1/auth` is a longer prefix than
-`/api`, so it wins, and the controller logs no duplicate-path warning.
+Measured, against a LIVE api-gateway, 300 requests at 40 in parallel:
 
-**WHAT IS NOT YET KNOWN IS WHY**, and it is recorded that way rather than guessed at. The
-leading candidate is that Compose uses `limit_req ... nodelay`, which REJECTS immediately with
-429, while ingress-nginx's annotation form may DELAY instead - a difference that would make the
-two environments behave differently under exactly the attack the limit exists to stop, without
-either looking broken. **Do not close TASK-181 as "matching" on the strength of the five that
-do.** A limit that queues where its counterpart refuses is the kind of difference that is
-discovered during an incident.
+| Status | Count |
+|---|---|
+| `429` from the limiter | **249** |
+| `404` from api-gateway | 43 |
+
+and nginx's own error log carries **249 `limiting requests` entries**, one per rejection. The
+limiter works.
+
+**THREE INDEPENDENT REASONS THE ORIGINAL RUN COULD NOT SEE IT, AND ANY ONE WOULD HAVE SUFFICED.**
+
+**1. A backend with no endpoints short-circuits BEFORE the limiter, in a different nginx phase.**
+The generated location runs `balancer.rewrite()` inside a `rewrite_by_lua_block`, and nginx's
+**rewrite** phase runs before the **preaccess** phase where `limit_req` lives. With the
+Deployment scaled to zero that Lua exits 503 immediately, so `limit_req` is never evaluated --
+confirmed by the access log, which shows upstream `[ministore-api-gateway-8090]`, an empty
+endpoint field and `0.000` upstream time, and by nginx logging **zero** `limiting requests`
+entries across 300 requests. Scaling api-gateway to 1 changed nothing but this, and the 429s
+appeared at once. **The earlier run's "20 requests against a live api-gateway" is the part that
+does not survive scrutiny**: 20 is below the burst, so it could not have rejected anything even
+with a live backend.
+
+**2. ingress-nginx rejects with 503, not 429.** `limit_req_status` defaults to **503** in the
+generated config, where Compose's `limit_req ... nodelay` answers 429. So a run counting 429s
+finds none **even when the limiter is firing**, and the 503 it does return is indistinguishable
+from the 503 of an absent backend -- the two confounders compound rather than cancel. The
+measurement above set `limit-req-status-code: "429"` on the controller ConfigMap so that a 429
+could come from nothing else.
+
+**3. The burst is 50, so 60 requests is barely over it.** `limit-rpm: 10` with
+`limit-burst-multiplier: 5` gives `burst=50`, and 60 or 70 requests issued as separate `curl`
+processes through a `kubectl port-forward` take long enough for the 10/minute budget to
+replenish most of the excess. Firing 300 in one `curl --parallel` process took **1 second** and
+left no doubt.
+
+**THE DIRECTIVES, READ BACK FROM THE CONTROLLER, SO NONE OF THIS RESTS ON INFERENCE:**
+
+```
+limit_req_status                503;                          # line 147, the default
+limit_req_zone $limit_<hash> zone=<name>_rpm:5m rate=10r/m;    # line 271
+limit_req zone=<name>_rpm burst=50 nodelay;                    # 4 locations
+```
+
+**`nodelay` is present**, which is what retires the recorded candidate outright: it rejects, it
+does not queue. The four locations are `/api/v1/auth/` and `= /api/v1/auth` on each of the two
+hosts, and the allowlist `geo` block is `default 0` with no entries, so every client IP is
+limited rather than exempted.
+
+**READING `/etc/nginx/nginx.conf` FROM GIT BASH NEEDS A DOUBLED SLASH, AND THE FIRST ATTEMPT
+SILENTLY READ NOTHING.** `kubectl exec ... -- cat /etc/nginx/nginx.conf` had the path rewritten
+by MSYS into `C:/Program Files/Git/etc/nginx/nginx.conf`, which does not exist -- and the
+resulting empty output read exactly like "the limiter is absent from the config", which is the
+opposite of the truth. Use `//etc/nginx/nginx.conf`. **A grep that finds nothing because the
+file was never read looks identical to a grep that finds nothing because the directive is
+missing**, and only checking that the instrument works tells them apart.
+
+**THE ONE REAL DIFFERENCE LEFT IS THE STATUS CODE, AND IT IS WORTH CLOSING.** A rate-limited
+client should get **429 Too Many Requests**, which is what Compose returns and what a client can
+act on; **503 is indistinguishable from an outage**, which is precisely the confusion that cost
+this investigation two wrong conclusions. The code is a controller-wide ConfigMap key and has no
+per-Ingress annotation, so it cannot live in `deploy/k8s/`:
+
+```bash
+kubectl patch configmap ingress-nginx-controller -n ingress-nginx --type merge \
+  -p '{"data":{"limit-req-status-code":"429"}}'
+```
+
+**This is a required step when installing the controller**, not an optional tuning, and it is the
+reason `ministore-auth` carries a comment pointing here. Reversal trigger: ingress-nginx changing
+its own default to 429, at which point the patch becomes a no-op rather than wrong.
 
 **And the first attempt over HTTP answered 308, which is not a fault:** ingress-nginx redirects
-to HTTPS by default, so the tests run against the TLS port with `--resolve` and `-k`.
+to HTTPS by default, so the tests run against the TLS port with `--resolve` and `-k`. **That
+redirect also pre-empts the limiter** -- it is a `return 308` in the rewrite phase, so plain-HTTP
+requests never reach `limit_req` either. 70 HTTP requests gave **70 x 308 and zero rejections**,
+a fourth way to measure nothing.
 
 ## What is settled, and what a reader should not re-litigate
 

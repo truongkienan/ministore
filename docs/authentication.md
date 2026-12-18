@@ -602,8 +602,16 @@ JSON text**, so the handler takes `@RequestBody String` — re-serialising a par
 document equal in meaning and different in bytes, and then nothing verifies with nothing to say
 why.
 
-The endpoint is **inert until a listener is registered**, `PAYPAL_WEBHOOK_ID` being blank, which
-is the correct state for something that moves money and cannot prove who is calling.
+The endpoint is **inert while `PAYPAL_WEBHOOK_ID` is blank**, which is the correct state for
+something that moves money and cannot prove who is calling.
+
+**Updated 2026-12-18:** a listener is registered and the id is set, so the verifier now calls
+PayPal's `/v1/notifications/verify-webhook-signature` instead of short-circuiting. **Registering
+one needed no deployment** -- PayPal does not check that the URL is reachable, measured with a
+URL on RFC 2606's reserved `example.com`. What still needs a reachable URL is **delivery**. The
+fail-closed behaviour is unchanged and is now measured rather than reasoned: PayPal answers
+**HTTP 200 with `verification_status: FAILURE`** for a forged signature, so a verifier reading
+the status rather than the field would accept every forgery.
 
 ### Decided: email verification is deliberately unbuilt
 

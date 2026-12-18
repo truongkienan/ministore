@@ -8,7 +8,8 @@ observable results across every affected service**.
 | Version | v1.0 |
 | Created | 2026-12-13 |
 | Covers | TASK-182, and the scripts for TASK-183 — TASK-188 |
-| Status | Written. **Nothing here has been executed yet** — that is TASK-183 onward. |
+| Status | Written 2026-12-13, **before any of it was executed** — see below. Executed 2026-12-14 — 2026-12-18. |
+| Executed | E2E-01 ✅, E2E-03 ✅, E2E-05 ✅, E2E-06 ✅, E2E-04 ✅. **E2E-02 — the capture path only**: the webhook step has never received a genuine delivery. |
 
 ## What this document is, and what it is not
 
@@ -16,8 +17,17 @@ It is the **specification** of the end-to-end runs: what to do, and what must be
 in each service that the flow touched. It is deliberately written before the runs, so that a run
 cannot quietly redefine success once its result is known.
 
+**That ordering is the point, and it is now a historical fact rather than a promise.** The
+specification was written on 2026-12-13 and the first run happened on 2026-12-14, so no
+expected result here was written with its outcome already known. **The steps and expected
+results below must not be edited to match what a run did** — if a run disagrees with this
+document, the disagreement is the finding and belongs in the Change Log. `E2EScenarioCatalogueTest`
+asserts that this paragraph still says so, which is a guard that survives execution where the
+old one ("nothing here has been executed yet") expired the moment TASK-183 ran and then went on
+being asserted for four days.
+
 It is **not** a replacement for the automated suite. `docs/testing.md` records what the four
-layers already own: 1,934 automated tests, each inside the service it covers. These scenarios
+layers already own: 2,090 automated tests, each inside the service it covers. These scenarios
 exist for the one thing no per-service test can see — **whether the services agree with each
 other after a real flow.** Every defect Phase 16 and 17 found was of that kind.
 

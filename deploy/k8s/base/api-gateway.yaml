@@ -62,7 +62,7 @@ spec:
         runAsGroup: 10001
       containers:
         - name: api-gateway
-          image: ghcr.io/truongkienan/ministore/api-gateway:main
+          image: ghcr.io/truongkienan/ministore/api-gateway:set-by-overlay
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:

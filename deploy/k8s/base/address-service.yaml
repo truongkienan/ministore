@@ -22,7 +22,7 @@ spec:
         runAsGroup: 10001
       containers:
         - name: address-service
-          image: ghcr.io/truongkienan/ministore/address-service:main
+          image: ghcr.io/truongkienan/ministore/address-service:set-by-overlay
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
