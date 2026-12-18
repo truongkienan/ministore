@@ -58,8 +58,10 @@ says otherwise.
   broker default applies — **a parked `.dlt` record is deleted after a week**, which is exactly the
   record TASK-152 made alertable. TASK-214 covers it and needs an explicit `--alter`, because a
   `NewTopic` config applies only at creation.
-- **No image has been published.** The workflow is manual-trigger only and waits on one decision
-  from the repository owner.
+- **~~No image has been published~~ — DONE 2026-12-17 (v14.37).** Thirteen images at
+  `ghcr.io/truongkienan/ministore/<service>:2d12f5b`, on one "Run workflow" decision from the
+  owner. Re-verified **anonymously** on 2026-12-18: tags `2d12f5b` and `main` are readable with
+  no credentials, which proves the packages are public as well as present.
 
 ### Product and data
 
