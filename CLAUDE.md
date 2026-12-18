@@ -523,6 +523,24 @@ phases arrive (TASK-016).
   passed. **All three look identical in `gh pr checks`**, which is why rule 11 says to read the
   result rather than trust the gate: a re-run fixes the third, nothing fixes the first, and
   only the second means anything about the change.
+- **TASK-181's RATE LIMIT WORKS IN KUBERNETES AND ALWAYS DID; v14.39 WAS A MEASUREMENT FAILURE
+  (v14.41).** 300 requests at 40 in parallel against a LIVE api-gateway: **249 x 429**, with 249
+  matching `limiting requests` entries in nginx's log. The directive is `burst=50 nodelay` - it
+  **rejects**, retiring v14.39's "it may DELAY" candidate. **A BACKEND AT ZERO REPLICAS
+  SHORT-CIRCUITS IN A DIFFERENT NGINX PHASE**: `balancer.rewrite()` runs in **rewrite**, which
+  precedes the **preaccess** phase where `limit_req` lives, so the limiter is never evaluated -
+  zero log entries for 300 requests, and 429s the moment api-gateway was scaled to 1. v14.39
+  said an absent backend was "ruled out" and it is the entire explanation. Two more confounders:
+  ingress-nginx rejects with **503 not 429** by default (so counting 429s finds none while it
+  fires, and the 503 is indistinguishable from an outage), and **burst is 50** so 60 slow
+  requests barely exceed it. `limit-req-status-code: 429` on the controller ConfigMap is now a
+  **required install step**, recorded in `base/ingress.yaml` and `docs/kubernetes.md`.
+- **A GREP THAT FINDS NOTHING BECAUSE THE FILE WAS NEVER READ IS IDENTICAL TO ONE THAT FINDS
+  NOTHING BECAUSE THE DIRECTIVE IS MISSING (v14.41).** `kubectl exec ... -- cat
+  /etc/nginx/nginx.conf` had the path rewritten by MSYS into `C:/Program Files/Git/etc/...`,
+  which does not exist, and **I reported "no limiter in the config" from the empty output before
+  checking the instrument.** `//etc/nginx/nginx.conf` works. The lesson is v11.41's again: probe
+  the instrument, not only the mechanism.
 - **PAYPAL ANSWERS HTTP 200 FOR A FORGED WEBHOOK SIGNATURE, NOT A 4xx (v14.40).**
   `{"verification_status":"FAILURE"}` arrives with a **200**, so a verifier that trusted the
   HTTP status - the obvious way to write it, and what `.retrieve()` encourages by throwing on an
@@ -2516,7 +2534,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.40. Read the recent entries before starting a task — several record
+- Change Log is at v14.41. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
