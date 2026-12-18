@@ -39,6 +39,42 @@
 #   headers.txt  one "Name: value" per line, as the receiver recorded them
 #   body.json    the response body EXACTLY as delivered, byte for byte
 #
+# ---------------------------------------------------------------------------
+# HOW TO OBTAIN A CAPTURE, AND WHY THIS STEP IS NOT AUTOMATED.
+# ---------------------------------------------------------------------------
+# Routing a sandbox event to a receiver outside this machine is rule 5's second
+# blocker in CLAUDE.md -- posting to a third-party service -- so it is the
+# owner's decision, not a task's. The payload discloses a sandbox merchant id
+# and a PayPal-generated @business.example.com address: no credential, no live
+# account, no real person. That is a small exposure rather than none, which is
+# why it is asked rather than assumed.
+#
+# The procedure, once that is decided:
+#
+#   1. Get a receiver URL that records full request headers and the raw body.
+#   2. ./paypal-webhook.sh register https://<that-url>
+#   3. Set PAYPAL_WEBHOOK_ID in infra/.env to the printed id; restart
+#      payment-service, because PayPalProperties is bound at startup.
+#   4. Cause an event. A partial refund needs no human and no checkout:
+#        POST /v2/payments/captures/<capture-id>/refund
+#      with {"amount":{"value":"1.00","currency_code":"USD"}} and a
+#      PayPal-Request-Id. The event takes ~25 SECONDS to appear -- do not
+#      conclude none was generated before then.
+#   5. Save the receiver's headers and body into a directory, then:
+#        ./paypal-webhook.sh replay <that-directory>
+#
+# THE ONE THING THAT MUST NOT BE GOT WRONG IS THE BODY. Save it byte for byte.
+# The signature covers the exact JSON text, so a re-serialised or
+# pretty-printed body -- equal in meaning, different in bytes -- verifies as
+# FAILURE with nothing to indicate why (v11.80). Most receivers offer a "raw"
+# download; use it, not the formatted view.
+#
+# AND A TUNNEL IS THE WORSE OPTION, not merely a different one. It would expose
+# this machine's payment-service to the internet for the duration. The replay
+# proves the same thing -- PayPal's verification endpoint is asked about a
+# transmission id, a timestamp, a signature and a body, and neither knows nor
+# cares which socket carried them.
+#
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
