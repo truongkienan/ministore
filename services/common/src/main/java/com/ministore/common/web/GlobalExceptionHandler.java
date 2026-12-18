@@ -16,11 +16,16 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.List;
 
 /**
@@ -94,6 +99,68 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             CorrelationId.current());
 
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    /**
+     * An outbound HTTP call could not reach the service it was addressed to, or
+     * reached it and got no answer in time. Spring wraps BOTH in one
+     * ResourceAccessException, so the cause is what distinguishes them.
+     *
+     * WITHOUT THIS HANDLER THE CATCH-ALL BELOW CLAIMS IT AND REPORTS 500
+     * INTERNAL_ERROR -- this service telling the caller that IT is broken, when in
+     * fact something it depends on is. The distinction is not cosmetic: 503 and 504
+     * are retryable and 500 is not, so during a rolling update every in-flight
+     * request became a permanent error instead of a transient one (TASK-218).
+     *
+     * MATCHING ON ResourceAccessException IS THE WHOLE POINT. @ExceptionHandler
+     * matches the THROWN type and never the cause, so a handler declared for
+     * ConnectException -- the obvious thing to write, and what the stack trace
+     * suggests -- would compile, read correctly, and never fire.
+     *
+     * The message is fixed rather than taken from the exception: ex.getMessage()
+     * names the downstream URL, and publishing that to a client is the internal
+     * topology leak v11.63 removed from the 401 challenge. The URL is logged.
+     */
+    @ExceptionHandler(ResourceAccessException.class)
+    public ResponseEntity<ErrorResponse> handleUpstreamIo(ResourceAccessException ex,
+                                                          HttpServletRequest request) {
+        Throwable cause = ex.getCause();
+        HttpStatus status;
+        String code;
+        String message;
+
+        if (cause instanceof SocketTimeoutException) {
+            // The connection was ACCEPTED and no response arrived. The request may
+            // well have been carried out, so this is deliberately not reported as
+            // 'unavailable' -- a caller that retries a non-idempotent write on a 503
+            // would do it twice.
+            status = HttpStatus.GATEWAY_TIMEOUT;
+            code = "UPSTREAM_TIMEOUT";
+            message = "A service this request depends on did not answer in time.";
+        } else if (cause instanceof ConnectException
+                || cause instanceof UnknownHostException
+                || cause instanceof NoRouteToHostException) {
+            // Nothing accepted the connection, so nothing was carried out.
+            status = HttpStatus.SERVICE_UNAVAILABLE;
+            code = "UPSTREAM_UNAVAILABLE";
+            message = "A service this request depends on is unavailable.";
+        } else {
+            // An I/O failure of a kind not enumerated here. Keep the catch-all's
+            // verdict rather than guess at a retryable one: calling an unknown
+            // failure retryable is the expensive direction to be wrong in.
+            return handleUnexpected(ex, request);
+        }
+
+        log.warn("{} at {}: {}", code, request.getRequestURI(), ex.getMessage());
+
+        ErrorResponse body = ErrorResponse.of(
+            status.value(),
+            code,
+            message,
+            request.getRequestURI(),
+            CorrelationId.current());
+
+        return ResponseEntity.status(status).body(body);
     }
 
     @ExceptionHandler(Exception.class)

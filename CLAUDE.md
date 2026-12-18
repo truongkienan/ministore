@@ -535,6 +535,24 @@ phases arrive (TASK-016).
   fires, and the 503 is indistinguishable from an outage), and **burst is 50** so 60 slow
   requests barely exceed it. `limit-req-status-code: 429` on the controller ConfigMap is now a
   **required install step**, recorded in `base/ingress.yaml` and `docs/kubernetes.md`.
+- **TASK-218 IS DONE: THE GATEWAY NO LONGER BLAMES ITSELF FOR AN UNREACHABLE DOWNSTREAM
+  (v14.44).** The same request that answered **`500 INTERNAL_ERROR`** answers **`503
+  UPSTREAM_UNAVAILABLE`** - verified against api-gateway started alone with every downstream
+  absent, over HTTP, not through a handler call. **`@ExceptionHandler` MATCHES THE THROWN TYPE AND
+  NEVER THE CAUSE**, so the obvious handler - declared for `ConnectException`, which is what the
+  stack trace names - compiles, reads correctly and **never fires**; the thrown type is
+  `org.springframework.web.client.ResourceAccessException`. **503 FOR CANNOT-CONNECT, 504 FOR
+  TIMED-OUT**: a refused connection carried nothing out so a retry is safe, where a read timeout
+  **was accepted and may already have been carried out**. Any other I/O cause keeps the
+  catch-all's 500 - calling an unknown failure retryable is the expensive way to be wrong. **The
+  ERROR stack trace is gone too**, which matters in an outage: every such request used to print a
+  full trace, and it is one WARN line now with the URL and correlation id - **URL in the log,
+  never in the body**, which is v11.63's 401-challenge leak by another route.
+- **A REASON THAT EXPIRES IS NOT A BLOCKER (v14.44).** TASK-218's own Status said "not fixed in
+  the run that found it" because the fix touches `common` and needs a full re-verification - true
+  while Maven was busy with the suite, and **false the moment the suite finished**, an hour later.
+  Rule 12's sixth amendment says a busy tool is not a blocked task; this is the same thing one
+  step on, where the stale reason was **my own, written down, and read back as if still true**.
 - **A GUARD THAT PINS A SENTENCE PINS WHATEVER THAT SENTENCE BECOMES (v14.42).**
   `E2EScenarioCatalogueTest` asserted `docs/e2e-scenarios.md` still contains **"Nothing here has
   been executed yet"** - true on 2026-12-13 and **false from the moment TASK-183 ran the next
@@ -2507,7 +2525,7 @@ phases arrive (TASK-016).
   form. **Pass `order.hasBeenDelivered()` whenever you ask the machine anything**, or the
   two-argument answer silently reopens the hole — the dashboard DTO did, and no test caught
   it until one was written.
-- **1,934 automated tests, and CI now runs ALL of them (v12.7).** **1,053 backend** against
+- **2,084 automated tests, and CI runs ALL of them (v14.44, all three measured today).** **1,203 backend** against
   real PostgreSQL, Redis, Kafka and MongoDB via Testcontainers - summed from the thirteen
   per-module totals in CI's own log for run 48340341469, not from a local run, with 3 skipped in
   payment-service - plus **529 client** and **352 dashboard** Angular specs. **TASK-163 put the
@@ -2543,7 +2561,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.43. Read the recent entries before starting a task — several record
+- Change Log is at v14.44. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

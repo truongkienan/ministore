@@ -18,17 +18,20 @@ It has the opposite, and that is deliberate rather than neglected. Counted from
 | Shared base classes | 9 | One `AbstractIntegrationTest` per service |
 | Context-only, no container | 1 | A service skeleton whose expected result is "starts and reports healthy" |
 
-Recounted at TASK-163 (131 files, from 78 at TASK-155). The ratio has not moved much: the
+Recounted at TASK-163 (131 files, from 78 at TASK-155), and **158 on 2026-12-18**. The four
+rows above are TASK-163's categorisation and have NOT been re-derived since; only the total has.
+The ratio has not moved much: the
 invariant guards are what grew, and they are the cheap half — `RestContractTest` and
 `GrpcRegistrationTest` need no container at all.
 
 Plus **36** client spec files and **27** dashboard spec files under vitest.
 
-Totals: **1,177 backend tests, 529 client, 352 dashboard — 2,058.** The backend figure is
-summed from the thirteen per-module totals of a full `./mvnw -fae test`, measured on 2026-12-13
-under TASK-216; three payment-service tests are skipped. The two frontend figures were measured
-at TASK-163 and are carried forward rather than re-measured, because nothing has touched either
-Angular app since.
+Totals: **1,203 backend tests, 529 client, 352 dashboard — 2,084.** **All three re-measured on
+2026-12-18**, which is the first time the frontend figures were taken rather than carried
+forward: `npm test` in each app, 529 and 352 passed, both unchanged. The backend figure is summed
+from the thirteen per-module totals of a full `./mvnw test`, **zero failures and zero skips** —
+the three payment-service skips of the 2026-12-13 count are live-credential tests that run when
+`infra/.env` is present, so a local total is three higher than CI's by construction.
 
 **THIS LINE HAD DRIFTED BY 124 TESTS AND 20 FILES, which is worth more than the numbers.** It
 read 1,053 and "131 backend test files"; the real counts are 1,177 and **151**. Both were

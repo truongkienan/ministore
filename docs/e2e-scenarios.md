@@ -27,7 +27,7 @@ old one ("nothing here has been executed yet") expired the moment TASK-183 ran a
 being asserted for four days.
 
 It is **not** a replacement for the automated suite. `docs/testing.md` records what the four
-layers already own: 1,934 automated tests, each inside the service it covers. These scenarios
+layers already own: 2,084 automated tests, each inside the service it covers. These scenarios
 exist for the one thing no per-service test can see — **whether the services agree with each
 other after a real flow.** Every defect Phase 16 and 17 found was of that kind.
 

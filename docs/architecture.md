@@ -596,6 +596,49 @@ Baseline decomposition, finalized per TASK-002; amended by TASK-005 (address-ser
   (`pg_current_xact_id`, or a sequence assigned at commit) rather than on `created_at`, which is
   a larger change than this task, and nothing observed so far calls for it.
 
+- **An unreachable dependency is reported as 503 or 504, never as this service's own 500
+  (TASK-218).**
+
+  Measured first, decided after: api-gateway answered **`500 INTERNAL_ERROR`** for a downstream
+  that was not running, because Spring wraps every outbound I/O failure in one
+  `ResourceAccessException` and `GlobalExceptionHandler`'s catch-all claimed it. The envelope was
+  right throughout — this was never a missing handler, it was the wrong one winning.
+
+  **The distinction is retryability, not politeness.** 503 and 504 tell a caller the request may
+  succeed later; 500 tells it the request will never succeed. With the local overlay's
+  `maxSurge: 0` a service is briefly absent *by design* during a rolling update, so every
+  in-flight request was being turned into a permanent error by a transient condition.
+
+  So `handleUpstreamIo` matches `ResourceAccessException` and inspects the **cause**:
+
+  | Cause | Answer | Why |
+  |---|---|---|
+  | `ConnectException`, `UnknownHostException`, `NoRouteToHostException` | **503 UPSTREAM_UNAVAILABLE** | Nothing accepted the connection, so nothing was carried out — a retry is safe |
+  | `SocketTimeoutException` | **504 UPSTREAM_TIMEOUT** | The request WAS accepted and may already have been carried out |
+  | anything else | **500 INTERNAL_ERROR**, unchanged | An unknown failure is not assumed retryable |
+
+  **The 504 row is the one that earns its place.** Collapsing it into 503 would invite a caller to
+  retry a write that had already happened — and `POST /orders` is the shape that proves the point,
+  since its `Idempotency-Key` exists precisely because retries are expected. Payment is the same
+  case from the other side: v11.82 records that a timed-out capture has an *unknown* outcome, not
+  a failed one, which is why nothing retries it automatically and the webhook resolves it instead.
+
+  **The message is fixed rather than taken from the exception.** `ex.getMessage()` reads `I/O
+  error on POST request for "http://customer-auth-service:8091/..."`, so handing it to a client
+  would publish the internal topology — the leak v11.63 removed from the 401 challenge, arriving
+  by a different route. The URL goes to the log, with the correlation id.
+
+  Accepted cost: **a read timeout and a refused connection are distinguishable only by cause**,
+  and `ResourceAccessException` is also what a client-side SSL failure arrives as. Those fall to
+  the catch-all deliberately, so a TLS misconfiguration still reads as a server fault — which it
+  is. A second cost: this is in `common`, so it applies to all eleven services, not only the
+  gateway. That is intended; every service makes outbound calls and none of them should blame
+  itself for a dependency.
+
+  Reversal trigger: a caller retrying a 503 in a way that causes harm — which would mean the
+  cannot-connect classification is wrong somewhere, not that the split is. Diagnose which cause
+  produced it before widening anything back to 500.
+
 ## Optional services — decision record (TASK-003)
 
 One record per candidate service, resolving Q-001. **The eleven-service list above is final for

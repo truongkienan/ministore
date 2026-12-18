@@ -17,6 +17,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.client.ResourceAccessException;
+
+import javax.net.ssl.SSLException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 
 import java.util.List;
 
@@ -83,6 +90,24 @@ class ErrorContractTest {
         @PostMapping("/probe/param")
         String param(@RequestParam int size) {
             return "ok";
+        }
+
+        /**
+         * Stands in for any service making an outbound call. The message carries a
+         * downstream URL on purpose, exactly as Spring builds it, so the tests can
+         * assert it does NOT reach the client.
+         */
+        @PostMapping("/probe/upstream/{kind}")
+        String upstream(@PathVariable String kind) {
+            Throwable cause = switch (kind) {
+                case "refused" -> new ConnectException("Connection refused");
+                case "dns" -> new UnknownHostException("customer-auth-service");
+                case "timeout" -> new SocketTimeoutException("Read timed out");
+                default -> new SSLException("certificate problem");
+            };
+            throw new ResourceAccessException(
+                "I/O error on POST request for \"http://customer-auth-service:8091/api/v1/auth\": null",
+                (java.io.IOException) cause);
         }
     }
 
@@ -277,5 +302,84 @@ class ErrorContractTest {
             assertThat(response).contains("\"field\"").contains("\"message\"");
         }
 
+    }
+
+    /**
+     * TASK-218. A service whose outbound call fails must not report that as its own
+     * fault. Before this, every one of these answered 500 INTERNAL_ERROR, because
+     * Spring wraps the lot in ResourceAccessException and the catch-all claimed it.
+     *
+     * These go through MockMvc rather than calling the handler, because the bug was
+     * never in the handler's logic -- it was that NO handler matched the thrown
+     * type, and only dispatching can show which handler wins.
+     */
+    @Nested
+    @DisplayName("a failure reaching another service")
+    class UpstreamFailures {
+
+        @Test
+        @DisplayName("a refused connection is 503 UPSTREAM_UNAVAILABLE, not 500")
+        void refusedConnectionIsUnavailable() throws Exception {
+            mvc.perform(post("/probe/upstream/refused"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("UPSTREAM_UNAVAILABLE"))
+                .andExpect(jsonPath("$.status").value(503));
+        }
+
+        @Test
+        @DisplayName("an unresolvable host is the same answer, since nothing was carried out")
+        void unknownHostIsUnavailable() throws Exception {
+            mvc.perform(post("/probe/upstream/dns"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("UPSTREAM_UNAVAILABLE"));
+        }
+
+        /**
+         * Separated from the above deliberately. A timeout means the request WAS
+         * accepted and may well have been carried out, so reporting it as
+         * 'unavailable' would invite a caller to retry a write that already
+         * happened.
+         */
+        @Test
+        @DisplayName("a read timeout is 504 UPSTREAM_TIMEOUT, a different thing from unavailable")
+        void readTimeoutIsItsOwnAnswer() throws Exception {
+            mvc.perform(post("/probe/upstream/timeout"))
+                .andExpect(status().isGatewayTimeout())
+                .andExpect(jsonPath("$.code").value("UPSTREAM_TIMEOUT"))
+                .andExpect(jsonPath("$.status").value(504));
+        }
+
+        /**
+         * The conservative direction. An I/O failure this handler does not recognise
+         * keeps the catch-all's 500 rather than being called retryable on a guess:
+         * wrongly retryable is the expensive way to be wrong.
+         */
+        @Test
+        @DisplayName("an unrecognised I/O cause keeps the catch-all's 500")
+        void anUnrecognisedCauseIsStillInternal() throws Exception {
+            mvc.perform(post("/probe/upstream/tls"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+        }
+
+        /**
+         * Spring builds the message from the downstream URL, so handing
+         * ex.getMessage() to the client would publish the internal topology -- the
+         * leak v11.63 removed from the 401 challenge, reintroduced by a different
+         * route. The URL belongs in the log.
+         */
+        @Test
+        @DisplayName("never names the downstream host or port in the body")
+        void leaksNoInternalAddress() throws Exception {
+            for (String kind : List.of("refused", "dns", "timeout", "tls")) {
+                String response = mvc.perform(post("/probe/upstream/" + kind))
+                    .andReturn().getResponse().getContentAsString();
+
+                assertThat(response).as("the %s body", kind)
+                    .doesNotContain("customer-auth-service")
+                    .doesNotContain("8091")
+                    .doesNotContain("I/O error");
+            }
+        }
     }
 }
