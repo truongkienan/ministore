@@ -26,7 +26,7 @@ invariant guards are what grew, and they are the cheap half — `RestContractTes
 
 Plus **36** client spec files and **27** dashboard spec files under vitest.
 
-Totals: **1,203 backend tests, 529 client, 352 dashboard — 2,084.** **All three re-measured on
+Totals: **1,209 backend tests, 529 client, 352 dashboard — 2,090.** **All three re-measured on
 2026-12-18**, which is the first time the frontend figures were taken rather than carried
 forward: `npm test` in each app, 529 and 352 passed, both unchanged. The backend figure is summed
 from the thirteen per-module totals of a full `./mvnw test`, **zero failures and zero skips** —

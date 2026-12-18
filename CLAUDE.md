@@ -2540,7 +2540,7 @@ phases arrive (TASK-016).
   form. **Pass `order.hasBeenDelivered()` whenever you ask the machine anything**, or the
   two-argument answer silently reopens the hole — the dashboard DTO did, and no test caught
   it until one was written.
-- **2,084 automated tests, and CI runs ALL of them (v14.44, all three measured today).** **1,203 backend** against
+- **2,090 automated tests, and CI runs ALL of them (v14.46, all three measured today).** **1,209 backend** against
   real PostgreSQL, Redis, Kafka and MongoDB via Testcontainers - summed from the thirteen
   per-module totals in CI's own log for run 48340341469, not from a local run, with 3 skipped in
   payment-service - plus **529 client** and **352 dashboard** Angular specs. **TASK-163 put the

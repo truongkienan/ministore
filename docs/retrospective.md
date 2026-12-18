@@ -48,16 +48,23 @@ says otherwise.
 
 ### Capacity and operations
 
-- **One node cannot hold the whole system.** 4 CPU and ~5.3 GiB against ~4.2 GiB of requests, so a
-  single-node cluster runs a slice. A load test on a node already at 84% of its memory requests
-  measures the node, not the application.
+- **One node holds the whole system at rest and cannot sustain it.** **Corrected 2026-12-17
+  (v14.29), and it was wrong in BOTH directions before.** This said a single-node cluster "runs a
+  slice"; measured, all **19 pods reached Running AND Ready**, requests 4994Mi against 5422Mi
+  allocatable. What it cannot do is keep going — left running, services accumulate liveness-probe
+  restarts under CPU contention (inventory and customer-service reached **10 each**). So neither
+  "fits" nor "does not fit" was right, and a load test on a node at 92% of its memory requests
+  still measures the node rather than the application.
 - **The datastores are single-replica StatefulSets** with **no backups, no point-in-time recovery
   and no failover**, so a node drain is an outage. Accepted knowingly (Q-008) and stated plainly
   because anyone reading this as production-ready should stop there.
-- **Kafka retention is 7 days, not the documented 30.** No `NewTopic` calls `.config(...)`, so the
-  broker default applies — **a parked `.dlt` record is deleted after a week**, which is exactly the
-  record TASK-152 made alertable. TASK-214 covers it and needs an explicit `--alter`, because a
-  `NewTopic` config applies only at creation.
+- **~~Kafka retention is 7 days, not the documented 30~~ — DONE 2026-12-13 (v14.22), and verified
+  FROM THE BROKER.** All twelve topics now carry the documented retention. It took two changes,
+  because a `NewTopic` config applies **only at creation**: every declaration calls
+  `.config(RETENTION_MS_CONFIG, TopicRetention.forTopic(...))`, and `infra/kafka/apply-retention.sh`
+  does the `--alter` for topics that already existed. The values live once, in `TopicRetention` —
+  **four topics have multiple declarers and `order-events.dlt` has four**, so disagreement between
+  them would have been a silent coin toss.
 - **~~No image has been published~~ — DONE 2026-12-17 (v14.37).** Thirteen images at
   `ghcr.io/truongkienan/ministore/<service>:2d12f5b`, on one "Run workflow" decision from the
   owner. Re-verified **anonymously** on 2026-12-18: tags `2d12f5b` and `main` are readable with
