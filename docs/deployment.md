@@ -141,6 +141,12 @@ Everything else is in the base on purpose.
   cluster-only defects, and could not finish because the node cannot hold the whole system and the
   engine became unresponsive. What is verified is recorded against TASK-177; what is not is
   recorded here rather than implied.
-- **No PayPal webhook listener is registered**, because that needs a publicly reachable URL. The
-  endpoint is therefore inert, which is the correct state for something that moves money and
-  cannot prove who is calling.
+- **A PayPal webhook listener IS registered, and no genuine delivery has been received.**
+  Corrected 2026-12-18: this said no listener was registered "because that needs a publicly
+  reachable URL". **Registration needs no such thing** -- PayPal does not check reachability,
+  measured with a URL on RFC 2606's reserved `example.com`. So `PAYPAL_WEBHOOK_ID` is set and the
+  verification call against `/v1/notifications/verify-webhook-signature` now happens instead of
+  being short-circuited. **DELIVERY is what needs a reachable URL**, because PayPal signs only
+  what it transmits, so no genuine webhook has yet been verified end to end. The endpoint is
+  live and refuses everything that is not genuine, which is the correct state for something that
+  moves money.

@@ -45,7 +45,9 @@ after_approval() {
     printf 'order       : %s (%s)\n' "$ORDER_NUMBER" "$ORDER"
     printf 'paypal order: %s\n' "$PAYPAL_ORDER"
     printf 'settled     : %s\n' "$SETTLED"
-    printf '\nThe webhook half needs PAYPAL_WEBHOOK_ID and a publicly reachable URL.\n'
+    printf '\nThe webhook half: PAYPAL_WEBHOOK_ID is set and the verification call works.\n'
+    printf 'What is missing is a genuine DELIVERY -- PayPal signs only what it transmits,\n'
+    printf 'and a local stack has no publicly reachable URL. See paypal-webhook.sh.\n'
 
 }
 

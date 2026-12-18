@@ -535,6 +535,15 @@ phases arrive (TASK-016).
   fires, and the 503 is indistinguishable from an outage), and **burst is 50** so 60 slow
   requests barely exceed it. `limit-req-status-code: 429` on the controller ConfigMap is now a
   **required install step**, recorded in `base/ingress.yaml` and `docs/kubernetes.md`.
+- **A GUARD THAT PINS A SENTENCE PINS WHATEVER THAT SENTENCE BECOMES (v14.42).**
+  `E2EScenarioCatalogueTest` asserted `docs/e2e-scenarios.md` still contains **"Nothing here has
+  been executed yet"** - true on 2026-12-13 and **false from the moment TASK-183 ran the next
+  day**, after which five scenarios executed and the guard went on requiring the document to deny
+  it **for four days**. Re-anchored on the PROPERTY instead: that no expected result was written
+  with its outcome already known, which survives execution. **Seven documents also carried
+  v14.40's disproved claim** that a webhook listener needs a publicly reachable URL to register -
+  v14.11-v14.17's "the code was guarded and the prose was not", found by sweeping for the claim
+  rather than by remembering where it was written.
 - **A GREP THAT FINDS NOTHING BECAUSE THE FILE WAS NEVER READ IS IDENTICAL TO ONE THAT FINDS
   NOTHING BECAUSE THE DIRECTIVE IS MISSING (v14.41).** `kubectl exec ... -- cat
   /etc/nginx/nginx.conf` had the path rewritten by MSYS into `C:/Program Files/Git/etc/...`,
@@ -2534,7 +2543,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.41. Read the recent entries before starting a task — several record
+- Change Log is at v14.42. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
