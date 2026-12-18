@@ -3770,6 +3770,15 @@ Append every change here. Never edit or delete an entry above; supersede it with
     `ghcr.io/truongkienan/ministore/<service>:main`**, with an explicit
     `imagePullPolicy: IfNotPresent` on each. `main` is a MOVING tag - it exists on GHCR today
     alongside `2d12f5b` and is rewritten by every publish.
+  - **AND ONE OF THEM FORBIDS IT IN EXACTLY THESE WORDS**, which is sharper than the general
+    reasoning below and was found by sweeping the documents for strong claims rather than by
+    reading the manifests: `docs/docker.md` says **"`main` exists only so a human can pull 'the
+    current one' without looking up a SHA. Nothing should deploy from it"**, and its tagging
+    table marks `main` **mutable: yes** against the short SHA's **no**, directly above
+    **"The short SHA is the primary tag, and the only one a deployment should name."** So this
+    is not an inference from three documents' general advice - it is a rule written down, and
+    thirteen manifests breaking it. The contradiction is now noted beside the rule itself,
+    because a rule stated in one file and broken in another is how it survived six tasks.
   - **THREE DOCUMENTS ALREADY FORBID THIS, IN THEIR OWN WORDS.** `docs/kubernetes.md` line 92
     gives the deployment scheme as `<short-sha>` and lines 94-95 say a moving tag plus a rolling
     update "lets two nodes run different code under one name"; `docs/docker.md` line 82 calls a
