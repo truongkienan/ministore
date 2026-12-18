@@ -74,8 +74,19 @@ ministore:
   # only difference between testing and moving real money, so a misconfigured
   # deployment must fail safe rather than attempt real charges.
   #
-  # webhook-id is empty until TASK-107 registers a listener: the id is issued by
-  # PayPal when the URL is created, and that URL is not known until deployment.
+  # webhook-id defaults to EMPTY, and an empty one makes PayPalWebhookVerifier
+  # refuse every webhook -- the correct state for an endpoint that moves money
+  # and cannot prove who is calling it.
+  #
+  # CORRECTED 2026-12-18 (TASK-184): this comment used to say the id "is issued
+  # by PayPal when the URL is created, and that URL is not known until
+  # deployment". The second half is wrong. PayPal does NOT check that a webhook
+  # URL is reachable when a listener is registered -- measured, with a URL on
+  # RFC 2606's reserved example.com, which it accepted outright. So an id is
+  # obtainable without any deployment, and with one the verification call
+  # against /v1/notifications/verify-webhook-signature actually happens instead
+  # of being short-circuited. What still needs a publicly reachable URL is
+  # DELIVERY, because PayPal signs only what it transmits.
   storefront:
     base-url: ${STOREFRONT_BASE_URL}
 
