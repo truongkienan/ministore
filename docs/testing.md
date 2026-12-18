@@ -667,6 +667,62 @@ the only way to see it for real — the payment stays AUTHORIZED and waits for t
 has **not** been run against the live sandbox; its behaviour in this codebase comes from
 PayPal's documented shape, which `PayPalCaptureShapeTest` pins and the code says plainly.
 
+## The webhook half, and why it is not the same blocker as the approval — TASK-184
+
+TASK-184's expected result names the webhook path, and for the life of the project that was
+recorded as one blocker: "registering a listener needs a publicly reachable URL". **That is two
+claims and only the second is true.**
+
+**PayPal does not check that a webhook URL is reachable when a listener is registered.**
+Measured 2026-12-18: a URL on RFC 2606's reserved `example.com` was accepted outright and
+returned a real webhook id. So `PAYPAL_WEBHOOK_ID` was obtainable all along, without any
+deployment — and with it the verification path runs instead of being short-circuited. The
+blocker was a question nobody had asked, which is the third time that has been the real answer
+here (TASK-053's dataset, TASK-168's registry, and now this).
+
+**What the id unlocked is the code that had never executed.** `isWebhookConfigured` returning
+false short-circuited *every* call, so `/v1/notifications/verify-webhook-signature` had never
+been asked anything: `envelope()`, `fieldFor()` and the Authorization header were all unproven
+against the real API, and each is one character away from a verifier that refuses everything
+for the wrong reason — indistinguishable from working, for as long as nothing genuine arrives.
+`PayPalWebhookVerifierLiveTest` closes that, and it found the thing worth knowing:
+
+**PayPal answers HTTP 200 for a forged signature, not a 4xx.** `{"verification_status":
+"FAILURE"}` arrives with a 200. So a verifier that trusted the HTTP status — the obvious way to
+write it, and what `.retrieve()` encourages by throwing on an error status — would treat **every
+forged webhook as genuine**. The production class reads the field, and that premise is now
+pinned beside the behaviour rather than resting on a fact nobody rechecked.
+
+**A boolean cannot tell a refusal from a misunderstanding, and the first draft of that test
+claimed it could.** `isGenuine` returns false both when PayPal checked the signature and
+rejected it, and when the request was malformed, threw on a 4xx and fell into the catch block.
+A broken `fieldFor()` produces the second and the forged-signature test passes either way —
+confirmed by probe, where breaking the hyphen mapping left two of the three tests green. The
+two paths log different things, so the log is the discriminator. Asserting on a log line is
+usually weak; here it is the only observable that separates the two.
+
+**What remains needs a genuine delivery, and nothing substitutes for one.** PayPal signs the
+exact bytes it transmits, and the signature is not retrievable: probed, a stored webhook event
+exposes `self` and `resend` and **no transmission sub-resource**, so the five signed headers
+exist nowhere but in the delivery itself. A local stack has no publicly reachable URL, so the
+delivery cannot land here.
+
+`infra/e2e/paypal-webhook.sh replay <dir>` is the way across once one has been captured, and
+**a replay is not a weaker proof than a tunnel**: PayPal's verification endpoint is asked about
+a transmission id, a timestamp, a signature and a body, and it neither knows nor cares which
+socket carried them. The replay exposes nothing of this machine, where a tunnel exposes
+payment-service to the internet, so it is the smaller of the two for an identical result. Use
+`--data-binary`, never `-d`: `-d` strips newlines and a body differing by one whitespace
+character verifies as FAILURE with nothing to say why.
+
+**The refund shape is measured now, where v11.81 recorded it as the one thing in Phase 10 that
+was not.** A USD 1.00 partial refund of capture `25F61164JC8280806` returned refund
+`15662905Y8742670R`, and the event confirms what that entry inferred from the documentation:
+for `PAYMENT.CAPTURE.REFUNDED` the `resource.id` is the **refund** id and the capture comes from
+the `up` link. Reading `resource.id` as the capture finds no payment and silently never applies
+the refund. **The event took ~25 seconds to appear** in `webhooks-events`, which is worth
+knowing before concluding that none was generated.
+
 ## The end-to-end runs are scripted, not narrated — TASK-169
 
 `infra/e2e/` holds five scripts, committed so that "it works" is repeatable rather than a claim
@@ -678,7 +734,8 @@ about one afternoon:
 | `dashboard-admin.sh` | E2E-05, administrative flows and permission enforcement (TASK-186) |
 | `failure-scenarios.sh` | E2E-03, out-of-stock and cancellation (TASK-187) |
 | `smoke-load.sh` | E2E-06, latency baseline and the cache (TASK-188) |
-| `paypal-flow.sh` | E2E-02, the PayPal run (TASK-184) — **written, not yet runnable**: its one manual step needs a sandbox payer sign-in |
+| `paypal-flow.sh` | E2E-02, the PayPal run (TASK-184) — **run 2026-12-17**, capture path signed off below |
+| `paypal-webhook.sh` | TASK-184's webhook half: show, register or repoint the listener, and replay a genuine delivery |
 | `register-service-clients.sh` | the one bootstrap step a fresh database needs |
 
 **The refusal scripts are the ones worth reading.** `dashboard-admin.sh` grants a role **exactly

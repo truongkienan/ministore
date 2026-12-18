@@ -499,11 +499,38 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **THE PLAN IS FINISHED EXCEPT FOR ONE HALF OF ONE TASK (2026-12-17/18, v14.38).** 217 tasks,
-  and the only work left is **TASK-184's WEBHOOK**: `PAYPAL_WEBHOOK_ID` is blank because
-  registering a listener needs a **publicly reachable URL**, which a local stack does not have.
-  Everything else closed. **Four things cleared in one day, and three of them were never the
-  blockers they were recorded as.**
+- **THE PLAN IS FINISHED EXCEPT FOR ONE DELIVERY (2026-12-18, v14.40).** 217 tasks. The only
+  work left is **the genuine POST in TASK-184's webhook half** - and that is narrower than it
+  was this morning, because **the blocker was two claims and only one is true.**
+  **PayPal does NOT check that a webhook URL is reachable when a listener is registered** -
+  measured, with a URL on RFC 2606's reserved `example.com`, accepted outright. So
+  `PAYPAL_WEBHOOK_ID` was obtainable all along and **is set now**, which means the verification
+  call against `/v1/notifications/verify-webhook-signature` **actually happens** rather than
+  being short-circuited - code that had never executed in the life of the project.
+  **What still needs a publicly reachable URL is DELIVERY**, because PayPal signs only what it
+  transmits and the signature is not retrievable from the API (probed: a stored event exposes
+  `self` and `resend` and **no transmission sub-resource**). `infra/e2e/paypal-webhook.sh
+  replay` crosses that gap once a delivery has been captured. **Capturing one means routing a
+  sandbox event to a receiver outside this machine, which is rule 5's second blocker.**
+  **FIVE THINGS CLEARED IN TWO DAYS AND FOUR WERE NEVER THE BLOCKERS THEY WERE RECORDED AS** -
+  TASK-053's dataset, TASK-168's registry, TASK-181's ingress, and now this one's webhook id.
+  The pattern is not bad luck: each was a question nobody had asked.
+- **PAYPAL ANSWERS HTTP 200 FOR A FORGED WEBHOOK SIGNATURE, NOT A 4xx (v14.40).**
+  `{"verification_status":"FAILURE"}` arrives with a **200**, so a verifier that trusted the
+  HTTP status - the obvious way to write it, and what `.retrieve()` encourages by throwing on an
+  error status - would treat **every forged webhook as genuine**. `PayPalWebhookVerifier` reads
+  the field, and that premise is now pinned beside the behaviour. **And a boolean cannot tell a
+  refusal from a misunderstanding**: `isGenuine` returns false both when PayPal rejected the
+  signature and when the request was MALFORMED and threw on a 4xx - breaking `fieldFor()`'s
+  hyphen mapping left **two of the three tests green**, so the forged-signature test cannot see
+  a broken envelope, which that class's first draft claimed it could. The LOG is the only
+  observable that separates the two paths.
+- **v11.81's ONE UNMEASURED SHAPE IN PHASE 10 IS MEASURED (v14.40).** A USD 1.00 partial refund
+  returned refund `15662905Y8742670R`, and the event confirms what that entry inferred from the
+  documentation: for `PAYMENT.CAPTURE.REFUNDED` the `resource.id` is the **refund** id and the
+  capture comes from the **`up` link**. Reading `resource.id` as the capture finds no payment and
+  **silently never applies the refund**. The event took **~25 seconds** to appear in
+  `webhooks-events`, worth knowing before concluding none was generated.
 - **CI DIED ON BILLING AND THE FIX WAS TO GO PUBLIC (v14.35).** GitHub refused every job -
   **all six checks failing in 2 SECONDS**, which is the signature, since a real failure takes
   11-13 minutes and only the DURATION distinguishes them in `gh pr checks`. Cause: exactly
@@ -2481,7 +2508,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.39. Read the recent entries before starting a task — several record
+- Change Log is at v14.40. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
