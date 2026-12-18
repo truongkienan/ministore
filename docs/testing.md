@@ -715,6 +715,18 @@ payment-service to the internet, so it is the smaller of the two for an identica
 `--data-binary`, never `-d`: `-d` strips newlines and a body differing by one whitespace
 character verifies as FAILURE with nothing to say why.
 
+**THE REGISTERED LISTENER POINTS AT A URL THAT DISCARDS, AND THAT HAS ONE COST WORTH KNOWING.**
+`https://example.com/...` answers but does nothing, so every delivery is effectively lost. PayPal
+deactivates a listener that keeps failing, and **the API exposes no way to check**: a webhook
+object returns only `event_types`, `id`, `links` and `url` -- no `status`, no `active` -- and a
+stored event returns only `self` and `resend`, with `status` absent. Probed twice, on both the
+list and the single-event endpoint.
+
+So if the verification call ever starts failing for no apparent reason, **re-register before
+debugging the code**: `./infra/e2e/paypal-webhook.sh status` shows what exists and `register`
+replaces or repoints it. This is a caveat rather than an observed failure -- nothing has
+deactivated yet -- and it is recorded because an id that silently stops being valid would read
+exactly like the verifier breaking.
 **The refund shape is measured now, where v11.81 recorded it as the one thing in Phase 10 that
 was not.** A USD 1.00 partial refund of capture `25F61164JC8280806` returned refund
 `15662905Y8742670R`, and the event confirms what that entry inferred from the documentation:
