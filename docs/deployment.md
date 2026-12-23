@@ -8,7 +8,7 @@ which is the part with a sharp edge in it.
 | Version | v1.0 |
 | Created | 2026-12-13 |
 | Covers | TASK-193 — the operational guides |
-| Status | Written from the manifests and the Flyway configuration. **The full stack has not been deployed end to end** — see "What has not been done" |
+| Status | Written from the manifests and the Flyway configuration, then checked against the cluster run. **The full stack reaches Ready in-cluster and cannot be sustained on this node** (corrected 2026-12-23) — see "What has not been done" |
 
 This was a 5-line placeholder promising to be "filled in by Phase 17 and Phase 20". Phase 17 is
 complete and this is Phase 20.
@@ -140,11 +140,21 @@ Everything else is in the base on purpose.
   carrying no credentials: `api-gateway` returns tags `2d12f5b` and `main`. Anonymous is the
   strong form of the check — it proves both that the images exist and that the packages are
   public, which is what made TASK-168's own `imagePullSecrets` patch dead weight.
-- **The full stack has not been deployed end to end.** TASK-177 applied the manifests to Docker
-  Desktop's Kubernetes and got the frontends and four datastores to Running, found and fixed three
-  cluster-only defects, and could not finish because the node cannot hold the whole system and the
-  engine became unresponsive. What is verified is recorded against TASK-177; what is not is
-  recorded here rather than implied.
+- **The full stack HAS reached Ready in-cluster; what it has not done is STAY there. Corrected
+  2026-12-23.** This bullet said "has not been deployed end to end" and that the node "cannot hold
+  the whole system" -- both were superseded on 2026-12-14 by Change Log v14.29 and went uncorrected
+  for nine days. `kubectl apply -k deploy/k8s/overlays/local` brought **all 19 pods to Running AND
+  Ready**, with memory requests of **4994Mi against 5422Mi allocatable**, and **E2E-01 steps 1-12
+  pass in-cluster**. The honest claim is therefore neither "fits" nor "does not fit" but **"reaches
+  Ready and cannot be sustained"**: left running for roughly forty minutes, services accumulate
+  liveness-probe restarts as eleven JVMs contend for 4 CPUs -- inventory-service and
+  customer-service reached **10 restarts each**, address-service 7, catalog-service 5, api-gateway
+  3 -- and step 13 (add-to-cart) fails with `UPSTREAM_UNAVAILABLE` whenever
+  internal-identity-service happens to be mid-restart. **Nothing is misconfigured; the node is too
+  small**, so the fix is more CPU or fewer services per node, not a manifest change. The full
+  measurements and the two things still unexercised (a sustained stack, and host port publishing,
+  which needs a kind cluster created with `extraPortMappings`) are in `kubernetes.md`'s "What has
+  NOT been run".
 - **A PayPal webhook listener IS registered, and no genuine delivery has been received.**
   Corrected 2026-12-18: this said no listener was registered "because that needs a publicly
   reachable URL". **Registration needs no such thing** -- PayPal does not check reachability,

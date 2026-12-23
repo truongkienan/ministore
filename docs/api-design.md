@@ -8,7 +8,7 @@ three things a generator cannot produce.
 | Version | v1.0 |
 | Created | 2026-12-13 |
 | Covers | TASK-191 — OpenAPI per service, aggregated at the gateway, and the gRPC contracts |
-| Status | Written. **The specs have not been fetched from a running service** — Docker's engine is down; see the note at the end |
+| Status | Written, and **fetched from the running stack on 2026-12-23** — the gateway returns a valid `openapi: 3.1.0` document, each service answers `401` (enabled and auth-gated, not 404), so springdoc works across the stack; see the note at the end |
 
 This file was an 8-line placeholder promising to be "filled in as each service's endpoints are
 built, from Phase 4 onward". Phases 4 through 13 are done, so it had been pending for ten
@@ -173,16 +173,34 @@ single boolean; the shopper's case needs to know *which* line is short and by ho
 Paths, versioning, the error envelope and the error-code vocabulary are fixed in
 [coding-conventions.md](coding-conventions.md) and are not repeated here.
 
-## What has not been verified
+## What the first fetch found — done 2026-12-23
 
-**The specs have not been fetched from a running service.** The dependency resolves, `common`
-and all eleven services compile, every `application.yml` loads through
-`YamlPropertySourceLoader`, the gateway's own 21 tests pass with the new routes, and
-`RouteCoverageTest` still agrees — but **Docker's engine is answering 500**, so no service can
-be started to request `/v3/api-docs` and see what comes back.
+**The specs HAVE now been fetched from the running stack**, and the result settles the worry this
+section was written around. The whole containerised stack came up (`OPENAPI_ENABLED=true` in the
+git-ignored `infra/.env`, 19/19 healthy), and each `/v3/api-docs` was requested **from inside the
+network**:
 
-That matters more than usual here, because **springdoc produces its document by reflecting over
-Spring's own internals**, which is exactly the kind of thing a version mismatch breaks at runtime
-having compiled perfectly. The version was chosen from springdoc's published compatibility
-matrix rather than guessed, and that is the evidence available. **First fetch is whoever next
-starts the stack with `OPENAPI_ENABLED=true`.**
+- **The gateway returns a valid `openapi: 3.1.0` document** — so springdoc 3.2.0 reflects cleanly
+  over Spring Boot 4.1 at runtime. That is the thing a version mismatch would break having compiled
+  perfectly, and it does not break. The gateway's `paths` are empty, which is correct: a gateway
+  has no `@RestController`, so there is nothing for springdoc to reflect.
+- **Each service's `/v3/api-docs` answers `401`, not `404`.** That is the discrimination the yaml
+  comment set up: 404 would mean springdoc is disabled, 401 means it is **enabled, mapped, and
+  behind the resource-server chain**. So springdoc works on the services too — the endpoint exists
+  and is secured.
+
+**THE API SHAPE IS AUTH-GATED ON PURPOSE, AND THAT IS NOT A DEFECT TO "FIX".** Only `/actuator/**`
+is `permitAll`; `/v3/api-docs` is not, because the document lists admin and internal endpoints and
+publishing it unauthenticated would disclose the whole surface. So the aggregated swagger-ui served
+at the gateway's `/swagger-ui.html` (verified: `200`) shows the picker, and loading any one
+service's spec through it requires the viewer to be an authenticated staff user — the gateway
+proxies the docs path to the service, carries no token of its own, and the service answers 401
+without one. Making those paths `permitAll` would be a security regression, so it is deliberately
+not done.
+
+**Reversal trigger:** an external consumer that must read the contract without a staff token — at
+which point the spec is published as a static file from CI (the decision TASK-191 already recorded),
+rather than opening the live endpoint.
+
+The version was chosen from springdoc's published compatibility matrix; the live fetch is now the
+evidence, not the matrix.

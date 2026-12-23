@@ -93,7 +93,7 @@ inside is perfectly healthy. The **gRPC ports are covered only by the Dockerfile
 |---|---|---|
 | **Services on the host** | `./start-all.sh` | Normal development: fast restarts, a debugger attaches, one service at a time |
 | **Everything in containers** | `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml up -d --build` | Checking that the containerised topology works — service names, health gates, startup ordering (TASK-166, TASK-167) |
-| **Kubernetes** | `kubectl apply -k deploy/k8s/overlays/local` | Checking the manifests. **The node cannot hold the whole stack** — see `docs/deployment.md` |
+| **Kubernetes** | `kubectl apply -k deploy/k8s/overlays/local` | Checking the manifests. **The stack reaches Ready and cannot be sustained on this node** (corrected 2026-12-23; v14.29 measured 19/19 pods Ready, then liveness restarts under CPU contention) — see `docs/deployment.md` |
 
 **Both Compose files are required and the order matters**: the infrastructure file joins the named
 `ministore` network, and the app file's explicit topology must win over a developer's
@@ -106,6 +106,26 @@ localhost-shaped `.env`. `env_file` is read **before** `environment`, which is w
 the broker, so the handshake succeeds and every produce and consume fails; a containerised
 redis-state client needs **6379**, not the 6380 host mapping; and the frontends build from
 `../frontend/<app>`, because the root `.dockerignore` excludes `frontend/`.
+
+
+**THE CONTAINERISED COLD START IS VERIFIED, AND ITS ONE PREREQUISITE IS FREE RAM (2026-12-23).**
+`up -d --wait` brought **19 of 19 containers to healthy in 2 minutes 58 seconds with zero
+restarts**. It had failed three times before that (Change Log v13.2, v13.3) and **not once because
+a health check failed** — each died with the Docker engine answering **502 while Compose polled
+container state**. The cause was the host, measured twice: v14.20 found it at **1.3 GB free** with
+`vmmemWSL` holding 5.2 GB, and on 2026-12-23 it was at **3,171 MB free**. Both times
+**`wsl --shutdown` reclaimed it** — to 7.1 GB and 6,555 MB respectively — and the second time the
+cold start then passed first try.
+
+So if a cold start hangs or the engine starts answering 502, **check free memory before suspecting
+the compose files**. On this host, with nothing else running, the nineteen containers want roughly
+6 GB. `wsl --shutdown` is safe here: `docker-desktop` is the only distro, and Docker Desktop
+restarts its backend on the next `docker` command.
+
+**And when checking whether it worked, filter on the right project name.** `docker ps --filter
+label=com.docker.compose.project=infra` returns **nothing** while all nineteen run: the project is
+**`ministore`**, not the `infra/` directory the files live in. A filter that matches nothing is
+indistinguishable from a stack that is not there.
 
 ## Reading the API
 

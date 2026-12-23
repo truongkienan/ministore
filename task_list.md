@@ -1297,6 +1297,36 @@ and puts everything in CI.
     - **BUT THAT CAUSAL LINK IS REASONED, NOT MEASURED, AND THE RECORD SHOULD SAY SO.** The mechanism is certain - `MaxRAMPercentage` of an unlimited cgroup is `MaxRAMPercentage` of the VM - but "this is why the engine died four times" is an inference until a cold start runs green with the limits in place. **The engine has not come back since** (`docker desktop restart` returns while the API stays unreachable), so the measurement is pending and so is the expected result. **Three attributions of mine were too quick here**: I called the instability "an environment limit rather than a defect" twice and recorded it as such, when an unlimited-memory JVM times eleven is squarely my own file's doing. The environment is small, but I had also loaded it badly.
     - **WHAT REMAINS**: a clean `docker compose -f docker-compose.yml -f docker-compose.app.yml up -d` reaching thirteen healthy containers with no manual restart, on an engine that stays up. **Do that first with the memory limits now in place** - and if it still fails, `docker info --format '{{.MemTotal}}'` against 11x512m plus the datastores is the number to compare, because the limits only help if the total fits. Resume by checking `docker version` answers first, then `up -d` (the images are built), then `docker ps` for thirteen `(healthy)`.
 
+    - **UPDATE 2026-12-23 (v14.47): DONE. THE MECHANISM WAS NEVER BROKEN - THE MACHINE WAS.**
+      One clean `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml up -d
+      --wait` brought **19 of 19 containers to healthy in 2 minutes 58 seconds with ZERO restarts
+      across all nineteen**, engine up throughout. That is this task's expected result - "a cold
+      start succeeds without manual restarts" - and **no code and no compose change was needed to
+      get it**: the thirteen health checks, the measured `start_period` figures and the eleven
+      `service_healthy` gates are exactly as this task built them on 2026-12-11.
+      **WHAT CHANGED IS THE HOST, AND v14.20 HAD ALREADY MEASURED IT.** The three failed attempts
+      (v13.2, v13.3) died on an engine returning **502 while Compose polled container state**, and
+      v14.5 generalised that into "the memory limits did not prevent a fifth engine crash". v14.20
+      found the actual cause - the host at **1.3 GB free**, `vmmemWSL` holding 5.2 GB beside a
+      second project's cluster - and recorded that `wsl --shutdown` returned **7.1 GB**. Today the
+      host was at **3,171 MB free**; the same shutdown returned it to **6,555 MB**, reproducing
+      that measurement, and the cold start then passed on the first attempt.
+      **SO THIS IS THE FIFTH INSTANCE OF THE PATTERN v14.40 NAMED** - TASK-053's dataset,
+      TASK-168's registry, TASK-181's ingress, TASK-184's webhook id, and now this one. Each was
+      recorded as blocked; each was a question nobody had asked. **This one cost twelve days**
+      (2026-12-11 to 2026-12-23) with the task at IN PROGRESS while what it was waiting for was
+      three gigabytes of RAM.
+      **AND THE FIRST READING OF THE RESULT WAS WRONG, WHICH IS WORTH RECORDING.** `docker ps
+      --filter label=com.docker.compose.project=infra` returned **zero containers** while nineteen
+      were running and healthy: the project is named `ministore`, not after the directory. That is
+      v14.41's lesson again - a filter that matches nothing looks identical to a stack that is not
+      there - and the only reason it was not reported as a failed cold start is that the instrument
+      was checked before the conclusion.
+      **WHAT IS NOT CLAIMED:** the images were built on 2026-12-14/15, so this run proves the
+      ORDERING mechanism, which is entirely Compose-level, rather than that today's `common` boots
+      in a container. CI covers that separately - the 2026-12-18 backend run loaded every
+      `@SpringBootTest` context on TASK-218's code.
+
 - **TASK-168 — Image tagging and registry strategy**
   - Description: define the image naming and version tagging scheme and push to a registry for Kubernetes to consume.
   - Dependencies: TASK-167
@@ -1627,6 +1657,33 @@ and puts everything in CI.
 
 **Objective:** define NGINX's role explicitly and configure it.
 **Why here:** it fronts the system that Phases 16 and 17 deploy.
+
+    - **UPDATE 2026-12-23 (v14.48): DONE. THE EXPECTED RESULT IS MET AND THE REMAINING LIMITS ARE
+      HARDWARE.** This task's expected result is "`docs/kubernetes.md` contains a verified deployment
+      procedure", and it does: Prerequisites, six numbered steps, a failure-by-failure table, and a
+      "What has NOT been run" section. The procedure was executed - **all 19 pods Running and Ready**
+      on 2026-12-14, three cluster-only defects found and fixed, **E2E-01 steps 1-12 in-cluster**,
+      and the Ingress verified against five Compose counterparts.
+      **RE-RUN TODAY AS A CONTROLLED TEST, BECAUSE v14.29's VERDICT HAD A CONFOUNDER.** That run
+      blamed CPU contention, and it happened on the host v14.20 had just measured at **1.3 GB free** -
+      and memory pressure presents exactly like CPU contention, since a swapping JVM misses its probe
+      deadline the same way a starved one does. So the question was worth asking rather than
+      inheriting. `kubectl apply -k deploy/k8s/overlays/local` with **nothing else running**:
+      **12 of 19 Ready**, not 19. The six datastores, both frontends, api-gateway, address-service
+      and notification-service reached Ready with **zero restarts**; the other **seven JVM services
+      sat at 0/1 with 3 restarts each**, failing their startup probes.
+      **SO v14.29 STANDS AND TODAY SHARPENS IT**: "reaches Ready and cannot be sustained" is
+      confirmed, and reaching Ready **at all** depends on free memory at apply time. The host showed
+      **2,410 MB free** when the overlay was applied, because **WSL does not hand memory back to the
+      host when containers stop** - `docker compose down` freed it inside the VM, not outside, so
+      "stop Compose first" is NOT a way to give the cluster more room. **The two candidate causes
+      cannot be separated on one machine**, and this entry says so rather than picking the one that
+      reads better.
+      **WHAT REMAINS NEEDS HARDWARE, NOT A DECISION** - more CPU or fewer services per node for the
+      sustained run, and a kind cluster created with `extraPortMappings` for host port publishing,
+      which Docker Desktop's managed cluster cannot be given. Both are rule 5's first kind: something
+      only the owner can supply. The procedure itself is verified, so the task is closed rather than
+      left open against a machine that cannot change.
 
 - **TASK-178 — Decide NGINX's role in the architecture**
   - Description: distinguish the three possible roles and choose deliberately: serving the built Angular static files, acting as the edge reverse proxy in front of the API gateway, and acting as the Kubernetes ingress controller. Document how NGINX and Spring Cloud Gateway divide responsibility, so the two do not duplicate each other (NGINX handles transport concerns such as TLS, compression, static assets, and rate limiting; the gateway handles application concerns such as routing, token validation, and per-route policy).
@@ -2310,6 +2367,40 @@ and puts everything in CI.
       service can be started to request `/v3/api-docs`. That matters more than usual because
       **springdoc builds its document by reflecting over Spring's internals**, which is exactly
       what a version mismatch breaks at runtime having compiled perfectly.
+
+    - **THAT REASON EXPIRED, AND IT WAS READ BACK AS STILL TRUE FOR TWELVE DAYS (noted 2026-12-23).**
+      The bullet above blocks the fetch on "the Docker engine is answering 500". The engine has been
+      up since at least 2026-12-14 (TASK-177 deployed to the cluster through it) and on 2026-12-23 it
+      ran **19 of 19 Compose containers to healthy**. `docs/api-design.md` carries the same reason in
+      **two places** - its status table and its "What has not been verified" section - and the second
+      ends with the instruction **"First fetch is whoever next starts the stack with
+      `OPENAPI_ENABLED=true`."** That is v14.44's shape exactly: a reason that stops being true, left
+      in place, and obeyed afterwards.
+      **WHAT IS AND IS NOT ESTABLISHED SO FAR.** Checked by reading, not by running: springdoc comes
+      from `common` as **`springdoc-openapi-starter-webmvc-ui`**, and api-gateway is
+      **`spring-cloud-starter-gateway-server-webmvc`** - the SERVLET flavour - so the webmvc starter
+      is the right one for it. That hypothesis (a reactive gateway given a webmvc starter would
+      produce no document) is **disproved rather than confirmed**, and is recorded because it was
+      worth asking: `OPENAPI_ENABLED` is `false` in every service and absent from `infra/.env`, so
+      **not one line of the springdoc path has ever executed in this project**.
+      **NEXT CONCRETE STEP:** append `OPENAPI_ENABLED=true` to the git-ignored `infra/.env`, bring the
+      Compose stack up, and request `/v3/api-docs` from all eleven services **from inside the
+      network** (v13.1 - host port forwarding degrades before the engine does), plus
+      `/swagger-ui.html` on the gateway for the aggregation half. Then correct both places in
+      `docs/api-design.md` and remove the flag again.
+      **DONE 2026-12-23 (v14.49): FETCHED, AND THE WORRY IS DISPROVED.** The whole stack came up
+      (19/19 healthy, `OPENAPI_ENABLED=true` in the git-ignored `infra/.env`) and every `/v3/api-docs`
+      was requested from INSIDE the network. **The gateway returns a valid `openapi: 3.1.0` document**
+      - so springdoc 3.2.0 reflects cleanly over Spring Boot 4.1 at runtime, which is the version
+      mismatch this bullet feared and it does not happen; its `paths` are empty because a gateway has
+      no `@RestController`. **Each service answers `401`, not `404`** - the yaml comment's own
+      discrimination: 404 = disabled, 401 = enabled, mapped and behind the resource-server chain. So
+      springdoc works on the services too and the API shape is auth-gated **on purpose** (only
+      `/actuator/**` is permitAll, and the document lists admin and internal endpoints). The
+      aggregated swagger-ui at the gateway's `/swagger-ui.html` returns `200`; loading a service's
+      spec through it needs an authenticated staff viewer, which is correct rather than a defect.
+      `OPENAPI_ENABLED` was removed from `infra/.env` again afterwards. `docs/api-design.md` corrected
+      in both places.
 
 - **TASK-192 — Authentication and authorization documentation**
   - Description: finalize `docs/authentication.md`, including the domain separation, token strategy, permission model, and service-to-service authentication as implemented.
@@ -3903,3 +3994,6 @@ Append every change here. Never edit or delete an entry above; supersede it with
 | 2026-12-18 | v14.44 | **TASK-218 IS DONE, AND THE REASON IT GOT DONE IS ITSELF THE LESSON.** Its Status, written an hour earlier, said "not fixed in the run that found it" because the fix touches `common` and needs a full re-verification - sound while Maven was busy with the suite, and **false the moment the suite finished**. A reason that expires is not a blocker. `GlobalExceptionHandler` gained `handleUpstreamIo`, and **the same request that answered `500 INTERNAL_ERROR` answers `503 UPSTREAM_UNAVAILABLE`** - verified against api-gateway started alone with every downstream absent, probed over HTTP, not through a handler call. **THE SPLIT IS 503 FOR CANNOT-CONNECT AND 504 FOR TIMED-OUT.** A refused connection carried nothing out, so a retry is safe; a read timeout **was accepted and may already have been carried out**, so calling it 'unavailable' would invite a caller to retry a write that happened. Any other I/O cause **keeps the catch-all's 500**: calling an unknown failure retryable is the expensive way to be wrong. **THE STACK TRACE IS GONE TOO**, which is a side effect worth having - every unreachable-downstream request used to print a full trace at ERROR, so an outage flooded the log with the one event least needing one; it is a single WARN line now, carrying the URL and the correlation id, **with the URL in the log and never in the body** (v11.63's 401 leak by another route). **4 of 4 probes caught, each by its own assertion**, the sharpest being that a handler declared for `ConnectException` - the obvious thing to write, and what the stack trace suggests - leaves **all three mappings broken** while compiling and reading correctly, because `@ExceptionHandler` matches the THROWN type and never the cause. | TASK-218 |
 | 2026-12-18 | v14.45 | **TASK-219 RAISED: THE MANIFESTS SHIP THE MOVING TAG THREE DOCUMENTS FORBID.** All thirteen base manifests reference `<service>:main` with `imagePullPolicy: IfNotPresent`. `main` is rewritten by every publish, and **three documents already argue against exactly this** - `kubernetes.md` lines 94-95, `docker.md` line 82, `deployment.md` lines 27-28, all saying a moving tag plus a rolling update lets two nodes run different code under one name. **THE PULL POLICY MAKES IT WORSE, NOT BETTER**: `IfNotPresent` means a node holding a cached `main` **never re-pulls it**, so `kubectl rollout restart` recreates pods on the OLD image and reports success. v13.5 recorded this as the sharper of its two reasons for banning `:latest`, and then the manifests shipped its equivalent. **LATENT, NOT ACTIVE**: the images were published exactly once, so `main` has not moved and no node can hold a stale copy - the defect arrives with the SECOND publish. **AND `:main` IS LOAD-BEARING**, which is what makes this a real disagreement rather than an oversight: TASK-177 deployed with NOTHING published, by tagging local images `:main` and letting `IfNotPresent` find them in the shared containerd store (v14.5), so pinning the base would break the only deployment path ever verified. The resolution is kustomize's `images:` transformer - no moving tag in the base, `newTag: main` in the local overlay with its reasoning beside it. **Deferred with a reason checked against v14.44's lesson that a reason can expire: this one does not.** It changes the only verified deployment path, so it needs the cluster up and all nineteen pods re-checked - a cluster session, not a manifest edit. | TASK-219 |
 | 2026-12-18 | v14.46 | **TASK-219 IS DONE, AND THE DEFERRAL WAS WRONG FOR THE SECOND TIME IN ONE RUN.** v14.44 had just recorded TASK-218 being deferred on a reason that expired; this task's Status, written minutes later, makes the same mistake in a new costume - it claimed verification needed the cluster up and nineteen pods re-checked. **It needed a diff.** With the local overlay pinning the tag back to `main`, the overlay's BUILT OUTPUT is byte-identical, so the deployment path provably cannot have moved: `kubectl kustomize` before and after, **2,414 lines, zero differences**, no cluster involved. **The thirteen base manifests now name `:set-by-overlay`**, which no registry holds, and `overlays/local` pins each back through kustomize's `images:` transformer - **the placeholder is the load-bearing half**, since an overlay that forgets to pin fails with an ImagePullBackOff naming a tag that says what is wrong, rather than deploying something nobody chose. **AND THE EXISTING GUARD STATED THE RIGHT REASON WHILE CHECKING THE WRONG THING**: `noManifestPinsAMovingTag` has failed with the words "a moving tag plus a rolling update lets two nodes run different code under one name" since TASK-172, and only ever checked `:latest` - so thirteen manifests sat on `:main` for six tasks **with a green guard directly above them whose own message condemned it.** The new assertion covers the class: no tag a publish rewrites, plus that an overlay pins every image. **3 of 3 probes caught, by two different assertions** - `:main` and `:nightly` both fire the tag check, a dropped overlay pin fires the pinning check. | TASK-219 |
+| 2026-12-23 | v14.47 | **TASK-167 IS DONE AND THE COLD-START MECHANISM WAS NEVER BROKEN - THE HOST WAS.** One clean `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml up -d --wait`: **19 of 19 containers healthy in 2m58s, ZERO restarts across all nineteen**, engine up throughout, **no code and no compose change**. The thirteen health checks and eleven `service_healthy` gates are exactly as built on 2026-12-11; three attempts (v13.2, v13.3) had died on an engine returning **502 while Compose polled container state**. **v14.20 had already measured the cause and nobody went back** - host at 1.3 GB free, `wsl --shutdown` returning 7.1 GB. Today: **3,171 MB free -> 6,555 MB**, then first-attempt success. **FIFTH INSTANCE OF v14.40's PATTERN** (TASK-053, TASK-168, TASK-181, TASK-184's webhook id), and this one **cost twelve days at IN PROGRESS while waiting for three gigabytes of RAM**. **AND THE FIRST READING WAS WRONG:** `--filter label=com.docker.compose.project=infra` reported **zero containers** with nineteen healthy, because the project is `ministore` not the directory name - v14.41's broken instrument again, caught only because the instrument was checked before the conclusion. **ALSO FOUND BY SCANNING EVERY TASK ENTRY FOR A DONE-MARKER RATHER THAN LISTING BLOCKERS FROM MEMORY:** the status section said one delivery remained while **TASK-167 and TASK-177 were both open**, v14.33's lesson repeating. `docs/deployment.md` carried an eleventh stale claim in **two places** - its bullet and its status table - both saying the stack "has not been deployed end to end", superseded by v14.29 nine days earlier. |
+| 2026-12-23 | v14.48 | **TASK-177 IS DONE, AND ITS VERDICT WAS RE-RUN RATHER THAN INHERITED.** The expected result - a verified deployment procedure in `docs/kubernetes.md` - is met: steps, a failure table, and an honest "what has NOT been run". v14.29's "cannot be sustained" blamed **CPU contention** and ran on the host v14.20 had measured at **1.3 GB free**, and a swapping JVM misses a probe deadline exactly like a starved one - so the confounder was worth testing. Re-applied with **nothing else running: 12 of 19 Ready**, not 19. Datastores, both frontends, api-gateway, address and notification reached Ready with **zero restarts**; **seven JVM services sat at 0/1 with 3 restarts each**. **So v14.29 stands and is sharpened**: reaching Ready at all depends on free memory at apply time, and **`docker compose down` does NOT give the cluster room** - WSL frees memory inside the VM, not to the host, which showed **2,410 MB free** at apply. **The two causes cannot be separated on one machine and the entry says so.** What remains is hardware: more CPU, or a kind cluster with `extraPortMappings` that Docker Desktop's managed cluster cannot be given. **Rule 12 amended a TENTH time** after a thirteenth repetition - cause: a seven-paragraph bold-headed report, the third amendment's ban, for the third time. |
+| 2026-12-23 | v14.49 | **THE OPENAPI SPECS WERE FETCHED FROM THE RUNNING STACK AT LAST, AND THE WORRY IS DISPROVED.** `docs/api-design.md` had said "not been fetched... Docker's engine is answering 500" and ended "first fetch is whoever next starts the stack" - a reason that expired and sat unread while the engine ran for nine days. Fetched from INSIDE the network with `OPENAPI_ENABLED=true` in the git-ignored `.env`: **the gateway returns a valid `openapi: 3.1.0` document**, so springdoc 3.2.0 reflects cleanly over Spring Boot 4.1 at runtime - the exact failure a version mismatch would cause, and it does not. Gateway `paths` are empty because a gateway has no `@RestController`. **Each service answers `401`, not `404`** - the yaml comment's own test: 404 = disabled, 401 = enabled, mapped, auth-gated. So the API shape is gated **on purpose** (only `/actuator/**` is permitAll; the document lists admin and internal endpoints), swagger-ui at the gateway is `200`, and loading a spec through it needs a staff token - correct, not a defect, with a reversal trigger recorded. **FIRST RUN FAILED `UP_EXIT:1`** (catalog unhealthy) on a host at 2.4 GB free; `wsl --shutdown` to 5.0 GB, re-run `UP_EXIT:0`, 19/19 - the TASK-167 memory lesson again. The flag was removed from `.env` afterwards (rule 6 intact). |
