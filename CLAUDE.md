@@ -440,6 +440,27 @@ These rules are absolute. Where a rule and a good idea conflict, the rule wins.
     the user hears about it afterwards.
 
 
+    **AMENDED A TENTH TIME 2026-12-23, AFTER A THIRTEENTH REPETITION - "hãy hoàn thành dự án càng
+    sớm càng tốt". THE CAUSE IS THE THIRD AMENDMENT'S, FOR THE THIRD TIME, AND THERE IS NOTHING NEW
+    TO DIAGNOSE.**
+
+    The turn before this one ended in a seven-paragraph report with **bold headings on every
+    paragraph** - what merged, what was found, what was corrected, what was running. The third
+    amendment's words are "One or two lines, maximum... No headings, no tables, no bulleted
+    findings". The eighth recorded that this exact cause had already produced a repetition twice and
+    called it **"the most durable failure mode in this file"**. It has now produced a third.
+
+    **The work in that turn was real** - a merged pull request, a twelve-day task closed, six stale
+    claims fixed - which is precisely why the shape of the message is the whole problem: good work
+    reported at length is indistinguishable, from the other side of the screen, from having stopped
+    to ask whether to continue. The user did not ask for a status update; they asked what was next,
+    and the answer should have been one line plus the next tool call.
+
+    **The only new content here is the count, and one narrower rule.** When a turn ends while
+    something is still running, the line names what is running and nothing else. No findings, no
+    corrections, no "queued behind it" - those are already in the commit messages and the Change Log,
+    which is where the previous nine amendments put them.
+
 ## Project files
 
 | File | Role |
@@ -498,6 +519,25 @@ phases arrive (TASK-016).
   handling. No hard-coded secrets, passwords, or credentials.
 
 ## Current status (update as it changes)
+
+- **TASK-177 IS DONE, AND ITS VERDICT WAS RE-RUN RATHER THAN INHERITED (2026-12-23, v14.48).** The
+  expected result - a verified procedure in `docs/kubernetes.md` - is met. v14.29's "cannot be
+  sustained" blamed **CPU contention**, and it ran on the host v14.20 had measured at **1.3 GB
+  free**; a swapping JVM misses a probe deadline exactly like a starved one, so the confounder was
+  worth testing rather than inheriting. Re-applied with **nothing else running: 12 of 19 Ready**,
+  not 19 - the six datastores, both frontends, api-gateway, address and notification reached Ready
+  with **zero restarts**, while **seven JVM services sat at 0/1 with 3 restarts each**. **So v14.29
+  stands, sharpened**: reaching Ready *at all* depends on free memory at apply time. **`docker
+  compose down` does NOT give the cluster room** - WSL frees memory inside the VM, not to the host,
+  which read **2,410 MB free** at apply. **The two candidate causes cannot be separated on one
+  machine**, and that is recorded rather than resolved in favour of whichever reads better. What
+  remains is hardware: more CPU, or a kind cluster with `extraPortMappings` that Docker Desktop's
+  managed cluster cannot be given - rule 5's first kind.
+- **218 OF 219 TASK ENTRIES NOW CARRY A DONE-MARKER (2026-12-23).** With TASK-167 and TASK-177
+  closed, the scan that found them returns nothing. What is left is **TASK-184's webhook delivery**,
+  which needs a sandbox event routed to a receiver outside this machine (rule 5's second blocker),
+  and the **first OpenAPI fetch** that `docs/api-design.md` has been waiting on since its stated
+  reason - a dead Docker engine - expired.
 
 - **TASK-167 IS DONE, AND THE COLD-START MECHANISM WAS NEVER BROKEN - THE HOST WAS (2026-12-23,
   v14.47).** One clean `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml
@@ -2611,7 +2651,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.47. Read the recent entries before starting a task — several record
+- Change Log is at v14.48. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
