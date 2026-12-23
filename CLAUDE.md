@@ -499,6 +499,35 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
+- **TASK-167 IS DONE, AND THE COLD-START MECHANISM WAS NEVER BROKEN - THE HOST WAS (2026-12-23,
+  v14.47).** One clean `docker compose -f infra/docker-compose.yml -f infra/docker-compose.app.yml
+  up -d --wait`: **19 of 19 containers healthy in 2m58s, ZERO restarts across all nineteen**,
+  engine up throughout, and **no code and no compose change to get there**. The thirteen health
+  checks and eleven `service_healthy` gates are exactly as TASK-167 built them on 2026-12-11; the
+  three attempts that failed (v13.2, v13.3) died on an engine answering **502 while Compose polled
+  container state**. **v14.20 HAD ALREADY MEASURED THE CAUSE AND NOBODY WENT BACK** - host at
+  1.3 GB free, `wsl --shutdown` returning 7.1 GB. Today: **3,171 MB free -> 6,555 MB**, then
+  first-attempt success. **Fifth instance of v14.40's pattern, and it cost twelve days at IN
+  PROGRESS while what it waited for was three gigabytes of RAM.**
+- **THE STATUS SECTION SAID ONE DELIVERY REMAINED WHILE TWO TASKS WERE OPEN (2026-12-23, v14.47).**
+  v14.40's "THE PLAN IS FINISHED EXCEPT FOR ONE DELIVERY" below is **wrong as written**: TASK-167
+  was IN PROGRESS and TASK-177 is "DEPLOYED AND VERIFIED IN PART". Found by scanning **every** task
+  entry for a done-marker anywhere in its body rather than listing blockers from memory - which is
+  **v14.33's lesson exactly**, where the same technique found a fifth blocker in one pass after I
+  had listed four from memory twice. With TASK-167 closed, what remains is **TASK-177's two
+  unexercised properties** (a sustained stack, and host port publishing - both needing hardware or
+  a different cluster provider, so rule 5's first kind) and **TASK-184's webhook delivery**.
+- **A FILTER THAT MATCHES NOTHING LOOKS EXACTLY LIKE A STACK THAT IS NOT THERE (2026-12-23).**
+  `docker ps --filter label=com.docker.compose.project=infra` returned **zero containers** with
+  nineteen running and healthy, because the compose project is **`ministore`**, not the directory
+  it is run from. v14.41's lesson in a new tool, and the only reason it was not written up as a
+  failed cold start is that the instrument was checked before the conclusion was.
+- **`docs/deployment.md` CARRIED AN ELEVENTH STALE CLAIM, IN TWO PLACES (2026-12-23).** Its bullet
+  and its status table both said the full stack **"has not been deployed end to end"** and that the
+  node "cannot hold the whole system" - superseded by v14.29 **nine days earlier**, which measured
+  all 19 pods Ready. Correcting one copy left the other, which is why the sweep is for the CLAIM
+  rather than for the place it was last seen.
+
 - **THE PLAN IS FINISHED EXCEPT FOR ONE DELIVERY (2026-12-18, v14.40).** 217 tasks. The only
   work left is **the genuine POST in TASK-184's webhook half** - and that is narrower than it
   was this morning, because **the blocker was two claims and only one is true.**
@@ -2582,7 +2611,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.46. Read the recent entries before starting a task — several record
+- Change Log is at v14.47. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that
