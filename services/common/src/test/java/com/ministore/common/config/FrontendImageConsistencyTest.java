@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -199,6 +201,67 @@ class FrontendImageConsistencyTest {
           .as("%s should mark fingerprinted assets immutable - they cannot change", app)
           .contains("immutable");
     }
+  }
+
+  /**
+   * The Angular application builder fingerprints every asset a stylesheet references with {@code
+   * url(...)} - the icon fonts - into an output sub-folder named {@code media} by default, and
+   * rewrites the CSS to point at {@code media/<file>-<hash>.woff}. Both nginx templates also carry
+   * {@code location ^~ /media/}, which proxies product images to catalog-service. A {@code ^~}
+   * prefix match beats the {@code ~*} static-asset regex, so a request for {@code
+   * /media/icomoon-<hash>.woff} is proxied to catalog, which answers 404 - and EVERY icon in the
+   * app renders a blank box, with nothing logged. It is invisible to every other check here: the
+   * Angular specs never load a real font, and the collision only exists once the built CSS meets
+   * the proxy, which is the production image behind nginx.
+   *
+   * <p>The fix is {@code outputPath.media} set to a folder that no proxied prefix swallows. This
+   * asserts that property directly: the served media path must be disjoint from every {@code ^~}
+   * location in the same app's nginx template. A regression - deleting the override, so the default
+   * {@code media} returns - fails here rather than in a human's eyes.
+   */
+  @Test
+  @DisplayName("the build's CSS assets are not emitted under a proxied path")
+  void cssAssetsAreNotEmittedUnderAProxiedPath() throws IOException {
+    Pattern mediaKey =
+        Pattern.compile("\"outputPath\"\\s*:\\s*\\{[^}]*?\"media\"\\s*:\\s*\"([^\"]+)\"");
+    Pattern proxiedPrefix = Pattern.compile("location\\s+\\^~\\s+(/\\S+?)/");
+    List<String> problems = new ArrayList<>();
+
+    for (String app : APPS) {
+      String angular = read("frontend/" + app + "/angular.json");
+      Matcher m = mediaKey.matcher(angular);
+      if (!m.find()) {
+        problems.add(
+            "frontend/"
+                + app
+                + "/angular.json must set outputPath.media. Left at its default of `media`, the "
+                + "builder emits the icon fonts under /media/, which "
+                + app
+                + "'s nginx proxies to catalog-service - so every icon is a blank box in "
+                + "production while the build and the dev server both look perfect");
+        continue;
+      }
+      String served = "/" + m.group(1) + "/";
+
+      Matcher p = proxiedPrefix.matcher(stripComments(read("frontend/" + app + "/nginx.conf.template")));
+      while (p.find()) {
+        String proxied = p.group(1) + "/";
+        if (served.startsWith(proxied) || proxied.startsWith(served)) {
+          problems.add(
+              "frontend/"
+                  + app
+                  + ": the build emits CSS assets under `"
+                  + served
+                  + "`, which its nginx proxies away with `location ^~ "
+                  + p.group(1)
+                  + "/` - the icon fonts 404 and every icon renders blank");
+        }
+      }
+    }
+
+    assertThat(problems)
+        .as("a CSS-referenced asset under a proxied prefix is the blank-icon defect of v14.51")
+        .isEmpty();
   }
 
   @Test
