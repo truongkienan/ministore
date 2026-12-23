@@ -499,11 +499,106 @@ phases arrive (TASK-016).
 
 ## Current status (update as it changes)
 
-- **THE PLAN IS FINISHED EXCEPT FOR ONE HALF OF ONE TASK (2026-12-17/18, v14.38).** 217 tasks,
-  and the only work left is **TASK-184's WEBHOOK**: `PAYPAL_WEBHOOK_ID` is blank because
-  registering a listener needs a **publicly reachable URL**, which a local stack does not have.
-  Everything else closed. **Four things cleared in one day, and three of them were never the
-  blockers they were recorded as.**
+- **THE PLAN IS FINISHED EXCEPT FOR ONE DELIVERY (2026-12-18, v14.40).** 217 tasks. The only
+  work left is **the genuine POST in TASK-184's webhook half** - and that is narrower than it
+  was this morning, because **the blocker was two claims and only one is true.**
+  **PayPal does NOT check that a webhook URL is reachable when a listener is registered** -
+  measured, with a URL on RFC 2606's reserved `example.com`, accepted outright. So
+  `PAYPAL_WEBHOOK_ID` was obtainable all along and **is set now**, which means the verification
+  call against `/v1/notifications/verify-webhook-signature` **actually happens** rather than
+  being short-circuited - code that had never executed in the life of the project.
+  **What still needs a publicly reachable URL is DELIVERY**, because PayPal signs only what it
+  transmits and the signature is not retrievable from the API (probed: a stored event exposes
+  `self` and `resend` and **no transmission sub-resource**). `infra/e2e/paypal-webhook.sh
+  replay` crosses that gap once a delivery has been captured. **Capturing one means routing a
+  sandbox event to a receiver outside this machine, which is rule 5's second blocker.**
+  **FIVE THINGS CLEARED IN TWO DAYS AND FOUR WERE NEVER THE BLOCKERS THEY WERE RECORDED AS** -
+  TASK-053's dataset, TASK-168's registry, TASK-181's ingress, and now this one's webhook id.
+  The pattern is not bad luck: each was a question nobody had asked.
+- **A THIRD CI FAILURE DURATION, AND DURATION IS STILL THE ONLY THING THAT SEPARATES THEM
+  (v14.40).** v14.35 recorded that a **2-second** failure is a billing refusal and a real test
+  failure takes **11-13 minutes**. There is a third: run 50144826339 on `main` failed in
+  **39 seconds** with `wget: Failed to fetch .../apache-maven-3.9.16-bin.zip` - **Maven Central
+  unreachable from the runner**, before a line of our code ran. Transient, and the next run
+  passed. **All three look identical in `gh pr checks`**, which is why rule 11 says to read the
+  result rather than trust the gate: a re-run fixes the third, nothing fixes the first, and
+  only the second means anything about the change.
+- **TASK-181's RATE LIMIT WORKS IN KUBERNETES AND ALWAYS DID; v14.39 WAS A MEASUREMENT FAILURE
+  (v14.41).** 300 requests at 40 in parallel against a LIVE api-gateway: **249 x 429**, with 249
+  matching `limiting requests` entries in nginx's log. The directive is `burst=50 nodelay` - it
+  **rejects**, retiring v14.39's "it may DELAY" candidate. **A BACKEND AT ZERO REPLICAS
+  SHORT-CIRCUITS IN A DIFFERENT NGINX PHASE**: `balancer.rewrite()` runs in **rewrite**, which
+  precedes the **preaccess** phase where `limit_req` lives, so the limiter is never evaluated -
+  zero log entries for 300 requests, and 429s the moment api-gateway was scaled to 1. v14.39
+  said an absent backend was "ruled out" and it is the entire explanation. Two more confounders:
+  ingress-nginx rejects with **503 not 429** by default (so counting 429s finds none while it
+  fires, and the 503 is indistinguishable from an outage), and **burst is 50** so 60 slow
+  requests barely exceed it. `limit-req-status-code: 429` on the controller ConfigMap is now a
+  **required install step**, recorded in `base/ingress.yaml` and `docs/kubernetes.md`.
+- **TASK-218 IS DONE: THE GATEWAY NO LONGER BLAMES ITSELF FOR AN UNREACHABLE DOWNSTREAM
+  (v14.44).** The same request that answered **`500 INTERNAL_ERROR`** answers **`503
+  UPSTREAM_UNAVAILABLE`** - verified against api-gateway started alone with every downstream
+  absent, over HTTP, not through a handler call. **`@ExceptionHandler` MATCHES THE THROWN TYPE AND
+  NEVER THE CAUSE**, so the obvious handler - declared for `ConnectException`, which is what the
+  stack trace names - compiles, reads correctly and **never fires**; the thrown type is
+  `org.springframework.web.client.ResourceAccessException`. **503 FOR CANNOT-CONNECT, 504 FOR
+  TIMED-OUT**: a refused connection carried nothing out so a retry is safe, where a read timeout
+  **was accepted and may already have been carried out**. Any other I/O cause keeps the
+  catch-all's 500 - calling an unknown failure retryable is the expensive way to be wrong. **The
+  ERROR stack trace is gone too**, which matters in an outage: every such request used to print a
+  full trace, and it is one WARN line now with the URL and correlation id - **URL in the log,
+  never in the body**, which is v11.63's 401-challenge leak by another route.
+- **TASK-219 IS DONE, AND A GUARD STATED THE RIGHT REASON WHILE CHECKING THE WRONG THING
+  (v14.46).** All thirteen base manifests deployed from **`:main`**, a tag every publish
+  rewrites, with `imagePullPolicy: IfNotPresent` - so a node holding a cached copy **never
+  re-pulls**, and `kubectl rollout restart` recreates pods on the OLD image and reports success.
+  `docs/docker.md` forbids it in its own words: "Nothing should deploy from it."
+  **`noManifestPinsAMovingTag` has failed with the sentence "a moving tag plus a rolling update
+  lets two nodes run different code under one name" since TASK-172 - and only ever checked
+  `:latest`**, so this sat for six tasks under a green guard whose own message condemned it. The
+  base names `:set-by-overlay` now and each overlay pins its own tag. **Verified by DIFF, not by
+  a cluster**: the local overlay's built output is byte-identical, 2,414 lines, so the only
+  deployment path this project has verified provably did not move.
+- **AND THAT DEFERRAL WAS THE SAME MISTAKE TWICE IN ONE RUN (v14.46).** TASK-219's Status, written
+  minutes after v14.44 recorded this exact failure, said verification needed the cluster and
+  nineteen pods. It needed a diff. **Checking whether a reason expires is now the thing to do
+  BEFORE writing it down, not after.**
+- **A REASON THAT EXPIRES IS NOT A BLOCKER (v14.44).** TASK-218's own Status said "not fixed in
+  the run that found it" because the fix touches `common` and needs a full re-verification - true
+  while Maven was busy with the suite, and **false the moment the suite finished**, an hour later.
+  Rule 12's sixth amendment says a busy tool is not a blocked task; this is the same thing one
+  step on, where the stale reason was **my own, written down, and read back as if still true**.
+- **A GUARD THAT PINS A SENTENCE PINS WHATEVER THAT SENTENCE BECOMES (v14.42).**
+  `E2EScenarioCatalogueTest` asserted `docs/e2e-scenarios.md` still contains **"Nothing here has
+  been executed yet"** - true on 2026-12-13 and **false from the moment TASK-183 ran the next
+  day**, after which five scenarios executed and the guard went on requiring the document to deny
+  it **for four days**. Re-anchored on the PROPERTY instead: that no expected result was written
+  with its outcome already known, which survives execution. **Seven documents also carried
+  v14.40's disproved claim** that a webhook listener needs a publicly reachable URL to register -
+  v14.11-v14.17's "the code was guarded and the prose was not", found by sweeping for the claim
+  rather than by remembering where it was written.
+- **A GREP THAT FINDS NOTHING BECAUSE THE FILE WAS NEVER READ IS IDENTICAL TO ONE THAT FINDS
+  NOTHING BECAUSE THE DIRECTIVE IS MISSING (v14.41).** `kubectl exec ... -- cat
+  /etc/nginx/nginx.conf` had the path rewritten by MSYS into `C:/Program Files/Git/etc/...`,
+  which does not exist, and **I reported "no limiter in the config" from the empty output before
+  checking the instrument.** `//etc/nginx/nginx.conf` works. The lesson is v11.41's again: probe
+  the instrument, not only the mechanism.
+- **PAYPAL ANSWERS HTTP 200 FOR A FORGED WEBHOOK SIGNATURE, NOT A 4xx (v14.40).**
+  `{"verification_status":"FAILURE"}` arrives with a **200**, so a verifier that trusted the
+  HTTP status - the obvious way to write it, and what `.retrieve()` encourages by throwing on an
+  error status - would treat **every forged webhook as genuine**. `PayPalWebhookVerifier` reads
+  the field, and that premise is now pinned beside the behaviour. **And a boolean cannot tell a
+  refusal from a misunderstanding**: `isGenuine` returns false both when PayPal rejected the
+  signature and when the request was MALFORMED and threw on a 4xx - breaking `fieldFor()`'s
+  hyphen mapping left **two of the three tests green**, so the forged-signature test cannot see
+  a broken envelope, which that class's first draft claimed it could. The LOG is the only
+  observable that separates the two paths.
+- **v11.81's ONE UNMEASURED SHAPE IN PHASE 10 IS MEASURED (v14.40).** A USD 1.00 partial refund
+  returned refund `15662905Y8742670R`, and the event confirms what that entry inferred from the
+  documentation: for `PAYMENT.CAPTURE.REFUNDED` the `resource.id` is the **refund** id and the
+  capture comes from the **`up` link**. Reading `resource.id` as the capture finds no payment and
+  **silently never applies the refund**. The event took **~25 seconds** to appear in
+  `webhooks-events`, worth knowing before concluding none was generated.
 - **CI DIED ON BILLING AND THE FIX WAS TO GO PUBLIC (v14.35).** GitHub refused every job -
   **all six checks failing in 2 SECONDS**, which is the signature, since a real failure takes
   11-13 minutes and only the DURATION distinguishes them in `gh pr checks`. Cause: exactly
@@ -2445,7 +2540,7 @@ phases arrive (TASK-016).
   form. **Pass `order.hasBeenDelivered()` whenever you ask the machine anything**, or the
   two-argument answer silently reopens the hole — the dashboard DTO did, and no test caught
   it until one was written.
-- **1,934 automated tests, and CI now runs ALL of them (v12.7).** **1,053 backend** against
+- **2,090 automated tests, and CI runs ALL of them (v14.46, all three measured today).** **1,209 backend** against
   real PostgreSQL, Redis, Kafka and MongoDB via Testcontainers - summed from the thirteen
   per-module totals in CI's own log for run 48340341469, not from a local run, with 3 skipped in
   payment-service - plus **529 client** and **352 dashboard** Angular specs. **TASK-163 put the
@@ -2481,7 +2576,7 @@ phases arrive (TASK-016).
   dashboard; compiled SCSS only — v11.13), Q-001 (reviews in catalog-service), Q-002 (no
   service registry), Q-003 (token propagation), Q-004 (dedicated address-service), Q-005
   (catalog on PostgreSQL + JSONB), Q-006 (Redis carts, PostgreSQL wishlists).
-- Change Log is at v14.39. Read the recent entries before starting a task — several record
+- Change Log is at v14.46. Read the recent entries before starting a task — several record
   defects and Spring Boot 4 behaviour that will otherwise catch you again. **Keep this
   version in step with `task_list.md`: `ChangeLogVersionTest` in `common` fails the build
   when it drifts, because this section went stale twice in one day and a session that

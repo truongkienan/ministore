@@ -124,6 +124,35 @@ spec:
 # 10 a minute matches the Compose zone. limit-rpm rather than limit-rps: one
 # request a second would let 600 a minute through, which is a credential-stuffing
 # run at full speed.
+
+#
+# VERIFIED ON A CLUSTER 2026-12-18: 300 requests at 40 in parallel gave 249 x 429
+# from the limiter and 43 x 404 from api-gateway, with 249 matching 'limiting
+# requests' entries in the controller's error log. The generated config is
+# `limit_req zone=... burst=50 nodelay` -- it REJECTS, it does not queue.
+#
+# TWO THINGS ABOUT MEASURING IT, BOTH OF WHICH PRODUCED A WRONG CONCLUSION ONCE.
+#
+# (1) THE BACKEND MUST BE LIVE. The generated location runs balancer.rewrite()
+# in a rewrite_by_lua_block, and nginx's REWRITE phase precedes the PREACCESS
+# phase where limit_req lives -- so a Deployment scaled to zero exits 503 before
+# the limiter is ever evaluated. Against a scaled-to-zero api-gateway the log
+# shows ZERO 'limiting requests' entries for 300 requests. v14.39 measured
+# exactly that and recorded the limit as broken.
+#
+# (2) THE CONTROLLER MUST BE TOLD TO ANSWER 429. `limit_req_status` defaults to
+# 503 in ingress-nginx, where Compose answers 429 -- so a run counting 429s finds
+# none even while the limiter fires, and the 503 it returns cannot be told apart
+# from an absent backend. This is a controller-wide ConfigMap key with no
+# per-Ingress annotation, so it cannot be set from this file:
+#
+#   kubectl patch configmap ingress-nginx-controller -n ingress-nginx \
+#     --type merge -p '{"data":{"limit-req-status-code":"429"}}'
+#
+# TREAT THAT AS A REQUIRED INSTALL STEP, not optional tuning: 429 is what a
+# client can act on and what the Compose edge returns, and docs/kubernetes.md
+# carries the full measurement. Reversal trigger: ingress-nginx changing its own
+# default to 429, which makes the patch a no-op rather than wrong.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

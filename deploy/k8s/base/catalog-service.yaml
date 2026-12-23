@@ -22,7 +22,7 @@ spec:
         runAsGroup: 10001
       containers:
         - name: catalog-service
-          image: ghcr.io/truongkienan/ministore/catalog-service:main
+          image: ghcr.io/truongkienan/ministore/catalog-service:set-by-overlay
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:

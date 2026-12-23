@@ -86,15 +86,34 @@ class E2EScenarioCatalogueTest {
     }
 
     @Test
-    @DisplayName("it states that nothing in it has been executed yet")
-    void itDoesNotImplyItHasBeenRun() throws IOException {
+    @DisplayName("it still says the specification was written before the runs")
+    void itSaysTheSpecificationPredatesTheRuns() throws IOException {
         /*
-         * v11.78's standard, applied to a document rather than a test: a catalogue of scenarios
-         * reads as a record of passing scenarios unless it says otherwise. TASK-183 onward is
-         * what executes these; until then the honest status is "written".
+         * RE-ANCHORED 2026-12-18. This asserted that the document contains "Nothing here has
+         * been executed yet", on v11.78's standard: a catalogue of scenarios reads as a record
+         * of passing scenarios unless it says otherwise.
+         *
+         * THAT SENTENCE EXPIRED THE MOMENT TASK-183 RAN, AND WENT ON BEING ASSERTED FOR FOUR
+         * DAYS. E2E-01, -03, -04, -05 and -06 have all executed and E2E-02's capture path has,
+         * so the document was asserting something false and this test was enforcing it -- the
+         * exact failure mode v14.11 to v14.17 found in four other documents, with a guard
+         * holding it in place.
+         *
+         * The PROPERTY worth guarding never was the word "nothing". It is that no expected
+         * result here was written with its outcome already known, which is why a scenario
+         * specified after the fact "cannot fail -- success gets redefined to whatever
+         * happened" (v14.10). That property survives execution, so the assertion is now on the
+         * clause that states it, together with the instruction not to edit the steps to match
+         * a run.
          */
-        assertThat(read(CATALOGUE))
-            .as("the status line must not let a reader take this for a verified run")
-            .contains("Nothing here has been executed yet");
+        String catalogue = read(CATALOGUE);
+
+        assertThat(catalogue)
+            .as("the document must keep saying its scenarios were specified before being run")
+            .contains("deliberately written before the runs");
+
+        assertThat(catalogue)
+            .as("and must keep forbidding the edit that would quietly redefine success")
+            .contains("must not be edited to match what a run did");
     }
 }

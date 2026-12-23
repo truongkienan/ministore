@@ -22,7 +22,7 @@ spec:
         runAsGroup: 10001
       containers:
         - name: internal-identity-service
-          image: ghcr.io/truongkienan/ministore/internal-identity-service:main
+          image: ghcr.io/truongkienan/ministore/internal-identity-service:set-by-overlay
           imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:

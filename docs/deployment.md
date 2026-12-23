@@ -133,14 +133,24 @@ Everything else is in the base on purpose.
 
 ## What has not been done
 
-- **No image has been published.** The workflow is manual-trigger only and waits on one "Run
-  workflow" decision from the repository owner; publishing outside this repository is not
-  something this project does on its own.
+- **~~No image has been published~~ — DONE 2026-12-17 (v14.37).** All thirteen images are at
+  `ghcr.io/truongkienan/ministore/<service>:2d12f5b`, published by one "Run workflow" decision
+  from the owner, because publishing outside this repository is not something this project does
+  on its own. **Re-verified anonymously on 2026-12-18** against GHCR's registry API with a token
+  carrying no credentials: `api-gateway` returns tags `2d12f5b` and `main`. Anonymous is the
+  strong form of the check — it proves both that the images exist and that the packages are
+  public, which is what made TASK-168's own `imagePullSecrets` patch dead weight.
 - **The full stack has not been deployed end to end.** TASK-177 applied the manifests to Docker
   Desktop's Kubernetes and got the frontends and four datastores to Running, found and fixed three
   cluster-only defects, and could not finish because the node cannot hold the whole system and the
   engine became unresponsive. What is verified is recorded against TASK-177; what is not is
   recorded here rather than implied.
-- **No PayPal webhook listener is registered**, because that needs a publicly reachable URL. The
-  endpoint is therefore inert, which is the correct state for something that moves money and
-  cannot prove who is calling.
+- **A PayPal webhook listener IS registered, and no genuine delivery has been received.**
+  Corrected 2026-12-18: this said no listener was registered "because that needs a publicly
+  reachable URL". **Registration needs no such thing** -- PayPal does not check reachability,
+  measured with a URL on RFC 2606's reserved `example.com`. So `PAYPAL_WEBHOOK_ID` is set and the
+  verification call against `/v1/notifications/verify-webhook-signature` now happens instead of
+  being short-circuited. **DELIVERY is what needs a reachable URL**, because PayPal signs only
+  what it transmits, so no genuine webhook has yet been verified end to end. The endpoint is
+  live and refuses everything that is not genuine, which is the correct state for something that
+  moves money.

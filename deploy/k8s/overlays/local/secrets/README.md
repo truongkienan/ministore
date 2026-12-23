@@ -75,8 +75,16 @@ and a PayPal client id names a specific PayPal account.
 The three `*_SERVICE_CLIENT_ID` values stay in the ConfigMap, because they are literally the
 service names: `cart-service` discloses nothing.
 
-`PAYPAL_WEBHOOK_ID` is blank until TASK-178 gives the webhook a publicly reachable URL to
-register against (TASK-106), so an empty value is correct rather than a placeholder.
+`PAYPAL_WEBHOOK_ID` may be blank, and an empty value is correct rather than a placeholder -- an
+empty id makes `PayPalWebhookVerifier` refuse every webhook, which is the right state for an
+endpoint that moves money and cannot prove who is calling it.
+
+**CORRECTED 2026-12-18:** this said the value was "blank until TASK-178 gives the webhook a
+publicly reachable URL to register against". **PayPal does not check that a webhook URL is
+reachable when a listener is registered** -- measured, with a URL on RFC 2606's reserved
+`example.com`, accepted outright -- so an id is obtainable with no deployment at all, and one is
+registered now. What needs a reachable URL is **delivery**, because PayPal signs only what it
+transmits. See `docs/testing.md`.
 
 ### `keys/`
 

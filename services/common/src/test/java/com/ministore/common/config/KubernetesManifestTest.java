@@ -224,6 +224,73 @@ class KubernetesManifestTest {
             .isEmpty();
     }
 
+    /**
+     * TASK-219. The test above states the right reason in its own failure message --
+     * "a moving tag plus a rolling update lets two nodes run different code under one
+     * name" -- and then only checked {@code :latest}. So thirteen manifests sat on
+     * {@code :main} for six tasks with a green guard above them.
+     *
+     * {@code docs/docker.md}'s tagging table marks {@code main} MUTABLE against the
+     * short SHA's immutable, and says in words: "main exists only so a human can pull
+     * 'the current one' without looking up a SHA. Nothing should deploy from it."
+     *
+     * This asserts the CLASS rather than the instance: no tag a publish rewrites, not
+     * merely not {@code :main}. And the second half is what makes the first safe -- a
+     * base that names a placeholder is only correct if an overlay supplies the real
+     * tag, so forgetting to pin must be impossible rather than merely discouraged.
+     */
+    @Test
+    @DisplayName("the base names no tag a publish rewrites, and the overlay pins every image")
+    void theBaseNamesNoRewritableTag() throws IOException {
+        Set<String> rewritable = Set.of("latest", "main", "master", "edge", "nightly", "stable");
+
+        List<String> wrong = new ArrayList<>();
+        List<String> ourImages = new ArrayList<>();
+        for (Path manifest : manifests()) {
+            String name = ROOT.relativize(manifest).toString().replace('\\', '/');
+            if (!name.contains("/base/")) {
+                continue;
+            }
+            for (String line : read(manifest).split("\n")) {
+                String stripped = line.strip();
+                if (!stripped.startsWith("image:")) {
+                    continue;
+                }
+                String image = stripped.substring("image:".length()).strip();
+                if (!image.startsWith(REGISTRY)) {
+                    continue;
+                }
+                int colon = image.lastIndexOf(':');
+                String tag = colon < 0 ? "" : image.substring(colon + 1);
+                ourImages.add(image.substring(0, colon < 0 ? image.length() : colon));
+                if (rewritable.contains(tag)) {
+                    wrong.add(name + " deploys from " + tag
+                        + ", which every publish rewrites: " + image);
+                }
+            }
+        }
+
+        assertThat(wrong)
+            .as("""
+                docs/docker.md: "main exists only so a human can pull 'the current one' \
+                without looking up a SHA. Nothing should deploy from it." A node holding a \
+                cached copy of a rewritten tag NEVER re-pulls it under the default \
+                imagePullPolicy: IfNotPresent, so kubectl rollout restart recreates pods on \
+                the old image and reports success. The base names a placeholder and each \
+                overlay pins its own tag.""")
+            .isEmpty();
+
+        // The other half: a placeholder in the base is only safe if an overlay replaces it.
+        assertThat(ourImages).as("the base should name our thirteen images").hasSize(13);
+        String overlay = read(K8S.resolve("overlays/local/kustomization.yaml"));
+        for (String image : ourImages) {
+            assertThat(overlay)
+                .as("the local overlay must pin %s, or it deploys a tag no registry holds",
+                    image)
+                .contains("name: " + image);
+        }
+    }
+
     @Test
     @DisplayName("every service has a Deployment and a Service, on its own ports")
     void everyServiceHasADeploymentAndAService() throws IOException {
