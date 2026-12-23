@@ -114,8 +114,17 @@ one that should never pass through this repository at all:
 kubectl create secret docker-registry ghcr-pull   --namespace ministore   --docker-server=ghcr.io   --docker-username=<github-username>   --docker-password=<a PAT with read:packages>
 ```
 
-The overlay patches `imagePullSecrets: [{name: ghcr-pull}]` onto every Deployment, so a
-fourteenth service inherits it rather than being forgotten.
+**THE OVERLAY NO LONGER PATCHES THIS IN, AND THE SECRET IS NOT NEEDED — corrected 2026-12-23.**
+This said "the overlay patches `imagePullSecrets: [{name: ghcr-pull}]` onto every Deployment, so a
+fourteenth service inherits it". That was true of TASK-168 and false from 2026-12-17, when the
+repository became public and the images were published: they pull **anonymously** (`docker logout
+ghcr.io` first, then `docker pull ...:2d12f5b` succeeded), so the patch named a secret nobody
+creates and was removed. `kubectl kustomize overlays/local` now contains **zero**
+`imagePullSecrets`, and the reasoning sits beside the removal in `kustomization.yaml`.
+
+**So do not issue the token above.** The `kubectl create secret docker-registry` command is kept
+only for the case where the packages are made private again; running it today creates an unused
+secret and puts a personal access token on the machine for no reason.
 
 ## Why a generator rather than a committed Secret manifest
 

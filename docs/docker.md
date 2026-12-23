@@ -48,12 +48,21 @@ THIS IS RECORDED AS A QUESTION RATHER THAN AN ANSWER.** It was private when this
 consequence — which Phase 17 acted on, patching `imagePullSecrets: [ghcr-pull]` onto all thirteen
 Deployments.
 
-By the same rule, a public repository's packages are public and no pull secret is needed. **But
-nothing has ever been published** (see the status note below), so which way GHCR actually resolves
-it has not been observed here, and a package's visibility is settled at its FIRST publish rather
-than tracked afterwards. So: **verify at publish time, and do not assume either way.** If the
-packages land public, the overlay's `imagePullSecrets` patch becomes dead weight naming a secret
-nobody creates — harmless for a public image, which pulls anonymously, but misleading to read.
+By the same rule, a public repository's packages are public and no pull secret is needed.
+**MEASURED 2026-12-17, AND THIS PARAGRAPH SAID THE OPPOSITE UNTIL 2026-12-23.** It read "nothing
+has ever been published, so which way GHCR actually resolves it has not been observed here" - true
+when written and false from the moment TASK-168 published, which the status note 80 lines below
+has recorded ever since. The file disagreed with itself for six days.
+
+What was observed: `docker logout ghcr.io` first, then
+`docker pull ghcr.io/truongkienan/ministore/catalog-service:2d12f5b` **succeeded ANONYMOUSLY**, and
+a re-check against the registry API on 2026-12-18 returned tags `2d12f5b` and `main` with no
+credential. **So the packages are public, and the consequence this paragraph described
+conditionally has already happened**: the overlay's `imagePullSecrets` patch was dead weight naming
+a secret nobody creates, and it is **removed** - verified by the built output carrying zero
+occurrences of `imagePullSecrets`. A package's visibility is still settled at its FIRST publish
+rather than tracked afterwards, so the advice to **verify at publish time** stands for the next
+registry; it is no longer an open question for this one.
 
 Accepted cost: the images are tied to this GitHub repository. Reversal trigger: publishing to a
 second registry, or making the images public, both change `IMAGE_PREFIX` and nothing else — which
