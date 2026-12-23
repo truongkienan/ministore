@@ -884,7 +884,13 @@ phases arrive (TASK-016).
   "the environment is at fault" was comfortable and incomplete in both directions.
 - **THE NUMBERED PLAN IS COMPLETE: TASK-001 THROUGH TASK-195 (v14.18).** Phase 18 (NGINX),
   Phase 19's specification and Phase 20 (documentation, review, retrospective) all closed on
-  2026-12-13. **THE NUMBERED PLAN AND THE BACKLOG ARE NOW CLOSED EXCEPT FOR TWO BLOCKERS, BOTH OF RULE 5's
+  2026-12-13.
+  **STALE AS OF 2026-12-23 - BOTH "BLOCKERS" BELOW ARE GONE AND THE LIST WAS INCOMPLETE ANYWAY.**
+  The cluster arrived (v14.29, all 19 pods Ready) and TASK-184's webhook id proved obtainable
+  (v14.40). What this paragraph never said is that **TASK-167 and TASK-177 are both still open by
+  their own Status lines** - found 2026-12-23 by scanning every task entry for a done-marker rather
+  than listing blockers from memory, which is v14.33's lesson repeating. Kept for the reasoning:
+  **THE NUMBERED PLAN AND THE BACKLOG ARE NOW CLOSED EXCEPT FOR TWO BLOCKERS, BOTH OF RULE 5's
   FIRST KIND.** **TASK-177 has no cluster to deploy to** - Docker Desktop's Kubernetes is disabled,
   `kind`/`minikube`/`k3d` are absent, and `DockerCli.exe` has no Kubernetes flag, so **enabling it
   is one checkbox only the owner can tick.** v14.28 corrects v14.27, which called this a capacity
