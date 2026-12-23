@@ -2341,6 +2341,27 @@ and puts everything in CI.
       **springdoc builds its document by reflecting over Spring's internals**, which is exactly
       what a version mismatch breaks at runtime having compiled perfectly.
 
+    - **THAT REASON EXPIRED, AND IT WAS READ BACK AS STILL TRUE FOR TWELVE DAYS (noted 2026-12-23).**
+      The bullet above blocks the fetch on "the Docker engine is answering 500". The engine has been
+      up since at least 2026-12-14 (TASK-177 deployed to the cluster through it) and on 2026-12-23 it
+      ran **19 of 19 Compose containers to healthy**. `docs/api-design.md` carries the same reason in
+      **two places** - its status table and its "What has not been verified" section - and the second
+      ends with the instruction **"First fetch is whoever next starts the stack with
+      `OPENAPI_ENABLED=true`."** That is v14.44's shape exactly: a reason that stops being true, left
+      in place, and obeyed afterwards.
+      **WHAT IS AND IS NOT ESTABLISHED SO FAR.** Checked by reading, not by running: springdoc comes
+      from `common` as **`springdoc-openapi-starter-webmvc-ui`**, and api-gateway is
+      **`spring-cloud-starter-gateway-server-webmvc`** - the SERVLET flavour - so the webmvc starter
+      is the right one for it. That hypothesis (a reactive gateway given a webmvc starter would
+      produce no document) is **disproved rather than confirmed**, and is recorded because it was
+      worth asking: `OPENAPI_ENABLED` is `false` in every service and absent from `infra/.env`, so
+      **not one line of the springdoc path has ever executed in this project**.
+      **NEXT CONCRETE STEP:** append `OPENAPI_ENABLED=true` to the git-ignored `infra/.env`, bring the
+      Compose stack up, and request `/v3/api-docs` from all eleven services **from inside the
+      network** (v13.1 - host port forwarding degrades before the engine does), plus
+      `/swagger-ui.html` on the gateway for the aggregation half. Then correct both places in
+      `docs/api-design.md` and remove the flag again.
+
 - **TASK-192 — Authentication and authorization documentation**
   - Description: finalize `docs/authentication.md`, including the domain separation, token strategy, permission model, and service-to-service authentication as implemented.
   - Dependencies: TASK-191
